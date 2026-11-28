@@ -51,7 +51,7 @@ HACS adds the dashboard resource and offers updates. When you upgrade to Home As
 
 1. Download `ha-animated-appliances.js` from the [latest release](https://github.com/kedube/ha-animated-appliances/releases/latest), under **Assets**.
 2. Copy it into the `www` folder of your Home Assistant configuration folder (the folder with `configuration.yaml`). If you had to create `www`, restart Home Assistant once.
-3. Go to **Settings → Dashboards**, select **⋮** (top right) → **Resources** → **Add resource**. Enter the URL `/local/ha-animated-appliances.js?v=0.01`, choose **JavaScript module**, and select **Create**.
+3. Go to **Settings → Dashboards**, select **⋮** (top right) → **Resources** → **Add resource**. Enter the URL `/local/ha-animated-appliances.js?v=1.00`, choose **JavaScript module**, and select **Create**.
 4. Reload your browser.
 
 To update by hand, replace the file and change the `?v=` number in the resource URL (to `?v=0.02`, for example), so browsers load the new copy.
@@ -72,7 +72,7 @@ lovelace:
 
 ### Check that it loaded
 
-* Your browser's developer console shows `ANIMATED APPLIANCES v0.01` (with the installed version) when a dashboard loads.
+* Your browser's developer console shows `ANIMATED APPLIANCES 1.00` (with the installed version) when a dashboard loads.
 * If a card shows **Custom element doesn't exist** or **Custom element not found**, the file isn't loading. Check that it's listed under **Settings → Dashboards → ⋮ → Resources**, then force-reload the page (Ctrl+Shift+R, or ⌘+Shift+R on a Mac). In the Home Assistant phone app, use **Reset frontend cache** in the app's settings (under Companion app → Debugging on iPhone, or Troubleshooting on Android).
 
 ## Add a card
@@ -359,14 +359,14 @@ GitHub Actions runs `npm run check` on every push and pull request, and fails if
 
 ### Releases
 
-Releases are numbered 0.01, 0.02 … 0.99, then 1.00, 1.01 and so on. To publish one:
+Releases are numbered 1.00, 1.01 … 1.99, then 2.00, 2.01 and so on, with no "v" in front. To publish one:
 
 1. On GitHub, open **Actions → Release → Run workflow** (on `main`).
-2. Pick **minor** to add 0.01 (0.99 rolls over to 1.00) or **major** to go to the next whole number (0.37 → 1.00). Optionally add a line of release notes.
+2. Pick **minor** to add 0.01 (1.99 rolls over to 2.00) or **major** to go to the next whole number (1.37 → 2.00). Optionally add a line of release notes.
 
-The workflow builds and tests the cards with the new number, commits the version and the rebuilt `dist/ha-animated-appliances.js` to `main`, tags the commit (`v0.02`), and publishes a GitHub release with the file attached and the list of changes since the last release. The Marketplace (or HACS, before Home Assistant 2026.11) then offers it as an update. The first release is 0.01.
+The workflow builds and tests the cards with the new number, commits the version and the rebuilt `dist/ha-animated-appliances.js` to `main`, tags the commit (`1.01`), and publishes a GitHub release with the file attached and the list of changes since the last release. The Marketplace (or HACS, before Home Assistant 2026.11) then offers it as an update. The first release under this numbering is 1.00; the one before it was `v0.01`.
 
-`node scripts/version.mjs next minor` previews the next number without changing anything. npm only accepts three-part versions, so `package.json` stores 0.01 as `0.1.0` and 1.00 as `1.0.0`; the build, tags and releases use the two-digit form. Until the first release it reads 0.00.
+`node scripts/version.mjs next minor` previews the next number without changing anything. npm only accepts three-part versions, so `package.json` stores 1.00 as `1.0.0` and 1.07 as `1.7.0`; the build, tags and releases use the two-digit form.
 
 Layout: `src/shared/` holds the card base (entity discovery, optimistic updates, animation loop, particle engine, controls), and `src/cards/<device>/` holds each device's `render.ts` (SVG drawing), `card.ts` (logic) and `fixture.ts` (simulated device).
 

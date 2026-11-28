@@ -1,10 +1,13 @@
-// Release numbers run 0.01, 0.02 … 0.99, 1.00, 1.01 …
-//   minor: adds 0.01; 0.99 rolls over to 1.00
-//   major: the next whole number (0.37 → 1.00)
-// npm only accepts three-part versions, so package.json stores 0.01 as 0.1.0 and 1.00 as 1.0.0.
-// Tags (v0.01), GitHub releases and the cards show the two-digit form. 0.00 means "not released yet".
+// Release numbers run 1.00, 1.01 … 1.99, 2.00, 2.01 …
+//   minor: adds 0.01; x.99 rolls over to the next whole number (1.99 → 2.00)
+//   major: the next whole number (1.37 → 2.00)
+// The first release is 1.00. The one release before this scheme was v0.01; from any 0.xx version,
+// minor or major, the next release is 1.00.
+// npm only accepts three-part versions, so package.json stores 1.00 as 1.0.0 and 1.07 as 1.7.0.
+// Tags (1.00), GitHub releases and the cards show the two-digit form, with no "v" in front.
+// 0.00 means "not released yet".
 //
-//   node scripts/version.mjs              the current version, e.g. 0.01
+//   node scripts/version.mjs              the current version, e.g. 1.00
 //   node scripts/version.mjs next minor   the next release as key=value lines; changes nothing
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -21,7 +24,7 @@ export function fromSemver(s) {
   return { major: Number(m[1]), minor: Number(m[2]) };
 }
 
-/** A release tag (v0.07, or 0.07) → { major, minor }; anything else → undefined. */
+/** A release tag (1.07, or the older v0.01 form) → { major, minor }; anything else → undefined. */
 export function fromTag(tag) {
   const m = /^v?(\d+)\.(\d{2})$/.exec(String(tag).trim());
   return m ? { major: Number(m[1]), minor: Number(m[2]) } : undefined;
@@ -32,16 +35,18 @@ export const toSemver = (v) => `${v.major}.${v.minor}.0`;
 export const compare = (a, b) => a.major - b.major || a.minor - b.minor;
 
 export function bump(v, kind) {
-  if (kind === 'major') return { major: v.major + 1, minor: 0 };
-  if (kind === 'minor') return v.minor >= MAX_MINOR ? { major: v.major + 1, minor: 0 } : { major: v.major, minor: v.minor + 1 };
-  throw new Error(`the bump must be "minor" or "major", not "${kind}"`);
+  if (kind !== 'minor' && kind !== 'major') throw new Error(`the bump must be "minor" or "major", not "${kind}"`);
+  // 0.xx numbers belong to the old scheme: whatever the bump, the next release is 1.00.
+  if (v.major < 1) return { major: 1, minor: 0 };
+  if (kind === 'major' || v.minor >= MAX_MINOR) return { major: v.major + 1, minor: 0 };
+  return { major: v.major, minor: v.minor + 1 };
 }
 
 /** The version the bundle banner and the cards show, from package.json's semver. */
 export const displayVersion = (semver) => display(fromSemver(semver));
 
 /**
- * The next release. It counts on from whichever is higher: the last vX.YY tag or package.json,
+ * The next release. It counts on from whichever is higher: the last release tag or package.json,
  * so a deleted tag or a hand-edited package.json can't make a number go backwards.
  */
 export function nextRelease(pkgSemver, tags, kind) {
@@ -49,9 +54,9 @@ export function nextRelease(pkgSemver, tags, kind) {
   const released = tags.map(fromTag).filter(Boolean).sort(compare).at(-1);
   const base = released && compare(released, current) > 0 ? released : current;
   const next = bump(base, kind);
-  const tag = `v${display(next)}`;
-  if (tags.includes(tag)) throw new Error(`tag ${tag} already exists`);
-  return { previous: released ? display(released) : 'none', version: display(next), semver: toSemver(next), tag };
+  const tag = display(next);
+  if (tags.includes(tag) || tags.includes(`v${tag}`)) throw new Error(`a tag for ${tag} already exists`);
+  return { previous: released ? display(released) : 'none', version: tag, semver: toSemver(next), tag };
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {

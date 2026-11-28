@@ -20,7 +20,7 @@ for (const card of CARDS) {
 }
 
 console.info(
-  `%c ANIMATED APPLIANCES %c v${__VERSION__} `,
+  `%c ANIMATED APPLIANCES %c ${__VERSION__} `,
   'color:#fff;background:#3d8bfd;font-weight:700;border-radius:4px 0 0 4px;padding:2px 4px',
   'color:#3d8bfd;background:#eef4ff;border-radius:0 4px 4px 0;padding:2px 4px',
 );

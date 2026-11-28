@@ -1,15 +1,16 @@
 name: Release
 
 # Run by hand: Actions → Release → Run workflow, then pick minor or major.
-# Releases are numbered 0.01, 0.02 … 0.99, 1.00, 1.01 …
-#   minor: adds 0.01; 0.99 rolls over to 1.00
-#   major: the next whole number (0.37 → 1.00)
-# The first release is 0.01. The rules live in scripts/version.mjs.
+# Releases are numbered 1.00, 1.01 … 1.99, 2.00, 2.01 …, tagged and titled with no "v" in front.
+#   minor: adds 0.01; 1.99 rolls over to 2.00
+#   major: the next whole number (1.37 → 2.00)
+# The first release under this scheme is 1.00 (the one before it was v0.01). The rules live in
+# scripts/version.mjs.
 on:
   workflow_dispatch:
     inputs:
       bump:
-        description: 'minor (0.01 → 0.02, 0.99 → 1.00) or major (0.37 → 1.00)'
+        description: 'minor (1.00 → 1.01, 1.99 → 2.00) or major (1.37 → 2.00)'
         type: choice
         options:
           - minor
@@ -63,7 +64,7 @@ jobs:
           BUMP: ${{ inputs.bump }}
         run: node scripts/version.mjs next "$BUMP" | tee -a "$GITHUB_OUTPUT"
 
-      # npm keeps the version as semver: 0.01 is stored as 0.1.0. The build turns it back into 0.01.
+      # npm keeps the version as semver: 1.07 is stored as 1.7.0. The build turns it back into 1.07.
       - name: Set the version
         env:
           SEMVER: ${{ steps.version.outputs.semver }}

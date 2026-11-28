@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { displayVersion } from './version.mjs';
 
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
-// 0.01-style release number (package.json holds it as npm semver, 0.1.0).
+// 1.07-style release number (package.json holds it as npm semver, 1.7.0); shown with no "v" in front.
 const version = displayVersion(pkg.version);
 const watch = process.argv.includes('--watch');
 
@@ -23,7 +23,7 @@ const builds = [
     outfile: 'dist/ha-animated-appliances.js',
     minify: !watch,
     banner: {
-      js: `/*! ha-animated-appliances v${version} | AGPL-3.0-only | https://github.com/kedube/ha-animated-appliances */`,
+      js: `/*! ha-animated-appliances ${version} | AGPL-3.0-only | https://github.com/kedube/ha-animated-appliances */`,
     },
   },
   {
