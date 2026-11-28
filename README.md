@@ -1,6 +1,6 @@
 # Animated Appliances for Home Assistant
 
-True-to-life, animated dashboard cards for six specific devices. Each card draws the real product: its shape, materials, display and indicator lights. The drawing moves with the device's live state: mist rising from the humidifier, warm air leaving the dehumidifier, the Dyson loop turning as it oscillates, the meter's test LED pulsing at the actual load, and the TV screen powering on.
+True-to-life, animated dashboard cards for ten specific devices. Each card draws the real product: its shape, materials, display and indicator lights. The drawing moves with the device's live state: mist rising from the humidifier, warm air leaving the dehumidifier, the Dyson loop turning as it oscillates, the meter's test LED pulsing at the actual load, the TV screen powering on, the heat alarm's LED flashing, the water valve's lever turning, the scale's display playing each weigh-in, and a puddle spreading round the leak sensor.
 
 ![All cards, dark theme](docs/screenshots/showcase-dark.png)
 
@@ -12,24 +12,76 @@ True-to-life, animated dashboard cards for six specific devices. Each card draws
 | `custom:revelo-meter-card` | Landis+Gyr Revelo E360 electric meter | [National Grid US](https://github.com/virtitnerd/ha_nationalgrid) + [Leviton LDATA](https://github.com/rwoldberg/ldata-ha) | Test LED pulses at the true Kh rate, energy-flow arrows on the LCD, display scrolls kWh / kW / V / Hz, live circuits, daily history |
 | `custom:ac250-gas-meter-card` | Honeywell / American Meter AC-250 (optional Itron ERT) | National Grid US + Viessmann **ViCare** (core) | Pointer index calibrated to your meter that turns as gas burns and replays the day's use, ½-ft³ and 2-ft³ test dials spin with live burner modulation, daily therms history |
 | `custom:samsung-s95b-card` | Samsung S95BA / S95BD QD-OLED | `samsungtv`, `smartthings` or [`samsungtv_smart`](https://github.com/ollo69/ha-samsungtv-smart) | Power-on bloom, app splash or live-TV banner, animated QD-OLED wallpaper whose colours spill onto the wall around the TV, volume and input on-screen displays |
+| `custom:kidde-hd135f-card` | Kidde HD135F heat alarm (135 °F, 120 V with 9 V backup) | Whatever reports it: a Zooz ZEN17 input on a Kidde SM120X relay (Z-Wave JS), a sound listener, or a [Kidde HomeSafe](https://github.com/tache/homeassistant-kidde) alarm on the same interconnect | Green AC LED, red LED at its real standby and alarm cadence, horn indicator, faint hot air drifting along the ceiling with the temperature, guided weekly test |
+| `custom:withings-body-plus-card` | Withings Body+ (WBS05) smart scale, black or white | Home Assistant **Withings** (core) | The dot-matrix display plays each new weigh-in: backlight up, the weight settling and locking with a blink, your name, then body composition, weight trend, weather and steps screens, and a fade to dark |
+| `custom:aqara-water-leak-card` | Aqara Water Leak Sensor (SJCGQ11LM, T1 SJCGQ12LM, E1 SJCGQ13LM) | **ZHA** (core), Zigbee2MQTT, or an Aqara hub through HomeKit or Matter | Drops falling from above, a puddle that spreads from where they land until it surrounds the sensor, ripples, the room and the sensor mirrored in the water, the water receding when it reports dry, the blue LED blinking on Identify |
+| `custom:zooz-zac36-card` | Zooz Titan ZAC36 water valve actuator (also the ZAC36 LR) | Home Assistant **Z-Wave JS** (core) | A 3D model of the Titan on its valve: the handle, fork and drive sleeve turn their quarter turn over the real ~6 s with their shadows, the status LED breathes green or yellow while it moves and blinks red on a leak, water drips from the valve's joint into a puddle that mirrors the valve, frost forms on the pipe in a freeze alarm |
 
 Every card adapts to light and dark themes. A card switches to a side-by-side layout when it is wide, and stops animating while it is off screen or the tab is hidden. It also honours the system's reduce-motion setting.
 
 ## Install
 
-### HACS (recommended)
+The cards are a single JavaScript file that runs in your browser, so installing them doesn't need a Home Assistant restart. Each card also needs the integration for its device (see the table above).
 
-1. HACS → ⋮ → **Custom repositories** → add `https://github.com/kedube/ha-animated-appliances` as a **Dashboard**.
-2. Install **Animated Appliances**, then reload the browser.
+### From Home Assistant (2026.11 and newer)
 
-### Manual
+Home Assistant 2026.11 replaced HACS with the built-in **Marketplace**. Animated Appliances isn't in the Marketplace catalog, so you add it from its GitHub link. You need to be an administrator, and the first time you add a link, Home Assistant asks you to connect a GitHub account. The connection only reads public information.
 
-1. Copy `dist/ha-animated-appliances.js` to `<config>/www/`.
-2. Settings → Dashboards → ⋮ → **Resources** → add `/local/ha-animated-appliances.js` as a **JavaScript module**.
+[![Open your Home Assistant instance and add this repository to the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=kedube&repository=ha-animated-appliances&category=plugin)
+
+The button above opens your Home Assistant and offers to add the repository, then you continue from step 4. It only works once GitHub is connected; otherwise, start at step 1:
+
+1. Go to **Settings → Marketplace**. The first time, read the notice and select **I understand the risks and agree**.
+2. Select **Add from link**. Under **GitHub link**, enter `https://github.com/kedube/ha-animated-appliances`, then select **Add**.
+3. If GitHub isn't connected yet, Home Assistant asks you to connect it: select **Connect GitHub**, open the link it shows, enter the code on GitHub and approve. The repository is then added. If you're asked for a **Type**, choose **Dashboard**.
+4. Open **Animated Appliances** from the list and select **Install**. Keep the latest version, and select **Install** again.
+5. When Home Assistant asks to reload your browser, select **Reload**.
+
+The Marketplace adds the dashboard resource for you, and offers each new release under **Settings → Updates**. To remove the cards, open **Animated Appliances** in the Marketplace and select **⋮ → Uninstall**.
+
+### With HACS (before Home Assistant 2026.11)
+
+1. In HACS, select **⋮** (top right) → **Custom repositories**. Enter `https://github.com/kedube/ha-animated-appliances`, set **Type** to **Dashboard**, and select **Add**.
+2. Search HACS for **Animated Appliances**, open it, and select **Download**.
+3. Reload your browser.
+
+HACS adds the dashboard resource and offers updates. When you upgrade to Home Assistant 2026.11, the Marketplace takes over the installed cards automatically.
+
+### Manually
+
+1. Download `ha-animated-appliances.js` from the [latest release](https://github.com/kedube/ha-animated-appliances/releases/latest), under **Assets**.
+2. Copy it into the `www` folder of your Home Assistant configuration folder (the folder with `configuration.yaml`). If you had to create `www`, restart Home Assistant once.
+3. Go to **Settings → Dashboards**, select **⋮** (top right) → **Resources** → **Add resource**. Enter the URL `/local/ha-animated-appliances.js?v=0.01`, choose **JavaScript module**, and select **Create**.
+4. Reload your browser.
+
+To update by hand, replace the file and change the `?v=` number in the resource URL (to `?v=0.02`, for example), so browsers load the new copy.
+
+### Resources in YAML
+
+If your dashboard resources are managed in YAML (`resource_mode: yaml`), nothing can add the resource for you. The Marketplace's install dialog shows the entry you need. Add it to `configuration.yaml`, then select **Reload resources** from the **⋮** menu, or restart Home Assistant:
+
+```yaml
+lovelace:
+  resource_mode: yaml
+  resources:
+    - url: /local/community/ha-animated-appliances/ha-animated-appliances.js # installed from the Marketplace
+      type: module
+# Copied by hand instead:       /local/ha-animated-appliances.js
+# Installed with HACS (< 2026.11): /hacsfiles/ha-animated-appliances/ha-animated-appliances.js
+```
+
+### Check that it loaded
+
+* Your browser's developer console shows `ANIMATED APPLIANCES v0.01` (with the installed version) when a dashboard loads.
+* If a card shows **Custom element doesn't exist** or **Custom element not found**, the file isn't loading. Check that it's listed under **Settings → Dashboards → ⋮ → Resources**, then force-reload the page (Ctrl+Shift+R, or ⌘+Shift+R on a Mac). In the Home Assistant phone app, use **Reset frontend cache** in the app's settings (under Companion app → Debugging on iPhone, or Troubleshooting on Android).
 
 ## Add a card
 
-Edit a dashboard → **Add card** → search for the device name (for example "Levoit"). If the card finds a matching device it binds to it; otherwise the preview shows a simulated device. The visual editor has a device picker and optional entity overrides.
+1. Open a dashboard and select the pencil (**Edit dashboard**) at the top right.
+2. Select **Add card** and search for the device name, for example "Levoit".
+3. Pick your device in the card editor, change any options, and select **Save**.
+
+If the card finds a matching device it binds to it; otherwise the preview shows a simulated device. The visual editor has a device picker and optional entity overrides.
 
 Every card finds its entities from **one device**, using the integration's own entity keys, so renamed entity IDs still work. You only need `entities:` overrides for template or YAML entities.
 
@@ -152,7 +204,7 @@ The card works with any of the three Samsung integrations and combines them when
 | --- | --- |
 | `samsungtv` (core) | Power, volume, TV/HDMI, remote keys (d-pad) |
 | `smartthings` (core) | Input names, sound mode, picture mode, live channel / running app. Needs a SmartThings Personal Plan from October 2026. |
-| `samsungtv_smart` (HACS) | Running app and title, app logos, picture/sound mode, remote keys, built-in power-on |
+| `samsungtv_smart` (custom integration) | Running app and title, app logos, picture/sound mode, remote keys, built-in power-on |
 
 * **Power-on with the built-in "Samsung Smart TV" integration (`samsungtv`):** it lost its built-in Wake-on-LAN in 2026.10. Either:
   * add the **Wake on LAN** integration (Settings → Devices & services → Add integration → Wake on LAN). The card then wakes the TV itself, using the MAC address the Samsung integration already knows; or
@@ -171,6 +223,97 @@ The card works with any of the three Samsung integrations and combines them when
 * **Apps:** `samsungtv_smart` and SmartThings report the running app, which is shown as a full-screen splash in the app's colours (using the integration's logo when it provides one). The built-in `samsungtv` integration can't report the running app, so the card instead offers quick-launch chips for common apps (Netflix, YouTube, Prime Video, Disney+, Max, Hulu, Apple TV, Plex, Spotify) and shows the app briefly when you launch it. To change the list, use `apps: [{ name: Netflix, id: "3201907018807" }, …]`; `apps: []` hides it.
 * **Model and size:** the S95BD's Slim Fit camera is drawn automatically when the model number ends in `S95BD…`, and the screen size comes from the model number (`QN55…` or `QN65…`). Both sizes use the same stand, so it looks wider under the 55". Override with `model:`, `size:` or `show_camera:`.
 * **Wall glow:** with the TV on, the wall around it picks up the colours at the edge of the picture and drifts with the wallpaper. App screens are still, so their glow is too.
+
+### Kidde HD135F heat alarm
+
+![Kidde HD135F card during a heat alarm, dark theme](docs/screenshots/kidde-hd135f.png)
+
+```yaml
+type: custom:kidde-hd135f-card
+device: <the device that reports the alarm>   # auto-detected
+date_code: 2024-03-15   # optional: date code on the back label, or the install date
+entities:               # optional overrides
+  temperature: sensor.garage_air_temperature
+```
+
+The **HD135F** is Kidde's heat alarm: hardwired 120 V with a 9 V backup battery, sounding at a fixed 135 °F. (There is no Kidde "HD125".) It has no radio, so the card binds to whatever reports it to Home Assistant:
+
+| Route | What Home Assistant sees |
+| --- | --- |
+| A Kidde **SM120X** relay module on the red interconnect wire, read by a Z-Wave input such as the **Zooz ZEN17** set to *Heat alarm* | `binary_sensor.<device>_overheat_detected` (device class `heat`; Z-Wave JS files it as diagnostic on a relay, and the card still finds it) |
+| A sound listener next to an alarm on the same interconnect (**Ecolink FireFighter**, **Ring Smoke & CO Listener**) | `binary_sensor.<device>_smoke_detected` |
+| A **Kidde HomeSafe** smart alarm on the same interconnect ([tache/homeassistant-kidde](https://github.com/tache/homeassistant-kidde)) | `binary_sensor.<device>_hardwire_smoke_alarm`, plus its Test and Hush buttons |
+| Anything else (ESPHome, Shelly, Konnected, a door sensor's terminal input) | Set `entities.alarm` to a binary sensor that is `on` while the alarm sounds |
+
+* **The drawing:** the face as you see it from below, on its trim ring, traced from Kidde's straight-on photo. The green LED is steady on AC power. The red LED under the TEST lens flashes once every 30–40 s in standby, and about once a second only on the alarm that tripped or is being tested; the others on the interconnect just sound, as the user guide describes. While it is hot, a faint haze of hot air drifts along the ceiling, stronger the hotter it gets.
+* **Which alarm?** Relay modules, listeners and smart alarms can only say that *an* alarm on the interconnect is sounding. The card uses the nearby temperature to judge: 120 °F or more (or no reading) is treated as a heat alarm here; a cool room means another alarm, or a test, set it off. Either way it tells you to check.
+* **Temperature:** a room sensor near the alarm, shown against the 135 °F trip point in your units. The card takes one from the bridge device, or finds one in the same area (or named like the bridge, e.g. `sensor.garage_…`); otherwise set `entities.temperature`. A HomeSafe alarm's own temperature isn't used, because it hangs in another room.
+* **Testing:** press and hold TEST on the alarm for 5 seconds; every alarm on the interconnect sounds. The card's **Test** chip waits up to 2 minutes for the alarm to reach Home Assistant, then says whether it arrived and reset, which checks the whole chain. With a HomeSafe alarm the chip presses its Test button instead; tap it twice, since it sets off every alarm in the house. Below freezing the TEST button may not work, and the card suggests the hair-dryer test from the manual.
+* **Replace by:** set `date_code` to the date code on the back label (or the install date). The card shows the date 10 years later and warns during the last year.
+* **Battery and power:** no route reports the HD135F's own 9 V battery (the alarm chirps every 30–40 s when it is low). `battery` is the bridge's battery. `power` is optional (`on` = AC present) and drives the green LED, which is otherwise assumed on.
+* **Roles:** `alarm`, `temperature`, `power`, `battery`, `battery_low`, `test`, `hush`, `problem`, `tamper`, `connectivity`.
+
+### Withings Body+ smart scale (WBS05)
+
+```yaml
+type: custom:withings-body-plus-card
+device: <the "Body+" device, or your Withings account device>
+finish: black            # or white
+shortname: Tom           # optional: the three letters on the display
+weather: weather.home    # optional: adds the Weather screen
+screens: [fat, water, bone, muscle, weather, trend, steps]   # optional: order as in the Withings app
+```
+
+* **Devices:** the Withings integration makes one device per Withings user, named after the integration entry ("Withings" unless you renamed it), with the weight and body-composition sensors on it. The scale itself is a separate "Body+" device with only its battery. Pick either one; the card finds the other. For a second person, add a card bound to their account device.
+* **The display:** when a new weigh-in reaches Home Assistant, the card plays it on the scale's 128 × 64 dot LCD the way the scale does. The backlight comes up, the weight wanders for a moment and locks with a blink, and your shortname appears. Then each screen shows for about 2½ seconds before the display fades off. **Tap the scale to replay** (`stage_tap: none` turns that off, `stage_tap: more-info` opens the weight's details instead). Between weigh-ins the display is dark, like the real one. With `animations: false` it shows the weight screen as a still picture.
+* **When it plays:** Withings pushes new measurements to Home Assistant within about a minute if the integration's webhook works (it needs Home Assistant Cloud or a public HTTPS address). Otherwise the integration polls every 10 minutes, so the display can light up several minutes after you step off. A weigh-in counts as new when the weight or a body-composition value changes. Restarts and unit changes don't count, and neither does a refresh that brings nothing new.
+* **Screens** (in the scale's default order; screens without data are skipped):
+  * fat %;
+  * water %: hydration ÷ weight. It needs the **Hydration** sensor, which Home Assistant disables by default;
+  * bone and muscle, in your weight unit;
+  * BMI (add `bmi` to `screens`): weight ÷ height². It needs the **Height** sensor, also disabled by default;
+  * weather: morning (6–12 h) and afternoon (12–21 h) pictograms and temperatures from the weather entity's forecast, for tomorrow after 7 pm;
+  * weight trend: your last 8 weigh-ins and the change since the one before, recovered from Home Assistant's long-term statistics;
+  * steps: yesterday's total, as on the scale (from statistics, today's if there are none), with progress toward your step goal.
+* **Readouts:** latest weight, the change since the previous weigh-in and when it was. Home Assistant doesn't store weigh-in times, so the card uses the time a new weight arrived, or the hour the statistics show it changing ("~7 AM"). Tiles show body fat, muscle, water, bone, BMI and your weight goal. A low scale battery shows as an alert, and as the blinking battery outline on the display.
+* **Units:** whatever the weight sensor is set to show (kg, lb or st). The display rounds like the scale, to 100 g or 0.2 lb.
+* **Name:** `shortname` if set. Otherwise it's built the way Withings does it (first letter of the first name, two of the last name) from the account device's name, if you renamed it, or from your Home Assistant user.
+* **Withings+:** Home Assistant's documentation says Withings accounts created after 11 October 2026 need a Withings+ subscription for the integration.
+* **Roles:** `weight`, `fat_ratio`, `fat_mass`, `fat_free_mass`, `muscle_mass`, `bone_mass`, `hydration`, `height`, `steps`, `step_goal`, `weight_goal`, `battery`.
+
+### Aqara Water Leak Sensor
+
+```yaml
+type: custom:aqara-water-leak-card
+device: 0123456789abcdef0123456789abcdef
+invert: false   # true if a hub bridges it as a contact sensor that reads closed when wet
+```
+
+* **Models:** the original SJCGQ11LM (ZHA model `lumi.sensor_wleak.aq1`), the Water Leak Sensor T1 (SJCGQ12LM, `lumi.flood.agl02`) and the E1 (SJCGQ13LM). They share the same 50 × 50 × 15 mm shell, so the drawing is the same.
+* **Integrations:** ZHA (manufacturer LUMI), Zigbee2MQTT (Aqara, model SJCGQ11LM), or an Aqara hub through the HomeKit Device or Matter integration. The card finds the leak sensor by its `moisture` device class: in ZHA it has no suffix on pairings since HA 2025.3 (older ones end in `_moisture` or `_ias_zone`), and in Zigbee2MQTT it ends in `_water_leak`.
+* **What you see:** when the sensor reports wet, drops fall from above and a puddle spreads from where they land until it surrounds the sensor. A ripple spreads where each drop lands. The water darkens the wood and mirrors the room and the sensor itself. When the sensor reports dry, the drips stop and the water recedes from the sensor first. The sensor trips when water about 0.5 mm deep bridges the two probes underneath, and it clears by itself once they are dry. It has no buzzer; the alarm sounds on your hub or phone.
+* **No data isn't dry:** if the sensor is `unavailable` (ZHA marks a silent battery device unavailable after 6 hours) or `unknown`, the card mutes the scene and freezes the water as it was. The readout says Offline and an alert explains why.
+* **Readouts:** water state and since when; battery % with the coin-cell voltage and a low-battery alert; the sensor's own device temperature (its chip, not the room); signal (Zigbee2MQTT `linkquality` or ZHA `lqi`/`rssi`, both disabled by default); and last seen. Last seen comes from Zigbee2MQTT's `_last_seen` (if `advanced.last_seen` is on); otherwise it's the newest report among the sensor's entities. The cell is a CR2032, good for about two years.
+* **Identify:** with ZHA or HomeKit, the **Identify** chip presses the device's identify button and the blue LED under the drop blinks on the card. A press from elsewhere in Home Assistant shows too.
+* **Contact-sensor bridges:** some Aqara hubs bridge the leak sensor over Matter as a contact sensor. If yours reads closed when wet, set `invert: true`.
+* **Roles:** `leak`, `battery`, `battery_low`, `voltage`, `temperature`, `linkquality`, `rssi`, `last_seen`, `identify`.
+
+### Zooz Titan valve actuator (ZAC36)
+
+```yaml
+type: custom:zooz-zac36-card
+device: 0123456789abcdef0123456789abcdef
+invert: auto   # optional: off (switch on = open) or on (switch on = closed)
+```
+
+* **Valve state:** Z-Wave JS exposes the Titan as a `switch`, not a `valve`, and what "on" means depends on setting 17 (*Invert Water Valve Report*). The card reads the real position from the *On / Open* binary sensor, which setting 17 doesn't affect, and works out from it which way to switch. Without that sensor it uses the setting 17 select if you've enabled it, or `invert:`. A `valve` entity also works, for example one made with the **Change device type of a switch** helper, and the card uses it when the device has one.
+* **The picture:** a 3D model of the Titan, its ball valve and the copper line, drawn with WebGL in your browser (one shared GPU context for all cards on the page). It was measured from Zooz's product photos and checked against them and against Zooz's install video. Without WebGL the card still works but shows no picture.
+* **Movement:** Home Assistant reports no opening or closing state, so the card turns the handle over about 6 s, the time Zooz's install video shows for a quarter turn. It starts when you press **Open** or **Close**, or when a change the card didn't start is reported. The LED breathes green while opening and yellow while closing.
+* **Leaks:** when the wired probe gets wet, the Titan closes the valve by itself (setting 51, on by default), and the card shows it closing straight away. Water drips from the valve's downstream joint into a puddle that spreads round the probe, and the LED blinks red. The Titan won't open again until the alarm is reset at the valve (hold its button until it beeps twice), so **Open** is disabled while the probe is wet.
+* **Temperature:** the freeze alarm (32 °F) frosts the pipe and valve, and the overheat alarm (104 °F) shows an alert.
+* **Backup battery:** without the optional ZAC92 battery the level reads 0 %, so the card shows *No backup* rather than an alarm.
+* **Optional settings:** Home Assistant disables configuration entities by default. Enable *LED Brightness Level* to get an LED slider (0 turns the LED off). Enable *Invert Water Valve Report* and *Allow Valve Control - Water Leak Detected* if you want the card to read settings 17 and 51.
+* **Roles:** `valve`, `position`, `leak`, `temperature`, `freeze`, `overheat`, `jammed`, `mains`, `mains_lost`, `battery`, `battery_low`, `battery_missing`, `led`, `invert_report`, `leak_close`.
 
 ---
 
@@ -212,7 +355,7 @@ The demo page runs every card against a simulated Home Assistant that copies eac
 | `npm run shots -- --card=levoit --theme=dark --width=440 --out=x.png` | Screenshot one card |
 | `node scripts/trace.mjs --device=tv --ref=photo.png --out=x.png` | Lay a drawing over its reference product photo to check the outline lines up |
 
-GitHub Actions runs `npm run check` on every push and pull request, and fails if the committed `dist/ha-animated-appliances.js` doesn't match a fresh build (HACS installs that file). A second workflow runs HACS's own repository checks on every push and weekly.
+GitHub Actions runs `npm run check` on every push and pull request, and fails if the committed `dist/ha-animated-appliances.js` doesn't match a fresh build (the Marketplace and HACS install that file). A second workflow runs HACS's repository checks, which the Marketplace catalog uses too, on every push and weekly.
 
 ### Releases
 
@@ -221,7 +364,7 @@ Releases are numbered 0.01, 0.02 … 0.99, then 1.00, 1.01 and so on. To publish
 1. On GitHub, open **Actions → Release → Run workflow** (on `main`).
 2. Pick **minor** to add 0.01 (0.99 rolls over to 1.00) or **major** to go to the next whole number (0.37 → 1.00). Optionally add a line of release notes.
 
-The workflow builds and tests the cards with the new number, commits the version and the rebuilt `dist/ha-animated-appliances.js` to `main`, tags the commit (`v0.02`), and publishes a GitHub release with the file attached and the list of changes since the last release. HACS then offers it as an update. The first release is 0.01.
+The workflow builds and tests the cards with the new number, commits the version and the rebuilt `dist/ha-animated-appliances.js` to `main`, tags the commit (`v0.02`), and publishes a GitHub release with the file attached and the list of changes since the last release. The Marketplace (or HACS, before Home Assistant 2026.11) then offers it as an update. The first release is 0.01.
 
 `node scripts/version.mjs next minor` previews the next number without changing anything. npm only accepts three-part versions, so `package.json` stores 0.01 as `0.1.0` and 1.00 as `1.0.0`; the build, tags and releases use the two-digit form. Until the first release it reads 0.00.
 
@@ -230,5 +373,5 @@ Layout: `src/shared/` holds the card base (entity discovery, optimistic updates,
 ## Notes
 
 * **How the drawings were made:** they are hand-built from product photos, manuals, regulatory filings and spec sheets. No product images are included.
-* **Trademarks:** product names and marks belong to their owners. This project isn't affiliated with Levoit, Govee, Dyson, Landis+Gyr, Honeywell, Itron, Samsung, National Grid or Leviton.
+* **Trademarks:** product names and marks belong to their owners. This project isn't affiliated with Levoit, Govee, Dyson, Landis+Gyr, Honeywell, Itron, Samsung, National Grid, Leviton, Kidde, Zooz, Withings or Aqara.
 * **License:** AGPL-3.0.

@@ -7,6 +7,13 @@ import { renderGovee, GOVEE_REF } from '../src/cards/govee/render';
 import { renderGasMeter, GAS_REF } from '../src/cards/ac250/render';
 import { renderDyson, DYSON_REF, applyPose } from '../src/cards/dyson/render';
 import { renderTv, TV_REF } from '../src/cards/samsung/render';
+import { renderKidde, KIDDE_REF } from '../src/cards/kidde/render';
+import { renderScale, applyLcd, WITHINGS_REF } from '../src/cards/withings/render';
+import { Frame, drawScreen, pathFor, type Screen } from '../src/cards/withings/lcd';
+import { renderAqara, AQARA_REFS } from '../src/cards/aqara/render';
+import { html } from 'lit';
+import { drawScene } from '../src/cards/zooz/gl';
+import { ZOOZ_REFS, STAGE_CAM, VB as ZVB, makeCamera } from '../src/cards/zooz/model';
 
 const params = new URLSearchParams(location.search);
 const device = params.get('device') ?? 'levoit';
@@ -47,6 +54,7 @@ const goveeView = {
   ...state,
 };
 
+
 const table: Record<string, () => [ReturnType<typeof renderLevoit>, { w: number; h: number }]> = {
   levoit: () => [renderLevoit(levoitView, 'tr'), LEVOIT_REF],
   govee: () => [renderGovee(goveeView, 'tr'), GOVEE_REF],
@@ -77,6 +85,28 @@ const table: Record<string, () => [ReturnType<typeof renderLevoit>, { w: number;
     ),
     TV_REF,
   ],
+  // Kidde's straight-on face photo (3000 × 3000, product image qJgWgyD5…): LEDs dark, no trim ring.
+  kidde: () => [renderKidde({ ac: false, red: 'off', heat: 0, cueTest: false, period: 35, phase: 0, dark: false, trace: true, ...state }, 'tr'), KIDDE_REF],
+  // The product sheet's top-down render shows the Weight Trend screen in white on black.
+  withings: () => [renderScale({ finish: 'black', dark: false, lcdStyle: 'render', trace: true, ...state }, 'tr'), WITHINGS_REF],
+};
+
+// The leak sensor is a 3D model: pick the reference with state.trace = side | top | 3q.
+table.aqara = () => {
+  const view = { dark: false, density: 1, trace: 'side' as const, ...state };
+  return [renderAqara(view, 'tr'), AQARA_REFS[view.trace as 'side' | 'top' | '3q']];
+};
+
+// The valve actuator is a 3D model: pick the reference with state.trace = lr | semi | video | bottom
+// (`"bare": true` leaves out the pipe, valve and cables, as in the product shots), or `stage` for the
+// card's own view, composited.
+// A free camera for close-ups: state.cam holds makeCamera's options, state.w/state.h the image size.
+if (state.cam) ZOOZ_REFS.cam = { w: state.w ?? 1200, h: state.h ?? 900, cam: makeCamera(state.cam) };
+table.zooz = () => {
+  const k = state.trace ?? 'stage';
+  const dens = Number(state.density ?? 3);
+  const ref = k === 'stage' ? { w: ZVB[0] * dens, h: ZVB[1] * dens } : ZOOZ_REFS[k];
+  return [html`<canvas id="z3d" width=${ref.w} height=${ref.h} style="width:100%;height:100%;display:block"></canvas>`, ref];
 };
 
 const [tpl, ref] = table[device]();
@@ -84,4 +114,41 @@ host.style.width = `${ref.w}px`;
 host.style.height = `${ref.h}px`;
 render(tpl, host);
 if (device === 'dyson' && state.pose !== undefined) applyPose(host, Number(state.pose));
+if (device === 'withings') {
+  const f = new Frame();
+  const screen: Screen = state.screen ?? { kind: 'trend', unit: 'kg', points: [72.9, 72.85, 73.15, 72.9, 72.55, 72.5, 72.05], delta: '-0.4' };
+  drawScreen(f, screen);
+  const level = Float32Array.from(f.d);
+  applyLcd(host, { backlight: 1, paths: ['', '', '', pathFor(level, 0.5, 1)], grid: 0 });
+}
+if (device === 'zooz') {
+  const k = state.trace ?? 'stage';
+  const cv = host.querySelector('canvas') as HTMLCanvasElement;
+  const g = cv.getContext('2d')!;
+  const st = { angle: 0, frost: 0, wet: 0, dark: false, ...state };
+  const t0 = performance.now();
+  if (k === 'stage') {
+    const full = { x: 0, y: 0, w: cv.width, h: cv.height };
+    const dens = Number(state.density ?? 3);
+    drawScene(STAGE_CAM, st, state.water ? 'water' : 'backdrop', { x: 0, y: 0, w: ZVB[0], h: ZVB[1] }, dens, g, full);
+    drawScene(STAGE_CAM, st, 'objects', { x: 0, y: 0, w: ZVB[0], h: ZVB[1] }, dens * 2, g, full, undefined, false);
+  } else {
+    const r = ZOOZ_REFS[k];
+    drawScene(r.cam, st, state.solid ? 'objects' : 'trace', { x: 0, y: 0, w: r.w, h: r.h }, 1, g, { x: 0, y: 0, w: r.w, h: r.h });
+  }
+  document.body.dataset.ms = String(Math.round(performance.now() - t0));
+}
+// Camera fitting hook: render the model's silhouette for a camera and return its alpha mask.
+(window as any).zoozMask = (k: string, o: Parameters<typeof makeCamera>[0], st: Record<string, unknown> = {}) => {
+  const r = ZOOZ_REFS[k];
+  const cv = document.createElement('canvas');
+  cv.width = r.w;
+  cv.height = r.h;
+  const g = cv.getContext('2d', { willReadFrequently: true })!;
+  drawScene(makeCamera(o), { angle: 0, frost: 0, wet: 0, dark: false, ...st }, 'objects', { x: 0, y: 0, w: r.w, h: r.h }, 0.5, g, { x: 0, y: 0, w: r.w, h: r.h });
+  const d = g.getImageData(0, 0, r.w, r.h).data;
+  const out = new Uint8Array(r.w * r.h);
+  for (let i = 0; i < out.length; i++) out[i] = d[i * 4 + 3] > 128 ? 1 : 0;
+  return Array.from(out);
+};
 document.body.dataset.ready = '1';

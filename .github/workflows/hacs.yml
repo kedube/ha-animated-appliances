@@ -18,6 +18,7 @@ jobs:
     steps:
       # Checks the repository through the GitHub API (no checkout needed): hacs.json, README with
       # images, description, topics, issues enabled, license, and that the card's JS file can be found.
+      # Home Assistant's built-in Marketplace (2026.11+) and its catalog review use these same checks.
       - uses: hacs/action@main
         with:
           category: plugin

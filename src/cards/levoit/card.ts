@@ -17,7 +17,7 @@ import {
   mdiWeatherNight,
   mdiWeatherWindy,
 } from '../../shared/icons';
-import { NOZZLE, TANK_INNER, VB, levoitStageStyles, renderLevoit, waterY, type LevoitView } from './render';
+import { NOZZLE, NOZZLE_ANGLE, TANK_INNER, VB, levoitStageStyles, renderLevoit, waterY, type LevoitView } from './render';
 import { levoitFixture } from './fixture';
 import { stubFor } from '../../shared/stub';
 
@@ -240,15 +240,15 @@ export class LevoitClassic300sCard extends ApplianceCard<Role, BaseConfig> {
     if (v.misting) {
       const dark = v.dark;
       const color = dark ? '236,244,252' : '128,150,180';
-      // Dense jet leaving the nozzle…
+      // Dense jet leaving the slot on the nozzle's spout, leaning the way the spout points…
       field.set('jet', {
         kind: 'puff',
         x: NOZZLE.x,
         y: NOZZLE.y - 1,
-        spreadX: 4,
+        spreadX: 3.5,
         spreadY: 1,
         rate: 10 + L * 3,
-        angle: -Math.PI / 2,
+        angle: NOZZLE_ANGLE,
         cone: 0.12,
         speed: [40 + L * 6, 58 + L * 8],
         life: [0.7, 1.1],
@@ -259,15 +259,17 @@ export class LevoitClassic300sCard extends ApplianceCard<Role, BaseConfig> {
         turbulence: 4,
         fadeIn: 0.1,
       });
-      // …that slows and billows into a soft cloud.
+      // …that slows and billows into a soft cloud, carried a little further along.
+      const lean = Math.cos(NOZZLE_ANGLE);
+      const rise = 14 + L * 1.5;
       field.set('mist', {
         kind: 'puff',
-        x: NOZZLE.x,
-        y: NOZZLE.y - 14 - L * 1.5,
+        x: NOZZLE.x + lean * rise,
+        y: NOZZLE.y - rise,
         spreadX: 6,
         spreadY: 4,
         rate: 4 + L * 2.2,
-        angle: -Math.PI / 2,
+        angle: (NOZZLE_ANGLE - Math.PI / 2) / 2,
         cone: 0.35,
         speed: [14 + L * 2.5, 26 + L * 3.5],
         life: [2.4, 3.4 + L * 0.15],

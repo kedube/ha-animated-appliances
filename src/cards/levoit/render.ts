@@ -1,4 +1,4 @@
-import { html, svg } from 'lit';
+import { html, nothing, svg } from 'lit';
 import type { SVGTemplateResult, TemplateResult } from 'lit';
 import { segText } from '../../shared/segments';
 import { mdiPower } from '../../shared/icons';
@@ -26,8 +26,19 @@ export interface LevoitView {
 }
 
 /*
- * Geometry is measured in the pixel space of a straight-on reference photo of
- * the unit (1890×1420). The stage transform below scales it into the card.
+ * Geometry is measured in the pixel space of a front reference photo of the
+ * unit (1890×1420, the FCC exhibit). The stage transform below scales it into
+ * the card.
+ *
+ * That photo is taken from slightly above and in perspective, so two things
+ * are not traced from it but placed from the side and top views, as a true
+ * front elevation:
+ *  - The lift handles are finger pockets moulded into the middle of each side
+ *    wall. Perspective pulls them in from the edges in every front photo; seen
+ *    straight on they sit hard against both walls, mirror images.
+ *  - The lid in that photo is on back to front, which puts the nozzle on the
+ *    right. Fitted properly (as in Levoit's manual and every retail photo) the
+ *    nozzle sits over the mist tube, halfway back.
  */
 export const LEVOIT_REF = { w: 1890, h: 1420 };
 export const VB: [number, number] = [400, 400];
@@ -40,12 +51,34 @@ const stage = (x: number, y: number) => ({ x: TX + x * S, y: TY + y * S });
 const TANK = { top: 212, bot: 892, lt: 675, rt: 1435, lb: 675, rb: 1435 };
 const BASE = { top: 893, bot: 1222, lt: 675, rt: 1435, lb: 675, rb: 1435 };
 const LID = { top: 170, face: 196, bot: 214, l: 671, r: 1439 };
-const NOZ = { cx: 1180, top: 128, rx: 106 };
 const TUBE = { top: 290, bot: 752, tl: 845, tr: 990, bl: 862, br: 964 };
 const FLOOR = { back: 740, front: 884 };
+/**
+ * The 360° nozzle: a low round cap (about a quarter of the lid's width) on
+ * the lid, centred over the mist tube's collar. Straight skirt, a fine groove,
+ * a shallow dome, and a raised spout carrying the curved mist slot. The cap
+ * turns freely; it is drawn with the spout aimed to the right.
+ */
+const NOZ = {
+  cx: 914,
+  rx: 100,
+  /** Depth of the cap's circular outline as seen from just above the lid. */
+  ry: 5,
+  /** Skirt from where it stands on the lid (sides) up to the groove, then the dome's crown. */
+  base: 183,
+  rim: 166,
+  crown: 137,
+  /** Spout: centre (as a fraction of the radius) and how far it stands above the dome. */
+  spoutAt: 0.37,
+  spoutH: 8,
+};
+/** Handles: the finger pockets' depth into the tank, the ledge under the lid, and the pocket floor. */
+const POCKET = { w: 88, ledge: 262, floor: 410, r: 14, floorBand: 12 };
 
-/** Nozzle outlet and tank interior, in stage units (for particle effects). */
-export const NOZZLE = stage(NOZ.cx, 146);
+/** Mist slot on the spout and tank interior, in stage units (for particle effects). */
+export const NOZZLE = stage(NOZ.cx + NOZ.spoutAt * NOZ.rx, NOZ.crown - NOZ.spoutH + 2);
+/** Direction the slot faces: up, leaning the way the spout points (radians, 0 = right). */
+export const NOZZLE_ANGLE = -Math.PI / 2 + 0.3;
 const tankTL = stage(TANK.lt + 20, TANK.top + 10);
 const tankBR = stage(TANK.rb - 20, FLOOR.back + 40);
 export const TANK_INNER = { x: tankTL.x, y: tankTL.y, w: tankBR.x - tankTL.x, h: tankBR.y - tankTL.y };
@@ -122,20 +155,85 @@ function display(v: LevoitView, uid: string): SVGTemplateResult {
     </g>`;
 }
 
-/** Lift grips moulded into the tank's top corners, seen through the plastic. */
-function grips(): SVGTemplateResult {
+/**
+ * One lift handle: a finger pocket moulded into the top of the side wall,
+ * seen through the front of the tank. Drawn against the left wall; the right
+ * one is its mirror image. The pocket's own walls add two more layers of
+ * tinted plastic, so it reads a deeper blue, with its inner wall and floor
+ * seen edge-on as dark lines.
+ */
+function pocket(side: 'left' | 'right'): SVGTemplateResult {
+  const x0 = TANK.lt;
+  const x1 = TANK.lt + POCKET.w;
+  const { ledge, floor, r, floorBand: fb } = POCKET;
+  const top = TANK.top;
   const edge = '#173563';
-  return svg`<g>
-    <path d="M674 228 H782 V300 H674 Z" fill="#3e6fb5" fill-opacity="0.5" />
-    <path d="M702 292 H782 V404 Q782 418 768 418 H716 Q702 418 702 404 Z" fill="#4a7cc0" fill-opacity="0.45" />
-    <path d="M702 292 H782 V404 Q782 418 768 418 H716 Q702 418 702 404 Z M674 228 H782 V300" fill="none" stroke=${edge} stroke-opacity="0.75" stroke-width="5" />
-    <path d="M712 300 V404" stroke="#e6f0fb" stroke-opacity="0.45" stroke-width="3" />
-    <path d="M1262 250 H1424 V312 H1262 Z" fill="#3e6fb5" fill-opacity="0.45" />
-    <path d="M1262 296 H1336 V418 Q1336 432 1322 432 H1276 Q1262 432 1262 418 Z" fill="#4a7cc0" fill-opacity="0.5" />
-    <path d="M1336 306 H1420 V418 Q1420 430 1408 430 H1336 Z" fill="#5d8ccb" fill-opacity="0.28" />
-    <path d="M1262 296 H1336 V418 Q1336 432 1322 432 H1276 Q1262 432 1262 418 Z M1262 250 H1424 V312" fill="none" stroke=${edge} stroke-opacity="0.75" stroke-width="5" />
-    <path d="M1272 306 V418" stroke="#e6f0fb" stroke-opacity="0.45" stroke-width="3" />
+  const flip = side === 'right' ? `translate(${TANK.lt + TANK.rt} 0) scale(-1 1)` : undefined;
+  return svg`<g transform=${flip ?? nothing}>
+    <!-- the finger slot under the lid's edge -->
+    <rect x=${x0} y=${top} width=${POCKET.w + 4} height=${ledge - top} fill="#29579f" fill-opacity="0.42" />
+    ${[0.3, 0.55, 0.8].map(
+      (f) => svg`<path d=${`M${x0 + POCKET.w * f} ${top + 4} V${ledge - 4}`} stroke=${edge} stroke-opacity="0.22" stroke-width="3" />`,
+    )}
+    <!-- the pocket -->
+    <path d=${`M${x0} ${ledge} H${x1} V${floor - r} Q${x1} ${floor} ${x1 - r} ${floor} H${x0} Z`} fill="#3a6db7" fill-opacity="0.42" />
+    <!-- its floor, seen from just above -->
+    <path d=${`M${x0} ${floor - fb} H${x1 - 3} Q${x1 - 2} ${floor - 2} ${x1 - r} ${floor} H${x0} Z`} fill="#a9c7ec" fill-opacity="0.4" />
+    <!-- a far edge of the moulding, faint through two walls -->
+    <path d=${`M${x1 - 18} ${ledge + 12} L${x0 + 26} ${floor - fb - 6}`} stroke="#1d4486" stroke-opacity="0.22" stroke-width="3" />
+    <!-- ledge, inner wall and floor edges -->
+    <path d=${`M${x0} ${ledge} H${x1}`} stroke="#1d4486" stroke-opacity="0.55" stroke-width="3" />
+    <path d=${`M${x1} ${top} V${floor - r} Q${x1} ${floor} ${x1 - r} ${floor} H${x0}`} fill="none" stroke=${edge} stroke-opacity="0.75" stroke-width="5" />
+    <!-- light caught just inside the inner wall -->
+    <path d=${`M${x1 - 8} ${ledge + 8} V${floor - r - 6}`} stroke="#e6f0fb" stroke-opacity="0.45" stroke-width="3" />
   </g>`;
+}
+
+/** The cap's outline from its left rim over the dome (and spout) to its right rim. */
+function capOutline(): string {
+  const { cx, rx, rim, crown, spoutAt, spoutH } = NOZ;
+  const pts: string[] = [];
+  const n = 60;
+  for (let i = 0; i <= n; i++) {
+    const u = -1 + (2 * i) / n;
+    // A flattened dome: nearly level on top, rounding off steeply at the rim
+    // (profile measured from a side-on photo of the cap).
+    let y = rim - (rim - crown) * Math.pow(Math.max(0, 1 - Math.pow(Math.abs(u), 2.6)), 1 / 1.8);
+    // The spout: a short plateau with sloping sides.
+    const t = Math.min(1, Math.max(0, (0.33 - Math.abs(u - spoutAt)) / 0.14));
+    y -= spoutH * t * t * (3 - 2 * t);
+    // The dome's lip overhangs the skirt very slightly.
+    pts.push(`${(cx + u * (rx + 1.5)).toFixed(1)} ${y.toFixed(1)}`);
+  }
+  return `M${pts.join(' L')}`;
+}
+
+function nozzle(uid: string): SVGTemplateResult {
+  const url = (n: string) => `url(#${uid}-${n})`;
+  const { cx, rx, ry, base, rim, crown, spoutAt, spoutH } = NOZ;
+  const l = cx - rx;
+  const r = cx + rx;
+  const sx = cx + spoutAt * rx;
+  const sy = crown - spoutH;
+  const outline = capOutline();
+  return svg`
+    <!-- soft shadow on the lid around the cap -->
+    <ellipse cx=${cx} cy=${base + 1} rx=${rx + 10} ry=${ry + 4} fill="#000" opacity="0.14" filter=${url('soft')} />
+    <!-- skirt -->
+    <path d=${`M${l} ${rim} V${base} A${rx} ${ry} 0 0 0 ${r} ${base} V${rim} A${rx} ${ry} 0 0 1 ${l} ${rim} Z`} fill=${url('nozSkirt')} />
+    <path d=${`M${l + 1} ${base} A${rx} ${ry} 0 0 0 ${r - 1} ${base}`} fill="none" stroke="#7f8995" stroke-opacity="0.6" stroke-width="2" />
+    <!-- shadow the dome's lip throws on the top of the skirt -->
+    <path d=${`M${l} ${rim + 1} A${rx} ${ry} 0 0 0 ${r} ${rim + 1} V${rim + 6} A${rx} ${ry} 0 0 1 ${l} ${rim + 6} Z`} fill="#000" opacity="0.07" />
+    <!-- dome and spout -->
+    <path d=${`${outline} L${r} ${rim} A${rx} ${ry} 0 0 1 ${l} ${rim} Z`} fill=${url('nozzle')} />
+    <path d=${outline} fill="none" stroke="#aab3bd" stroke-opacity="0.7" stroke-width="1.5" />
+    <ellipse cx=${cx - 0.32 * rx} cy=${crown + 8} rx=${0.4 * rx} ry="5.5" fill="#fff" opacity="0.8" />
+    <!-- groove between dome and skirt -->
+    <path d=${`M${l} ${rim} A${rx} ${ry} 0 0 0 ${r} ${rim}`} fill="none" stroke="#97a1ac" stroke-width="2" />
+    <path d=${`M${l + 3} ${rim + 2.4} A${rx - 3} ${ry} 0 0 0 ${r - 3} ${rim + 2.4}`} fill="none" stroke="#fff" stroke-opacity="0.9" stroke-width="1.4" />
+    <!-- the curved mist slot on top of the spout, just showing over its front lip -->
+    <path d=${`M${sx - 17} ${sy + 2.6} Q${sx} ${sy - 0.2} ${sx + 17} ${sy + 1.8} Q${sx} ${sy + 3.6} ${sx - 17} ${sy + 2.6} Z`} fill="#3a424c" />
+    <path d=${`M${sx - 21} ${sy + 4.4} Q${sx} ${sy + 1.6} ${sx + 21} ${sy + 3.6}`} fill="none" stroke="#fff" stroke-width="1.5" />`;
 }
 
 export function renderLevoit(v: LevoitView, uid: string): TemplateResult {
@@ -178,16 +276,14 @@ export function renderLevoit(v: LevoitView, uid: string): TemplateResult {
         <rect x=${TANK.lt} y=${TANK.top} width=${TANK.rt - TANK.lt} height=${TANK.bot - TANK.top} fill=${url('tankBody')} />
         <rect x=${TANK.lt} y=${TANK.top} width=${TANK.rt - TANK.lt} height=${TANK.bot - TANK.top} fill=${url('tankEdge')} />
 
-        <!-- under the lid: rim, the tube's stepped collar, duct and the nozzle socket -->
+        <!-- under the lid: the rim, and the stepped collar the mist tube hangs from (the nozzle sits right above it) -->
         <rect x=${TANK.lt} y=${TANK.top} width=${TANK.rt - TANK.lt} height="18" fill="#22477f" opacity="0.8" />
+        <path d=${`M1022 236 H${TANK.rt - POCKET.w}`} stroke="#1d4486" stroke-opacity="0.3" stroke-width="3" />
         <path d="M806 228 H1022 V256 L1012 262 V278 L990 292 H845 L823 278 V262 L806 256 Z" fill=${url('collar')} />
         <path d="M806 230 H1022" stroke="#7da6de" stroke-width="3" />
         <path d="M823 262 H1012" stroke="#1d4486" stroke-opacity="0.6" stroke-width="3" />
-        <rect x="1020" y="234" width="46" height="24" fill="#2f5ea3" />
-        <rect x="1062" y="231" width="180" height="36" rx="8" fill="#b4c3da" opacity="0.85" />
-        <path d="M1068 265 H1236" stroke="#5d7396" stroke-opacity="0.6" stroke-width="3" />
-        <rect x="1240" y="244" width="58" height="30" rx="5" fill="#3d6aab" opacity="0.7" />
-        ${grips()}
+        <!-- lift handles, one in each side wall -->
+        ${pocket('left')} ${pocket('right')}
 
         <!-- mist tube: a tapered cylinder from the collar down into its socket -->
         <path d=${tubePath} fill=${url('tube')} />
@@ -260,12 +356,7 @@ export function renderLevoit(v: LevoitView, uid: string): TemplateResult {
       <path d=${`M${LID.l + 4} ${LID.face + 1} H${LID.r - 4}`} stroke="#ffffff" stroke-width="3" />
       <path d=${`M${LID.l + 2} ${LID.bot} H${LID.r - 2}`} stroke="#25303d" stroke-opacity="0.55" stroke-width="5" />
       <!-- nozzle -->
-      <ellipse cx=${NOZ.cx} cy="196" rx=${NOZ.rx + 8} ry="16" fill="#000" opacity="0.12" />
-      <path d=${`M${NOZ.cx - NOZ.rx} 196 C${NOZ.cx - NOZ.rx} 160 ${NOZ.cx - 70} ${NOZ.top} ${NOZ.cx} ${NOZ.top} C${NOZ.cx + 70} ${NOZ.top} ${NOZ.cx + NOZ.rx} 160 ${NOZ.cx + NOZ.rx} 196 Z`}
-        fill=${url('nozzle')} />
-      <path d=${`M${NOZ.cx - 80} 160 C${NOZ.cx - 50} ${NOZ.top + 10} ${NOZ.cx + 50} ${NOZ.top + 10} ${NOZ.cx + 80} 160`} fill="none" stroke="#ffffff" stroke-width="5" />
-      <ellipse cx=${NOZ.cx} cy="141" rx="30" ry="6" fill="#aab2bc" />
-      <ellipse cx=${NOZ.cx} cy="140" rx="24" ry="3.4" fill="#5f6873" />
+      ${nozzle(uid)}
     </g>`;
 
   return html`<svg viewBox=${v.trace ? `0 0 ${LEVOIT_REF.w} ${LEVOIT_REF.h}` : `0 0 ${VB[0]} ${VB[1]}`}
@@ -364,8 +455,18 @@ export function renderLevoit(v: LevoitView, uid: string): TemplateResult {
       </linearGradient>
       <linearGradient id=${id('nozzle')} x1="0" x2="0" y1="0" y2="1">
         <stop offset="0" stop-color="#ffffff" />
-        <stop offset="0.6" stop-color="#f0f2f5" />
-        <stop offset="1" stop-color="#cdd3da" />
+        <stop offset="0.45" stop-color="#f4f6f8" />
+        <stop offset="0.8" stop-color="#e2e6ea" />
+        <stop offset="1" stop-color="#ccd2d9" />
+      </linearGradient>
+      <!-- the cap's skirt is a short cylinder, lit from the upper left -->
+      <linearGradient id=${id('nozSkirt')} x1="0" x2="1">
+        <stop offset="0" stop-color="#c9cfd6" />
+        <stop offset="0.12" stop-color="#eceff2" />
+        <stop offset="0.38" stop-color="#ffffff" />
+        <stop offset="0.75" stop-color="#eef0f3" />
+        <stop offset="0.94" stop-color="#d3d8de" />
+        <stop offset="1" stop-color="#bfc6ce" />
       </linearGradient>
       <linearGradient id=${id('lcdGloss')} x1="0" x2="0" y1="0" y2="1">
         <stop offset="0" stop-color="#fff" stop-opacity="0.14" />

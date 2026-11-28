@@ -11,7 +11,8 @@ const { device, ref, out, state = '{}', mode = 'both' } = args;
 if (!device || !ref || !out) throw new Error('need --device --ref --out');
 
 const server = await startServer(0);
-const browser = await chromium.launch({ channel: 'chrome', headless: true });
+// The valve actuator's stage is WebGL: allow Chrome's software renderer on machines with no GPU (CI).
+const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-unsafe-swiftshader'] });
 try {
   const page = await browser.newPage({ viewport: { width: 2400, height: 2000 } });
   const q = new URLSearchParams({ device, state });

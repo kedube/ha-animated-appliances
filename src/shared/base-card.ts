@@ -98,6 +98,8 @@ export abstract class ApplianceCard<R extends string, C extends BaseConfig = Bas
   private _canvas?: HTMLCanvasElement;
   private _pending = new Map<string, { value: unknown; until: number }>();
   private _pendingTimer?: ReturnType<typeof setTimeout>;
+  /** Set by a bare requestUpdate(): the card itself asked to redraw. */
+  private _forced = false;
 
   constructor() {
     super();
@@ -177,6 +179,10 @@ export abstract class ApplianceCard<R extends string, C extends BaseConfig = Bas
   }
   /** Called after roles are (re)resolved, for card-specific discovery. */
   protected afterResolve(_h: HomeAssistant): void {}
+  /** A card's own stage-tap action (e.g. replaying a display); return true when handled. */
+  protected handleStageTap(): boolean {
+    return false;
+  }
 
   // ---- Lovelace API ------------------------------------------------------
 
@@ -357,8 +363,22 @@ export abstract class ApplianceCard<R extends string, C extends BaseConfig = Bas
     return [...(Object.values(this.roles) as string[]), ...this.extraWatched()];
   }
 
+  /**
+   * A bare requestUpdate() (no property name) comes from the card itself: an
+   * optimistic value, a toggle, statistics that just arrived. shouldUpdate()
+   * filters hass churn, so remember these and always let them through.
+   */
+  override requestUpdate(...args: Parameters<LitElement['requestUpdate']>): void {
+    if (args[0] === undefined) this._forced = true;
+    super.requestUpdate(...args);
+  }
+
   protected shouldUpdate(changed: PropertyValues): boolean {
     if (!this._config) return false;
+    if (this._forced) {
+      this._forced = false;
+      return true;
+    }
     for (const k of changed.keys()) if (k !== 'hass' && k !== '_demoSnap') return true;
     const h = this.h;
     if (!h) return false;
@@ -457,6 +477,7 @@ export abstract class ApplianceCard<R extends string, C extends BaseConfig = Bas
   }
 
   private onStageTap(): void {
+    if (this.handleStageTap()) return;
     const action = this._config?.stage_tap ?? 'more-info';
     if (action === 'toggle' && this.hasPower()) this.togglePower();
     else if (action === 'more-info') this.moreInfo(this.roles[this.primaryRole]);

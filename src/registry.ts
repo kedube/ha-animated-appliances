@@ -5,6 +5,10 @@ import { DysonPureCoolCard } from './cards/dyson/card';
 import { ReveloMeterCard } from './cards/revelo/card';
 import { Ac250GasMeterCard } from './cards/ac250/card';
 import { SamsungS95bCard } from './cards/samsung/card';
+import { KiddeHd135fCard } from './cards/kidde/card';
+import { WithingsBodyPlusCard } from './cards/withings/card';
+import { AqaraWaterLeakCard } from './cards/aqara/card';
+import { ZoozZac36Card } from './cards/zooz/card';
 
 export interface CardDef {
   type: string;
@@ -234,6 +238,170 @@ export const CARDS: CardDef[] = [
       helpers: {
         size: 'Read from the model number (QN55… / QN65…) when left empty. The stand is the same on both sizes, so it looks wider under the 55".',
         mac: 'Only needed if the integration cannot turn the TV on and wake_on_lan is set up.',
+      },
+    },
+  },
+  {
+    type: 'kidde-hd135f-card',
+    ctor: KiddeHd135fCard,
+    name: 'Kidde HD135F Heat Alarm',
+    description:
+      'Animated Kidde HD135F 135 °F heat alarm, through a relay module and Z-Wave input, a sound listener or a Kidde HomeSafe alarm: LEDs at their real cadence, hot air along the ceiling, guided weekly test.',
+    editor: {
+      integrations: ['zwave_js', 'kidde', 'kidde_homesafe', 'zha', 'mqtt', 'esphome', 'shelly', 'konnected'],
+      roles: [
+        { name: 'alarm', label: 'Alarm signal (on = sounding)', domain: ['binary_sensor'] },
+        { name: 'temperature', label: 'Temperature near the alarm', domain: ['sensor'] },
+        { name: 'power', label: 'AC power sensor (on = powered)', domain: ['binary_sensor'] },
+        { name: 'battery', label: 'Bridge battery', domain: ['sensor', 'binary_sensor'] },
+        { name: 'battery_low', label: 'Bridge low-battery sensor', domain: ['binary_sensor'] },
+        { name: 'test', label: 'Test button (smart alarm)', domain: ['button'] },
+        { name: 'hush', label: 'Hush button (smart alarm)', domain: ['button'] },
+        { name: 'problem', label: 'Problem sensor', domain: ['binary_sensor'] },
+        { name: 'tamper', label: 'Tamper sensor', domain: ['binary_sensor'] },
+        { name: 'connectivity', label: 'Bridge connectivity or node status', domain: ['binary_sensor', 'sensor'] },
+      ],
+      extra: [{ name: 'date_code', selector: { date: {} } }],
+      labels: {
+        device: 'Device that reports the alarm (relay input, listener or smart alarm)',
+        date_code: 'Date code (back of the alarm) or install date',
+      },
+      helpers: { date_code: 'Kidde says to replace the alarm 10 years after this date. The card shows when that is.' },
+    },
+  },
+  {
+    type: 'withings-body-plus-card',
+    ctor: WithingsBodyPlusCard,
+    name: 'Withings Body+ Scale',
+    description: 'Animated Withings Body+ (WBS05) smart scale (Withings integration): the dot-matrix display plays each weigh-in, then body composition, trend, steps and weather.',
+    editor: {
+      integrations: ['withings'],
+      roles: [
+        { name: 'weight', label: 'Weight', domain: ['sensor'] },
+        { name: 'fat_ratio', label: 'Fat ratio (%)', domain: ['sensor'] },
+        { name: 'fat_mass', label: 'Fat mass', domain: ['sensor'] },
+        { name: 'fat_free_mass', label: 'Fat-free mass', domain: ['sensor'] },
+        { name: 'muscle_mass', label: 'Muscle mass', domain: ['sensor'] },
+        { name: 'bone_mass', label: 'Bone mass', domain: ['sensor'] },
+        { name: 'hydration', label: 'Hydration (water mass, disabled by default)', domain: ['sensor'] },
+        { name: 'height', label: 'Height (for BMI, disabled by default)', domain: ['sensor'] },
+        { name: 'steps', label: 'Steps today', domain: ['sensor'] },
+        { name: 'step_goal', label: 'Step goal', domain: ['sensor'] },
+        { name: 'weight_goal', label: 'Weight goal', domain: ['sensor'] },
+        { name: 'battery', label: 'Scale battery', domain: ['sensor'] },
+      ],
+      extra: [
+        {
+          name: 'finish',
+          selector: { select: { mode: 'dropdown', options: [{ value: 'black', label: 'Black' }, { value: 'white', label: 'White' }] } },
+        },
+        { name: 'shortname', selector: { text: {} } },
+        { name: 'weather', selector: { entity: { domain: ['weather'] } } },
+        {
+          name: 'screens',
+          selector: {
+            select: {
+              multiple: true,
+              mode: 'list',
+              options: [
+                { value: 'fat', label: 'Fat %' },
+                { value: 'water', label: 'Water % (needs the Hydration sensor)' },
+                { value: 'bone', label: 'Bone mass' },
+                { value: 'muscle', label: 'Muscle mass' },
+                { value: 'bmi', label: 'BMI (needs the Height sensor)' },
+                { value: 'weather', label: 'Weather (needs a weather entity)' },
+                { value: 'trend', label: 'Weight trend' },
+                { value: 'steps', label: 'Steps' },
+              ],
+            },
+          },
+        },
+      ],
+      labels: {
+        device: 'Body+ scale or Withings account',
+        finish: 'Colour',
+        shortname: 'Name on the display (3 letters)',
+        weather: 'Weather entity (for the Weather screen)',
+        screens: 'Screens after the weight',
+      },
+      helpers: {
+        device: 'Either works: the card finds the other one (the measurements live on the account device).',
+        shortname: 'Defaults to the first letter of the first name and two of the last, from the Withings account or your Home Assistant user.',
+        screens: 'Leave empty for the scale’s default order: fat, water, bone, muscle, weather, trend, steps.',
+        stage_tap: 'On this card a tap replays the last weigh-in on the display. Choose Nothing to turn that off (stage_tap: more-info in YAML opens the weight’s details instead).',
+      },
+    },
+  },
+  {
+    type: 'aqara-water-leak-card',
+    ctor: AqaraWaterLeakCard,
+    name: 'Aqara Water Leak Sensor',
+    description:
+      'Animated Aqara Zigbee water leak sensor (SJCGQ11LM, T1, E1) on ZHA, Zigbee2MQTT, HomeKit or Matter: drips, a spreading puddle that dries back, battery and signal.',
+    editor: {
+      integrations: ['zha', 'mqtt', 'homekit_controller', 'matter'],
+      roles: [
+        { name: 'leak', label: 'Leak sensor (moisture)', domain: ['binary_sensor'] },
+        { name: 'battery', label: 'Battery %', domain: ['sensor'] },
+        { name: 'battery_low', label: 'Battery low sensor', domain: ['binary_sensor'] },
+        { name: 'voltage', label: 'Battery voltage sensor', domain: ['sensor'] },
+        { name: 'temperature', label: 'Device temperature (the sensor’s own)', domain: ['sensor'] },
+        { name: 'linkquality', label: 'Link quality (LQI)', domain: ['sensor'] },
+        { name: 'rssi', label: 'Signal strength (RSSI)', domain: ['sensor'] },
+        { name: 'last_seen', label: 'Last seen sensor', domain: ['sensor'] },
+        { name: 'identify', label: 'Identify button', domain: ['button'] },
+      ],
+      extra: [{ name: 'invert', selector: { boolean: {} } }],
+      labels: { invert: 'Wet when the sensor reads off / closed' },
+      helpers: {
+        invert: 'For a hub bridge that shows the leak sensor as a contact sensor (some Aqara hubs over Matter or HomeKit).',
+      },
+    },
+  },
+  {
+    type: 'zooz-zac36-card',
+    ctor: ZoozZac36Card,
+    name: 'Zooz Titan Valve Actuator',
+    description:
+      'Animated Zooz Titan ZAC36 water valve actuator (Z-Wave JS): the ball-valve lever turning in real time, status LED, leak probe and puddle, freeze frost.',
+    editor: {
+      integrations: ['zwave_js'],
+      roles: [
+        { name: 'valve', label: 'Valve switch (or a valve entity)', domain: ['switch', 'valve'] },
+        { name: 'position', label: 'Valve position sensor ("On / Open")', domain: ['binary_sensor'] },
+        { name: 'leak', label: 'Water leak sensor (wired probe)', domain: ['binary_sensor'] },
+        { name: 'temperature', label: 'Air temperature', domain: ['sensor'] },
+        { name: 'freeze', label: 'Underheat (freeze) alarm', domain: ['binary_sensor'] },
+        { name: 'overheat', label: 'Overheat alarm', domain: ['binary_sensor'] },
+        { name: 'jammed', label: 'Valve jammed', domain: ['binary_sensor'] },
+        { name: 'mains', label: 'AC mains re-connected', domain: ['binary_sensor'] },
+        { name: 'mains_lost', label: 'AC mains disconnected', domain: ['binary_sensor'] },
+        { name: 'battery', label: 'Backup battery level', domain: ['sensor'] },
+        { name: 'battery_low', label: 'Back-up battery is low', domain: ['binary_sensor'] },
+        { name: 'battery_missing', label: 'Back-up battery disconnected', domain: ['binary_sensor'] },
+        { name: 'led', label: 'LED brightness (setting 66)', domain: ['number'] },
+        { name: 'invert_report', label: 'Invert water valve report (setting 17)', domain: ['select', 'switch'] },
+        { name: 'leak_close', label: 'Valve control on leak (setting 51)', domain: ['select', 'switch'] },
+      ],
+      extra: [
+        {
+          name: 'invert',
+          selector: {
+            select: {
+              mode: 'dropdown',
+              options: [
+                { value: 'auto', label: 'Automatic (setting 17, or learn from "On / Open")' },
+                { value: 'off', label: 'Switch on = open' },
+                { value: 'on', label: 'Switch on = closed (setting 17 enabled)' },
+              ],
+            },
+          },
+        },
+      ],
+      labels: { invert: 'Valve switch polarity' },
+      helpers: {
+        invert:
+          'Setting 17 (Invert Water Valve Report) flips what the switch reports. Only needed when the "On / Open" sensor is disabled and the card shows the valve the wrong way round.',
       },
     },
   },

@@ -7,6 +7,8 @@ export interface StatRow {
   sum?: number | null;
   state?: number | null;
   mean?: number | null;
+  min?: number | null;
+  max?: number | null;
 }
 
 type Period = '5minute' | 'hour' | 'day' | 'week' | 'month';
@@ -19,7 +21,7 @@ export async function statistics(
   ids: string[],
   start: Date,
   period: Period,
-  types: Array<'change' | 'sum' | 'state' | 'mean'> = ['change', 'sum'],
+  types: Array<'change' | 'sum' | 'state' | 'mean' | 'min' | 'max'> = ['change', 'sum'],
   ttlMs = 10 * 60 * 1000,
   units?: Record<string, string>,
 ): Promise<Record<string, StatRow[]>> {

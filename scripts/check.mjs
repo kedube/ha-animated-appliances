@@ -5,7 +5,8 @@ import { startServer } from './serve.mjs';
 
 const server = await startServer(0);
 const port = server.address().port;
-const browser = await chromium.launch({ channel: 'chrome', headless: true });
+// The valve actuator's stage is WebGL: allow Chrome's software renderer on machines with no GPU (CI).
+const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-unsafe-swiftshader'] });
 const errors = [];
 let failures = 0;
 
@@ -25,7 +26,20 @@ async function run(theme) {
     for (const card of document.querySelectorAll('#grid section > *')) {
       const root = card.shadowRoot;
       const name = card.localName;
-      const res = { name, svg: !!root?.querySelector('.stage svg'), canvas: !!root?.querySelector('canvas.fx'), found: !root?.querySelector('.unavailable'), clicked: 0 };
+      const res = { name, svg: !!root?.querySelector('.stage svg'), canvas: !!root?.querySelector('canvas.fx'), found: !root?.querySelector('.unavailable'), clicked: 0, gl: true };
+      // A WebGL stage must have drawn something.
+      const gl = root?.querySelector('canvas.vz-obj');
+      if (gl) {
+        const c = document.createElement('canvas');
+        c.width = 64;
+        c.height = 64;
+        const g = c.getContext('2d');
+        g.drawImage(gl, 0, 0, 64, 64);
+        const d = g.getImageData(0, 0, 64, 64).data;
+        let n = 0;
+        for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n++;
+        res.gl = n > 200;
+      }
       // Power off and on again.
       const power = root?.querySelector('button.power');
       if (power) {
@@ -61,13 +75,22 @@ async function run(theme) {
   });
   await page.waitForTimeout(1500);
   for (const r of report) {
-    const ok = r.svg && r.canvas && r.found;
+    const ok = r.svg && r.canvas && r.found && r.gl;
     if (!ok) failures++;
-    console.log(`${ok ? 'ok  ' : 'FAIL'} [${theme}] ${r.name}: svg=${r.svg} canvas=${r.canvas} bound=${r.found} interactions=${r.clicked}`);
+    console.log(`${ok ? 'ok  ' : 'FAIL'} [${theme}] ${r.name}: svg=${r.svg} canvas=${r.canvas} bound=${r.found}${r.gl ? '' : ' webgl=empty'} interactions=${r.clicked}`);
   }
-  if (report.length < 6) {
+  // Every registered card type must appear on the demo page at least once.
+  const types = await page.evaluate(() => (window.customCards ?? []).map((c) => c.type));
+  const shown = new Set(report.map((r) => r.name));
+  for (const t of types) {
+    if (!shown.has(t)) {
+      failures++;
+      console.log(`FAIL [${theme}] ${t} is registered but not on the demo page`);
+    }
+  }
+  if (types.length < 6) {
     failures++;
-    console.log(`FAIL [${theme}] expected 6 cards, got ${report.length}`);
+    console.log(`FAIL [${theme}] only ${types.length} card types registered`);
   }
   await page.close();
 }

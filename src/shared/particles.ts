@@ -4,7 +4,7 @@ import { noise1 } from './anim';
  * Lightweight sprite-based particle system drawn on a <canvas> that overlays
  * an SVG stage. All coordinates are in the SVG viewBox space.
  */
-export type ParticleKind = 'puff' | 'drop' | 'dot' | 'streak';
+export type ParticleKind = 'puff' | 'drop' | 'dot' | 'streak' | 'ring';
 
 export interface EmitterConfig {
   kind: ParticleKind;
@@ -38,6 +38,16 @@ export interface EmitterConfig {
   fadeIn?: number;
   /** Optional clip rectangle [x, y, w, h]. */
   clip?: [number, number, number, number];
+  /** Optional clip outline in viewBox units (e.g. a puddle's edge). */
+  clipPath?: Path2D;
+  /** Optional outline in viewBox units to keep particles out of (e.g. an object standing in the water). */
+  clipOut?: Path2D;
+  /** 'streak' only: seconds of travel the tail shows (motion blur), default 0.11. */
+  trail?: number;
+  /** 'ring' only: height / width of the ellipse (floor perspective), default 1. */
+  squash?: number;
+  /** 'ring' only: line width in viewBox units, default 0.8. */
+  width?: number;
   /** Kill particles once they cross this y (moving down). */
   floorY?: number;
   /** Blend mode. */
@@ -146,6 +156,29 @@ export class ParticleField {
     this.draw();
   }
 
+  /**
+   * Emit `count` particles from an emitter right now, whatever its rate (for
+   * discrete events: a drop landing, a puff). Optionally at another point.
+   */
+  burst(id: string, count = 1, at?: { x: number; y: number }): void {
+    const e = this.emitters.get(id);
+    if (!e) return;
+    const c = e.cfg;
+    for (let i = 0; i < count; i++) {
+      const a = c.angle + rand(-(c.cone ?? 0), c.cone ?? 0);
+      const sp = rand(c.speed[0], c.speed[1]);
+      e.particles.push({
+        x: (at?.x ?? c.x) + rand(-(c.spreadX ?? 0), c.spreadX ?? 0),
+        y: (at?.y ?? c.y) + rand(-(c.spreadY ?? 0), c.spreadY ?? 0),
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp,
+        age: 0,
+        life: rand(c.life[0], c.life[1]),
+        seed: Math.random() * 1000,
+      });
+    }
+  }
+
   /** Simulate ahead so a plume is already formed when it first appears. */
   prewarm(seconds: number, step = 1 / 30): void {
     for (let t = 0; t < seconds; t += step) this.update(step);
@@ -211,15 +244,52 @@ export class ParticleField {
         g.rect(c.clip[0] * s, c.clip[1] * s, c.clip[2] * s, c.clip[3] * s);
         g.clip();
       }
+      if (c.clipPath) {
+        // The clip is fixed in device pixels when clip() runs, so the transform can be reset after.
+        g.setTransform(s, 0, 0, s, 0, 0);
+        g.clip(c.clipPath);
+        g.setTransform(1, 0, 0, 1, 0, 0);
+      }
+      if (c.clipOut) {
+        // Everything except the outline: a huge rectangle with the outline cut out of it.
+        const out = new Path2D();
+        out.rect(-1e5, -1e5, 2e5, 2e5);
+        out.addPath(c.clipOut);
+        g.setTransform(s, 0, 0, s, 0, 0);
+        g.clip(out, 'evenodd');
+        g.setTransform(1, 0, 0, 1, 0, 0);
+      }
       g.globalCompositeOperation = c.blend ?? 'source-over';
       const fadeIn = c.fadeIn ?? 0.15;
-      if (c.kind === 'streak') {
+      if (c.kind === 'ring') {
+        // Ripple on a water surface: a bright crest with a faint trough just inside it.
+        const squash = c.squash ?? 1;
+        const w = (c.width ?? 0.8) * s;
+        for (const p of e.particles) {
+          const t = p.age / p.life;
+          const a = c.alpha * (t < fadeIn ? t / fadeIn : Math.pow(1 - (t - fadeIn) / (1 - fadeIn), 1.6));
+          if (a <= 0.004) continue;
+          // Ripples slow as they spread.
+          const r = (c.size[0] + (c.size[1] - c.size[0]) * (1 - Math.pow(1 - t, 2))) * s;
+          g.lineWidth = w;
+          g.strokeStyle = `rgba(${c.color},${Math.min(1, a).toFixed(3)})`;
+          g.beginPath();
+          g.ellipse(p.x * s, p.y * s, r, r * squash, 0, 0, Math.PI * 2);
+          g.stroke();
+          if (r > w * 3) {
+            g.strokeStyle = `rgba(0,0,0,${Math.min(1, a * 0.35).toFixed(3)})`;
+            g.beginPath();
+            g.ellipse(p.x * s, p.y * s, r - w * 1.6, (r - w * 1.6) * squash, 0, 0, Math.PI * 2);
+            g.stroke();
+          }
+        }
+      } else if (c.kind === 'streak') {
         g.lineCap = 'round';
         for (const p of e.particles) {
           const t = p.age / p.life;
           const a = c.alpha * (t < fadeIn ? t / fadeIn : 1 - (t - fadeIn) / (1 - fadeIn));
           if (a <= 0.004) continue;
-          const len = 0.11;
+          const len = c.trail ?? 0.11;
           const r = (c.size[0] + (c.size[1] - c.size[0]) * t) * s;
           const hx = p.x * s;
           const hy = p.y * s;

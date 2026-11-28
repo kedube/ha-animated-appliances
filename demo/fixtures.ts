@@ -4,6 +4,10 @@ import { goveeFixture } from '../src/cards/govee/fixture';
 import { dysonFixture } from '../src/cards/dyson/fixture';
 import { energyFixture } from '../src/cards/revelo/fixture';
 import { tvCoreFixture, tvFixture } from '../src/cards/samsung/fixture';
+import { kiddeFixture, kiddeHomeSafeFixture } from '../src/cards/kidde/fixture';
+import { WEATHER_ENTITY, withingsFixture } from '../src/cards/withings/fixture';
+import { aqaraZ2mFixture, aqaraZhaFixture } from '../src/cards/aqara/fixture';
+import { zoozFixture } from '../src/cards/zooz/fixture';
 
 export interface DemoEntry {
   type: string;
@@ -29,4 +33,12 @@ export const DEMO_FIXTURES: DemoEntry[] = [
   },
   { type: 'samsung-s95b-card', fixture: tvCoreFixture(), wide: true },
   { type: 'samsung-s95b-card', fixture: tvFixture(), wide: true },
+  { type: 'kidde-hd135f-card', fixture: kiddeFixture() },
+  { type: 'kidde-hd135f-card', fixture: kiddeHomeSafeFixture() },
+  // Runs its own simulation (demo: true): the shared page hass answers every
+  // statistics request from the energy fixture, which would hide the weigh-in history.
+  { type: 'withings-body-plus-card', fixture: withingsFixture(), config: { demo: true, shortname: 'Tom', weather: WEATHER_ENTITY } },
+  { type: 'aqara-water-leak-card', fixture: aqaraZhaFixture() },
+  { type: 'aqara-water-leak-card', fixture: aqaraZ2mFixture() },
+  { type: 'zooz-zac36-card', fixture: zoozFixture() },
 ];

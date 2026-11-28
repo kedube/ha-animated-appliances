@@ -8,6 +8,10 @@ import { goveeFixture } from '../src/cards/govee/fixture';
 import { dysonFixture } from '../src/cards/dyson/fixture';
 import { energyFixture } from '../src/cards/revelo/fixture';
 import { tvCoreFixture, tvFixture } from '../src/cards/samsung/fixture';
+import { kiddeFixture, kiddeHomeSafeFixture } from '../src/cards/kidde/fixture';
+import { BATTERY_ID, WEATHER_ENTITY, WEIGHT_ID, WITHINGS_ACCOUNT, simulateWeighIn, withingsFixture } from '../src/cards/withings/fixture';
+import { aqaraMatterFixture, aqaraZ2mFixture, aqaraZhaFixture } from '../src/cards/aqara/fixture';
+import { zoozFixture } from '../src/cards/zooz/fixture';
 
 interface Scenario {
   name: string;
@@ -40,13 +44,28 @@ const L = 'bedroom_humidifier';
 const G = 'basement_dehumidifier';
 const D = 'living_room_purifier';
 
+/** A new weigh-in on a frozen tile every `every`-th pulse (the first one on the first pulse). */
+const weighIns = (ms: number, every = 1): [number, (h: DemoHass, n: number) => void] => [
+  ms,
+  (h, n) => {
+    if ((n - 1) % every === 0) simulateWeighIn((id) => h.states[id], (id, s) => h.set(id, s), n);
+  },
+];
+const A = 'kitchen_sink_leak_sensor';
+const Z = 'main_water_valve';
+/** Report a Titan position the way Z-Wave JS does: the switch (setting 17 off) and the "On / Open" sensor. */
+const zoozAt = (h: DemoHass, open: boolean) => {
+  h.set(`switch.${Z}`, open ? 'on' : 'off');
+  h.set(`binary_sensor.${Z}_on_open`, open ? 'on' : 'off');
+};
+
 const DEVICES: Device[] = [
   {
     id: 'levoit',
     type: 'levoit-classic-300s-card',
     title: 'Levoit Classic 300S',
     integration: 'VeSync (core)',
-    blurb: 'Clear blue 6 L tank you can see into: moulded corner grips, the mist tube with its collar standing in a frosted socket, the ribbed filter cap and night-light lens on the tray floor, and water that tints everything below its surface. White base with the LED display and four touch keys. Mist volume follows the 1–9 level.',
+    blurb: 'Clear blue 6 L tank you can see into: a lift handle moulded into each side wall, the mist tube with its collar standing in a frosted socket, the ribbed filter cap and night-light lens on the tray floor, and water that tints everything below its surface. White base with the LED display and four touch keys. Mist leaves the slot in the 360° nozzle on the lid, right above the tube, and its volume follows the 1–9 level.',
     fixture: levoitFixture,
     states: [
       { name: 'Auto · humidifying', note: 'Mist plume at level 5, AUTO lit on the display, current humidity shown.', facts: ['mode: auto', 'humidity 41 → 50 %', 'mist_level: 5'] },
@@ -401,6 +420,330 @@ const DEVICES: Device[] = [
         pulse: [4500, (h, n) => h.set('media_player.bedroom_tv', 'on', { source: n % 2 ? 'HDMI 2' : 'HDMI 1', media_title: n % 2 ? 'HDMI 2' : 'HDMI 1' })],
       },
       { name: 'Off', note: 'Black glass with room reflection; no glow.', facts: ['state: off'], fixture: tvCoreFixture, setup: (h) => h.set('media_player.living_room_tv', 'off') },
+    ],
+  },
+  {
+    id: 'kidde',
+    type: 'kidde-hd135f-card',
+    title: 'Kidde HD135F heat alarm',
+    integration: 'Z-Wave JS (Zooz ZEN17 + Kidde SM120X relay) · also Kidde HomeSafe, sound listeners',
+    blurb: 'The face seen from below on its trim ring, traced from Kidde’s straight-on photo: keyhole panel with its bevel, TEST lens over the red LED, flush green AC lens, four horn slots, the moulded rim text, and the heat-sensor guard with the orange glass-bead thermistor inside. Green steady on AC; red flashes once every ~35 s in standby and about once a second on the unit that tripped or is being tested. Hot air drifts along the ceiling in step with the nearby temperature.',
+    fixture: kiddeFixture,
+    states: [
+      {
+        name: 'Standby · AC power',
+        note: 'Green LED steady; the red LED gives one short flash every 35 s.',
+        facts: ['overheat_detected: off', 'garage 69 °F'],
+      },
+      {
+        name: 'Heat alarm · 149 °F',
+        note: 'Red LED about once a second, horn indicator (temporal-3), warm haze flowing along the ceiling.',
+        facts: ['overheat_detected: on', 'garage 149 °F'],
+        setup: (h) => {
+          h.set('sensor.garage_sensor_air_temperature', '148.6');
+          h.set('binary_sensor.garage_heat_alarm_overheat_detected', 'on');
+        },
+      },
+      {
+        name: 'Cooling · reset at 121 °F',
+        note: 'Below 135 °F the HD135F stops by itself; fainter haze, warning that it is above the 100 °F rating.',
+        facts: ['overheat_detected: off', 'garage 121 °F'],
+        setup: (h) => h.set('sensor.garage_sensor_air_temperature', '121.4'),
+      },
+      {
+        name: 'Another alarm sounding',
+        note: 'Interconnect on but the garage is cool: horn only, the red LED keeps its standby blink (only the unit that started it flashes fast).',
+        facts: ['overheat_detected: on', 'garage 70 °F'],
+        setup: (h) => {
+          h.set('sensor.garage_sensor_air_temperature', '70.2');
+          h.set('binary_sensor.garage_heat_alarm_overheat_detected', 'on');
+        },
+      },
+      {
+        name: 'Test from a smart alarm (HomeSafe)',
+        note: 'Kidde HomeSafe route: Test pressed in Home Assistant, every alarm sounds; looks like a test, not a fire.',
+        facts: ['kidde (tache)', 'button.hallway_alarm_test pressed'],
+        fixture: kiddeHomeSafeFixture,
+        setup: (h) => h.set('button.hallway_alarm_test', new Date().toISOString()),
+        pulse: [12000, (h) => h.set('button.hallway_alarm_test', new Date().toISOString())],
+      },
+      {
+        name: 'Bridge offline',
+        note: 'ZEN17 node dead: the card says it can’t see the alarm (which still works on its own).',
+        facts: ['node_status: dead'],
+        setup: (h) => h.set('sensor.garage_heat_alarm_node_status', 'dead'),
+      },
+      {
+        name: 'Freezing garage · 25 °F',
+        note: 'Below 32 °F the TEST button may not work; the card suggests the hair-dryer test from the manual.',
+        facts: ['garage 25 °F'],
+        setup: (h) => h.set('sensor.garage_sensor_air_temperature', '24.8'),
+      },
+      {
+        name: 'Past its 10-year life',
+        note: 'date_code + 10 years has passed: replace the alarm.',
+        facts: ['date_code: 2015-03-01'],
+        config: { date_code: '2015-03-01' },
+      },
+      {
+        name: 'Still image · heat alarm',
+        note: 'animations: false (or reduced motion): LED shown lit, haze frozen.',
+        facts: ['animations: false', 'garage 149 °F'],
+        config: { animations: false },
+        setup: (h) => {
+          h.set('sensor.garage_sensor_air_temperature', '148.6');
+          h.set('binary_sensor.garage_heat_alarm_overheat_detected', 'on');
+        },
+      },
+    ],
+  },
+  {
+    id: 'withings',
+    type: 'withings-body-plus-card',
+    title: 'Withings Body+ (WBS05)',
+    integration: 'Withings (core)',
+    blurb: 'Plan view of the 325 mm tempered-glass top, placed from Withings’ own top-down render: the matte centre strip and band, the spun-steel disc, the logotype and the display window. Its 128 × 64 dot-matrix LCD (white dots on a blue backlight, dots taller than wide) plays each new weigh-in the way the scale does: backlight up, digits wandering then locking with a blink, the user’s three-letter name, then the screens in the scale’s order, and a fade to dark. Tap the scale to replay.',
+    fixture: withingsFixture,
+    fullConfig: { shortname: 'Tom', weather: WEATHER_ENTITY },
+    states: [
+      {
+        name: 'Weigh-in · every screen',
+        note: 'Backlight fades up, the weight wanders for about 1½ s and locks with one blink, “Tom” appears; then fat, water, bone, muscle, weather, trend and steps, 2.6 s each, and the display fades off. Repeats every 32 s.',
+        facts: ['new weigh-in', 'screens: default order', 'weather: met.no'],
+        config: { shortname: 'Tom', weather: WEATHER_ENTITY },
+        pulse: weighIns(8000, 4),
+      },
+      {
+        name: 'Body composition screens',
+        note: 'Label at the top, value in the big digits: fat (%), water (%) from hydration ÷ weight, bone and muscle in kg.',
+        facts: ['screens: fat, water, bone, muscle'],
+        config: { shortname: 'Tom', screens: ['fat', 'water', 'bone', 'muscle'] },
+        pulse: weighIns(6000, 3),
+      },
+      {
+        name: 'Weight trend',
+        note: 'The last 8 weigh-ins from recorder statistics as squares joined by dotted lines, and the change since the previous one top right.',
+        facts: ['screens: trend', 'hourly mean/min/max'],
+        config: { shortname: 'Tom', screens: ['trend'] },
+        pulse: weighIns(10000),
+      },
+      {
+        name: 'Weather and steps',
+        note: 'Morning and afternoon pictograms and temperatures from the weather entity’s hourly forecast; yesterday’s steps (from statistics) with progress to the step goal.',
+        facts: ['screens: weather, steps', 'weather.forecast_home'],
+        config: { shortname: 'Tom', weather: WEATHER_ENTITY, screens: ['weather', 'steps'] },
+        pulse: weighIns(13000),
+      },
+      {
+        name: 'Between weigh-ins',
+        note: 'The display is off, as on the real scale; the readout keeps the last weigh-in and when it was.',
+        facts: ['no new weigh-in'],
+      },
+      {
+        name: 'White finish',
+        note: 'White glass with barely-there whiter strips; the same black window and steel disc.',
+        facts: ['finish: white', 'screens: trend'],
+        config: { finish: 'white', shortname: 'Tom', screens: ['trend'] },
+        pulse: weighIns(10000),
+      },
+      {
+        name: 'Pounds',
+        note: 'Sensors set to lb in HA: the display uses 0.2 lb steps and labels muscle in lb.',
+        facts: ['unit_of_measurement: lb', 'screens: muscle'],
+        fixture: () => withingsFixture({ unit: 'lb' }),
+        config: { shortname: 'Tom', screens: ['muscle'] },
+        pulse: weighIns(10000),
+      },
+      {
+        name: 'Low battery',
+        note: 'The battery outline blinks bottom-left of the weight screen (520/480 ms, from Withings’ support animation); alert on the full card.',
+        facts: ['body_battery: low', 'screens: none'],
+        config: { shortname: 'Tom', screens: [] },
+        setup: (h) => h.set(BATTERY_ID, 'low'),
+        pulse: weighIns(7000),
+      },
+      {
+        name: 'Bound to the account device',
+        note: 'Given the “Withings” account device instead of the scale, the card finds the Body+ through via_device for its battery.',
+        facts: ['device: account', 'screens: fat'],
+        config: { device: WITHINGS_ACCOUNT, shortname: 'Tom', screens: ['fat'] },
+        pulse: weighIns(9000),
+      },
+      {
+        name: 'Animations off',
+        note: 'A still picture: the weight screen lit, no fades or flicker.',
+        facts: ['animations: false'],
+        config: { animations: false, shortname: 'Tom' },
+      },
+      {
+        name: 'Withings unavailable',
+        note: 'Status says so; the display stays dark and no weigh-in is played.',
+        facts: ['all Withings sensors: unavailable'],
+        setup: (h) => {
+          for (const id of Object.keys(h.states)) if (id === WEIGHT_ID || id === BATTERY_ID || id.startsWith('sensor.withings_')) h.set(id, 'unavailable');
+        },
+      },
+    ],
+  },
+  {
+    id: 'aqara',
+    type: 'aqara-water-leak-card',
+    title: 'Aqara Water Leak Sensor (SJCGQ11LM · T1 · E1)',
+    integration: 'ZHA · also Zigbee2MQTT, HomeKit, Matter',
+    blurb:
+      'A measured 3D model of the 50 × 15 mm puck (side profile from the T1 manual drawing, drop icon from Aqara’s top view, checked against their 3/4 render), ray cast on an oak floor from 32° up: glossy white dome with the grey drop and its cut-out, the short skirt, and the foot hidden under it as on the real thing. When it reports wet, drops fall from a nut above, the spill spreads from where they land to surround the puck, and the water darkens the wood, mirrors the window and the puck, and ripples where each drop lands. When it reports dry, the drips stop and the water recedes from the puck first.',
+    fixture: aqaraZhaFixture,
+    states: [
+      { name: 'Dry', note: 'Still: nothing moves while the floor is dry.', facts: ['binary_sensor: off', 'battery 77 %'] },
+      {
+        name: 'Leak',
+        note: 'Water around the puck: darker wet wood, the window and the puck mirrored, a drop every 1.1–1.7 s with ripples.',
+        facts: ['binary_sensor: on'],
+        setup: (h) => h.set(`binary_sensor.${A}`, 'on'),
+      },
+      {
+        name: 'Leak starts, then is wiped up',
+        note: 'Repeats every 24 s: the spill spreads from the drip and reaches the puck; when the sensor clears the drips stop and the water recedes from the puck first.',
+        facts: ['off → on → off, 12 s each'],
+        pulse: [12000, (h, n) => h.set(`binary_sensor.${A}`, n % 2 ? 'on' : 'off')],
+      },
+      {
+        name: 'Identify',
+        note: 'The blue LED under the drop blinks once a second for 5 s, as after Identify is pressed (here every 8 s).',
+        facts: ['button.identify pressed'],
+        pulse: [8000, (h) => h.set(`button.${A}_identify`, new Date().toISOString())],
+      },
+      {
+        name: 'Battery low',
+        note: 'Alert to replace the CR2032; the leak state is still trusted.',
+        facts: ['battery 9 %', 'battery_voltage 2.845 V'],
+        setup: (h) => h.set(`sensor.${A}_battery`, '9', { battery_voltage: 2.845 }),
+      },
+      {
+        name: 'Offline',
+        note: 'No data rather than dry: the header and readout say offline and an alert explains why.',
+        facts: ['binary_sensor: unavailable'],
+        setup: (h) => {
+          h.set(`binary_sensor.${A}`, 'unavailable');
+          h.set(`sensor.${A}_battery`, 'unavailable');
+          h.set(`sensor.${A}_device_temperature`, 'unavailable');
+        },
+      },
+      {
+        name: 'Zigbee2MQTT',
+        note: 'Same card from MQTT discovery names: _water_leak, _battery_low, _voltage (mV), _linkquality, _last_seen.',
+        facts: ['water_leak: on', 'linkquality 132', 'voltage 2985 mV'],
+        fixture: aqaraZ2mFixture,
+        setup: (h) => h.set('binary_sensor.laundry_leak_sensor_water_leak', 'on'),
+      },
+      {
+        name: 'Matter bridge, inverted',
+        note: 'An Aqara hub bridging the sensor as a contact sensor; with invert: true, closed means wet.',
+        facts: ['…_door: off (closed)', 'invert: true'],
+        fixture: aqaraMatterFixture,
+        config: { invert: true },
+        setup: (h) => h.set('binary_sensor.bathroom_leak_sensor_door', 'off'),
+      },
+    ],
+  },
+  {
+    id: 'zooz',
+    type: 'zooz-zac36-card',
+    title: 'Zooz Titan ZAC36',
+    integration: 'Z-Wave JS (core)',
+    blurb: 'A 3D model drawn with WebGL, measured from Zooz’s product photos and checked against them: overlaid on the straight-on LR shot it covers the same pixels to about 93 %, on the three-quarter shot about 91 %, and it lines up with a frame of Zooz’s install video. The domed housing and seam, the wide, deep cable-side leg and the slim right leg set back so the handle can swing past it, the collar, the knurled grey drive sleeve and its round-backed Delrin fork, the C-shaped clamps with ribbed liners and the navy knobs standing upright on their screws, each flaring to a broad, rounded end, the touch button and LED on top. It sits on a ¾″ copper line over a ¾″ brass ball valve (about 80 mm long, the body 35 mm across) in front of a wall, lit by a window (light theme) or a work lamp (dark). The handle, fork and sleeve turn 90° about the stem, and the shadows move with them. The fork rides on the handle as it does once installed. The wired leak probe, a small white tab with a mounting ear at each shoulder and two metal pins between its feet, lies flat on the floor under the valve, its lead running off across the floor.',
+    fixture: zoozFixture,
+    states: [
+      { name: 'Open · water on', note: 'Handle along the pipe, passing in front of the set-back right leg; green LED blinks briefly every few seconds.', facts: ['switch: on', 'On / Open: on', 'setting 17: off'] },
+      {
+        name: 'Opening and closing',
+        note: 'The handle, fork and drive sleeve turn a quarter turn about the stem in about 6 s (timed from Zooz’s video), their shadows sweeping across the wall; yellow heartbeat LED while closing, green while opening.',
+        facts: ['switch: on ↔ off every 9 s'],
+        pulse: [9000, (h, n) => zoozAt(h, n % 2 === 0)],
+      },
+      {
+        name: 'Closed · water off',
+        note: 'Handle across the pipe, pointing out toward you over the left clamp, as in Zooz’s install video.',
+        facts: ['switch: off', 'On / Open: off'],
+        setup: (h) => zoozAt(h, false),
+      },
+      {
+        name: 'Leak · automatic shut-off',
+        note: 'Water weeps from the valve’s downstream solder joint and drips to the floor; rings spread where drops land and the puddle, a film of water mirroring the probe and valve, grows round the probe. The LED blinks red and the Titan closes the valve by itself, the drips die away, the floor dries when the probe clears, then the owner reopens.',
+        facts: ['water_leak_detected: on → off', 'setting 51: on', '32 s loop'],
+        pulse: [
+          4000,
+          (h, n) => {
+            const k = n % 8;
+            if (k === 1) h.set(`binary_sensor.${Z}_water_leak_detected`, 'on');
+            if (k === 3) zoozAt(h, false);
+            if (k === 5) h.set(`binary_sensor.${Z}_water_leak_detected`, 'off');
+            if (k === 7) zoozAt(h, true);
+          },
+        ],
+      },
+      {
+        name: 'Leak · shut-off disabled',
+        note: 'Setting 51 off: the valve stays open, so the joint keeps dripping into a spreading puddle; error alert asks you to close it.',
+        facts: ['water_leak_detected: on', 'setting 51: Disable'],
+        setup: (h) => {
+          h.set(`select.${Z}_allow_valve_control_water_leak_detected`, 'Disable');
+          h.set(`binary_sensor.${Z}_water_leak_detected`, 'on');
+        },
+      },
+      {
+        name: 'Freeze alarm',
+        note: 'Patchy rime forms over a few seconds on the top of the cold copper, brass and steel, with a dull film below; freeze alert.',
+        facts: ['underheat_detected: on', 'air temperature 30.6 °F'],
+        setup: (h) => {
+          h.set(`binary_sensor.${Z}_underheat_detected`, 'on');
+          h.set(`sensor.${Z}_air_temperature`, '30.6');
+        },
+      },
+      {
+        name: 'Overheat alarm',
+        note: 'Overheat alert at the device’s 104 °F trip point.',
+        facts: ['overheat_detected: on', 'air temperature 106.2 °F'],
+        setup: (h) => {
+          h.set(`binary_sensor.${Z}_overheat_detected`, 'on');
+          h.set(`sensor.${Z}_air_temperature`, '106.2');
+        },
+      },
+      {
+        name: 'Power cut · on backup battery',
+        note: 'With the optional ZAC92 fitted: mains lost, running on the battery (64 %).',
+        facts: ['ac_mains_re_connected: off', 'battery_level: 64 %'],
+        fixture: () => zoozFixture({ battery: true }),
+        setup: (h) => {
+          h.set(`binary_sensor.${Z}_ac_mains_re_connected`, 'off');
+          h.set(`binary_sensor.${Z}_ac_mains_disconnected`, 'on');
+          h.set(`sensor.${Z}_battery_level`, '64');
+        },
+      },
+      {
+        name: 'Valve jammed',
+        note: 'The motor stalled before its stop; error alert.',
+        facts: ['valve_jammed: on'],
+        setup: (h) => h.set(`binary_sensor.${Z}_valve_jammed`, 'on'),
+      },
+      {
+        name: 'Setting 17 on, no "On / Open" sensor',
+        note: 'Switch off means open when setting 17 is enabled; the card reads the setting and still draws the valve open.',
+        facts: ['switch: off', 'Invert Water Valve Report: Enable', 'On / Open: unavailable'],
+        setup: (h) => {
+          h.set(`select.${Z}_invert_water_valve_report`, 'Enable');
+          h.set(`switch.${Z}`, 'off');
+          h.set(`binary_sensor.${Z}_on_open`, 'unavailable');
+        },
+      },
+      {
+        name: 'Offline',
+        note: 'Node dead: everything unavailable and the LED dark; the lever stays where it was last seen (closed if the card never saw it).',
+        facts: ['all entities: unavailable'],
+        setup: (h) => {
+          for (const id of Object.keys(h.states)) if (id.includes(Z)) h.set(id, 'unavailable');
+        },
+      },
     ],
   },
 ];

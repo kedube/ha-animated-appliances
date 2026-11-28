@@ -13,7 +13,8 @@ const args = Object.fromEntries(
 
 const server = await startServer(0);
 const port = server.address().port;
-const browser = await chromium.launch({ channel: 'chrome', headless: true });
+// The valve actuator's stage is WebGL: allow Chrome's software renderer on machines with no GPU (CI).
+const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-unsafe-swiftshader'] });
 try {
   const [vw, vh] = (args.viewport ?? '1300x1000').split('x').map(Number);
   const page = await browser.newPage({ viewport: { width: vw, height: vh }, deviceScaleFactor: Number(args.scale ?? 2) });
