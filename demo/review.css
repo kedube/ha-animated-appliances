@@ -1,0 +1,291 @@
+/* Layout: a contact sheet per device. The live card holds the left column; its
+   frozen states fill a grid on the right, each captioned with what to check. */
+:root {
+  --bg: #eef0f3;
+  --panel: #f8f9fb;
+  --fg: #1b1f27;
+  --muted: #5d6573;
+  --line: rgba(20, 28, 45, 0.1);
+  --accent: #2f6bdb;
+  --chip: rgba(47, 107, 219, 0.08);
+  --font-display: 'Space Grotesk', 'Avenir Next', 'Segoe UI', system-ui, sans-serif;
+  --font-body: 'Roboto', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+
+  /* Home Assistant theme variables the cards read */
+  --primary-color: #2f6bdb;
+  --primary-background-color: var(--bg);
+  --card-background-color: #ffffff;
+  --primary-text-color: #1b1f27;
+  --secondary-text-color: #616a78;
+  --divider-color: rgba(20, 28, 45, 0.09);
+  --ha-card-border-radius: 16px;
+  --success-color: #2f9e5b;
+  --warning-color: #e08a16;
+  --error-color: #d94136;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --bg: #0f1115;
+    --panel: #15181e;
+    --fg: #e7e9ee;
+    --muted: #9aa1ad;
+    --line: rgba(220, 228, 245, 0.09);
+    --accent: #6f9cff;
+    --chip: rgba(111, 156, 255, 0.12);
+    --primary-color: #5b8cff;
+    --card-background-color: #1b1e24;
+    --primary-text-color: #e7e9ee;
+    --secondary-text-color: #9aa1ad;
+    --divider-color: rgba(220, 228, 245, 0.08);
+    color-scheme: dark;
+  }
+}
+:root[data-theme='dark'] {
+  --bg: #0f1115;
+  --panel: #15181e;
+  --fg: #e7e9ee;
+  --muted: #9aa1ad;
+  --line: rgba(220, 228, 245, 0.09);
+  --accent: #6f9cff;
+  --chip: rgba(111, 156, 255, 0.12);
+  --primary-color: #5b8cff;
+  --card-background-color: #1b1e24;
+  --primary-text-color: #e7e9ee;
+  --secondary-text-color: #9aa1ad;
+  --divider-color: rgba(220, 228, 245, 0.08);
+  color-scheme: dark;
+}
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-body);
+  font-size: 15px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0 0 auto;
+  height: env(safe-area-inset-top, 0px);
+  z-index: 10;
+  background: var(--bg);
+}
+
+.page {
+  max-width: 1480px;
+  margin: 0 auto;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 0 64px;
+}
+
+.topbar {
+  position: sticky;
+  top: env(safe-area-inset-top, 0px);
+  z-index: 5;
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--line);
+}
+.topbar-inner {
+  max-width: 1480px;
+  margin: 0 auto;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 10px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.brand {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 1rem;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+#nav {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex: 1;
+  min-width: 0;
+}
+#nav::-webkit-scrollbar {
+  display: none;
+}
+#nav a {
+  color: var(--muted);
+  text-decoration: none;
+  font-size: 0.85rem;
+  padding: 6px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+#nav a:hover,
+#nav a:focus-visible {
+  color: var(--fg);
+  background: var(--chip);
+  outline: none;
+}
+#theme-toggle {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--fg);
+  font: inherit;
+  font-size: 0.82rem;
+  padding: 6px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+#theme-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.intro {
+  padding-block: 36px 8px;
+  max-width: 70ch;
+}
+.intro h1 {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: clamp(1.7rem, 3.4vw, 2.4rem);
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  margin: 0 0 10px;
+  text-wrap: balance;
+}
+.intro p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.device {
+  padding-block: 40px 8px;
+  border-bottom: 1px solid var(--line);
+  scroll-margin-top: 64px;
+}
+.device-head {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 18px;
+  max-width: 90ch;
+}
+.device-head h2 {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 1.45rem;
+  letter-spacing: -0.015em;
+  margin: 0;
+  text-wrap: balance;
+}
+.integration {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--accent);
+  letter-spacing: 0.02em;
+}
+.blurb {
+  margin: 6px 0 0;
+  color: var(--muted);
+  max-width: 75ch;
+}
+
+.device-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+}
+@media (min-width: 1000px) {
+  .device-body {
+    grid-template-columns: minmax(380px, 460px) minmax(0, 1fr);
+    align-items: start;
+  }
+  .device.wide .device-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .full {
+    position: sticky;
+    top: 70px;
+  }
+  .device.wide .full {
+    position: static;
+    max-width: 920px;
+  }
+}
+
+.label {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+
+.slot {
+  font-family: var(--font-body);
+  min-width: 0;
+}
+
+.states {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 16px;
+}
+.device.wide .states {
+  grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
+}
+.tile {
+  margin: 0;
+  display: grid;
+  gap: 10px;
+  align-content: start;
+  min-width: 0;
+}
+.tile figcaption {
+  display: grid;
+  gap: 4px;
+  padding-inline: 4px;
+}
+.tile strong {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 0.98rem;
+}
+.tile .note {
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+.facts code {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  background: var(--chip);
+  color: var(--fg);
+  padding: 2px 7px;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+html {
+  scroll-behavior: smooth;
+}

@@ -1,0 +1,24 @@
+{
+  "name": "ha-animated-appliances",
+  "version": "0.0.0",
+  "description": "Animated, true-to-life Home Assistant dashboard cards for specific appliances and utility meters.",
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "repository": "github:kedube/ha-animated-appliances",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "watch": "node scripts/build.mjs --watch",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "node --test scripts/version.test.mjs",
+    "demo": "node scripts/serve.mjs",
+    "shots": "node scripts/screenshots.mjs",
+    "check": "npm run typecheck && npm test && npm run build && node scripts/check.mjs"
+  },
+  "devDependencies": {
+    "@mdi/js": "^7.4.47",
+    "esbuild": "^0.28.2",
+    "lit": "^3.3.3",
+    "playwright-core": "^1.65.1",
+    "typescript": "^7.0.2"
+  }
+}

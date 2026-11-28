@@ -1,0 +1,675 @@
+import { css, html, nothing } from 'lit';
+import type { PropertyValues } from 'lit';
+import { ApplianceCard, type BaseConfig, type StatItem } from '../../shared/base-card';
+import type { Candidate, RoleSpecs } from '../../shared/discovery';
+import { deviceCandidates } from '../../shared/discovery';
+import type { HassEntity, HomeAssistant } from '../../ha-types';
+import { cardStyles } from '../../shared/styles';
+import { heroStyles } from '../../shared/hero';
+import { barChart, chartStyles, type Bar } from '../../shared/chart';
+import {
+  calibratedRegister,
+  dailyTotals,
+  daysSince,
+  lastSum,
+  parseDay,
+  startOfDay,
+  statistics,
+  type StatRow,
+} from '../../shared/stats';
+import { findNgMeters, ngAccountDevice, ngMeterKey, ngStatId } from '../../shared/utility';
+import { mdiCalendarMonth, mdiCash, mdiFire, mdiGauge } from '../../shared/icons';
+import { VB, applyDials, applyTestDials, renderGasMeter, type GasView } from './render';
+import { energyFixture } from '../revelo/fixture';
+
+type Role =
+  | 'usage_bill'
+  | 'cost_bill'
+  | 'rate'
+  | 'avg_daily'
+  | 'bill_amount'
+  | 'reading'
+  | 'flow'
+  | 'burner'
+  | 'modulation'
+  | 'dhw_charging'
+  | 'gas_total_today'
+  | 'gas_heating_today'
+  | 'gas_dhw_today';
+
+export interface GasConfig extends BaseConfig {
+  /** Therms per CCF (BTU factor on your bill). Default 1.037. */
+  therm_factor?: number;
+  /** What the meter's four dials read (CCF) and when — the card lines itself up. */
+  meter_reading?: number;
+  meter_reading_date?: string;
+  /** Fine adjustment in CCF added to the register. */
+  reading_offset?: number;
+  /** Viessmann ViCare boiler device (auto-detected). */
+  boiler?: string;
+  /** Boiler input rating at full fire, BTU/h (rating plate). Default 120,000. */
+  boiler_input?: number;
+  /** Other entities that mean gas is burning (climate heating, binary sensors…). */
+  burners?: string[];
+  /** Estimated flow while one of `burners` runs, cubic feet per hour. */
+  burner_cfh?: number;
+  /** Show the Itron ERT module around the index (National Grid AMR/AMI). */
+  ert?: boolean;
+  history_days?: number;
+  /**
+   * 'replay' (default): every minute the dials replay today's gas, gliding from
+   * this morning's reading up to now. 'live': the dials only creep in real time.
+   */
+  dial_animation?: 'replay' | 'live';
+}
+
+/** How often the dials replay today's gas (ms), and how long the hands take to fade. */
+const REPLAY_EVERY = 60_000;
+const FADE_MS = 280;
+
+interface Day {
+  day: Date;
+  value: number; // therms
+  source: 'ng' | 'vicare' | 'none';
+}
+
+const NG = ['national_grid_us'];
+const VICARE = ['vicare'];
+const NEVER = () => false;
+const KWH_PER_THERM = 29.3071;
+const FT3_PER_M3 = 35.3147;
+
+export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
+  static styles = [
+    cardStyles,
+    heroStyles,
+    chartStyles,
+    css`
+      :host {
+        --aa-accent: #3d8bfd;
+      }
+      .flame {
+        display: inline-block;
+        width: 0.42em;
+        height: 0.62em;
+        margin-right: 8px;
+        border-radius: 50% 50% 45% 45% / 60% 60% 40% 40%;
+        background: radial-gradient(circle at 50% 72%, #fff 0 16%, #6cc3ff 30%, #2b6fff 62%, transparent 72%);
+        animation: flick 0.16s ease-in-out infinite alternate;
+        vertical-align: 0.06em;
+      }
+      @keyframes flick {
+        from {
+          transform: scale(0.9, 0.94);
+        }
+        to {
+          transform: scale(1.06, 1.1);
+        }
+      }
+      .chart .bar.est {
+        fill: color-mix(in srgb, var(--aa-accent) 32%, transparent);
+      }
+      .replay-note {
+        position: absolute;
+        right: 4%;
+        bottom: 7%;
+        max-width: 36%;
+        font-size: 0.72rem;
+        letter-spacing: 0.02em;
+        color: var(--aa-fg2);
+        opacity: 0;
+        transition: opacity 0.5s ease;
+        pointer-events: none;
+        text-align: right;
+      }
+      .replay-note.on {
+        opacity: 1;
+      }
+    `,
+  ];
+
+  protected readonly primaryRole = 'usage_bill' as const;
+  protected readonly viewBox = VB;
+  protected readonly defaultName = 'Gas Meter';
+  protected readonly roleSpecs: RoleSpecs<Role> = {
+    usage_bill: { domains: ['sensor'], keys: ['energy_usage'], platforms: NG },
+    cost_bill: { domains: ['sensor'], keys: ['energy_cost'], platforms: NG },
+    rate: { domains: ['sensor'], keys: ['cost_per_unit'], platforms: NG },
+    avg_daily: { domains: ['sensor'], keys: ['last_bill_avg_daily_usage'], platforms: NG },
+    bill_amount: { domains: ['sensor'], keys: ['current_bill_amount'], platforms: NG },
+    reading: { domains: ['sensor'], filter: NEVER },
+    flow: { domains: ['sensor'], filter: NEVER },
+    // Viessmann ViCare (core `vicare`)
+    burner: { domains: ['binary_sensor'], keys: ['burner'], platforms: VICARE },
+    modulation: { domains: ['sensor'], keys: ['burner_modulation'], platforms: VICARE },
+    dhw_charging: { domains: ['binary_sensor'], keys: ['domestic_hot_water_charging'], platforms: VICARE },
+    gas_total_today: { domains: ['sensor'], keys: ['gas_consumption_total_today'], platforms: VICARE },
+    gas_heating_today: {
+      domains: ['sensor'],
+      keys: ['gas_summary_consumption_heating_currentday', 'gas_consumption_heating_today'],
+      platforms: VICARE,
+    },
+    gas_dhw_today: {
+      domains: ['sensor'],
+      keys: ['hotwater_gas_summary_consumption_heating_currentday', 'hotwater_gas_consumption_today'],
+      platforms: VICARE,
+    },
+  };
+
+  private days?: Day[];
+  private ngTherms?: number;
+  private ngLastDay?: Date;
+  private statsKey = '';
+  private statsAt = 0;
+  private halfDeg = 0;
+  private twoDeg = 0;
+  // Register dials: what they show (ft³), the last data value and when it arrived,
+  // and the current replay of the day's gas, if one is running.
+  private shown?: number;
+  private base?: number;
+  private baseAt = 0;
+  private replay?: { t0: number; from: number; dur: number; fade: boolean };
+  private replayDue = false;
+  private replayedOnce = false;
+  private replayLabel = '';
+  private replayTimer?: ReturnType<typeof setInterval>;
+
+  static getConfigElement() {
+    return document.createElement('ac250-gas-meter-card-editor');
+  }
+
+  static getStubConfig(hass: HomeAssistant) {
+    return hass?.entities && (findNgMeters(hass, 'gas').length || findBoilers(hass).length) ? {} : { demo: true };
+  }
+
+  getCardSize(): number {
+    return 8;
+  }
+
+  protected demoFixture() {
+    return energyFixture('gas');
+  }
+
+  protected hasPower(): boolean {
+    return false;
+  }
+
+  protected defaultDevice(h: HomeAssistant): string | undefined {
+    return findNgMeters(h, 'gas')[0];
+  }
+
+  protected extraCandidates(h: HomeAssistant): Candidate[] {
+    const out: Candidate[] = [];
+    const acct = this.deviceId ? ngAccountDevice(h, this.deviceId) : undefined;
+    if (acct) out.push(...deviceCandidates(h, acct));
+    const boiler = this._config?.boiler ?? findBoilers(h)[0];
+    if (boiler && boiler !== this.deviceId) out.push(...deviceCandidates(h, boiler));
+    return out;
+  }
+
+  protected isFound(): boolean {
+    return !!(this.eid('usage_bill') || this.eid('reading') || this.eid('burner') || this.todayEntities().length || this.days);
+  }
+
+  protected extraWatched(): string[] {
+    return this._config?.burners ?? [];
+  }
+
+  // ---- units ----------------------------------------------------------------------
+
+  private factor(): number {
+    return this._config?.therm_factor ?? 1.037;
+  }
+
+  /** Convert a gas quantity with its unit to therms. */
+  private toTherms(value: number, unit?: string): number {
+    const u = String(unit ?? '').toLowerCase();
+    if (u.includes('kwh')) return value / KWH_PER_THERM;
+    if (u.includes('m³') || u.includes('m3')) return ((value * FT3_PER_M3) / 100) * this.factor();
+    if (u.includes('ccf')) return value * this.factor();
+    if (u.includes('ft')) return (value / 100) * this.factor();
+    return value; // therms
+  }
+
+  private todayEntities(): HassEntity[] {
+    const total = this.ent('gas_total_today');
+    if (total) return [total];
+    return [this.ent('gas_heating_today'), this.ent('gas_dhw_today')].filter((e): e is HassEntity => !!e);
+  }
+
+  /** Gas burned today according to the boiler (therms), if ViCare provides it. */
+  private boilerToday(): { therms: number; native: number; unit: string } | undefined {
+    const ents = this.todayEntities().filter((e) => Number.isFinite(parseFloat(e.state)));
+    if (!ents.length) return undefined;
+    const unit = String(ents[0].attributes.unit_of_measurement ?? 'm³');
+    const native = ents.reduce((s, e) => s + parseFloat(e.state), 0);
+    return { therms: ents.reduce((s, e) => s + this.toTherms(parseFloat(e.state), e.attributes.unit_of_measurement), 0), native, unit };
+  }
+
+  /** Register in cubic feet. */
+  private cubicFeet(): number | undefined {
+    const r = this.ent('reading');
+    const extra = this._config?.reading_offset ?? 0;
+    if (r) {
+      const n = parseFloat(r.state);
+      if (!Number.isFinite(n)) return undefined;
+      return (this.toTherms(n, r.attributes.unit_of_measurement) / this.factor() + extra) * 100;
+    }
+    const days = this.liveDays();
+    const ccfDays = days.map((d) => ({ day: d.day, value: d.value / this.factor() }));
+    // Running total: National Grid's statistics sum plus any boiler-measured days it hasn't published yet.
+    let now: number | undefined;
+    if (this.ngTherms !== undefined) {
+      const gap = days.filter((d) => this.ngLastDay && d.day > this.ngLastDay && d.source === 'vicare').reduce((s, d) => s + d.value, 0);
+      now = (this.ngTherms + gap) / this.factor();
+    }
+    const ccf = calibratedRegister(now, ccfDays, this._config?.meter_reading, this._config?.meter_reading_date, extra);
+    return ccf === undefined ? undefined : ccf * 100;
+  }
+
+  private burning(): HassEntity[] {
+    const h = this.h;
+    if (!h) return [];
+    return (this._config?.burners ?? [])
+      .map((id) => h.states[id])
+      .filter((e): e is HassEntity => {
+        if (!e) return false;
+        const d = e.entity_id.split('.')[0];
+        if (d === 'climate') return ['heating', 'preheating'].includes(String(e.attributes.hvac_action));
+        if (d === 'water_heater') return /heat/.test(String(e.attributes.current_operation ?? e.state));
+        return e.state === 'on' || e.state === 'heating';
+      });
+  }
+
+  /** Live (or estimated) flow in ft³/h and where it came from. */
+  private flow(): { cfh: number; source: 'sensor' | 'boiler' | 'burner' | 'average' | 'none'; modulation?: number } {
+    const f = this.ent('flow');
+    if (f) {
+      const n = parseFloat(f.state);
+      if (Number.isFinite(n)) {
+        const unit = String(f.attributes.unit_of_measurement ?? '').toLowerCase();
+        return { cfh: unit.includes('m³') || unit.includes('m3') ? n * FT3_PER_M3 : n, source: 'sensor' };
+      }
+    }
+    if (this.ent('burner')) {
+      const firing = this.isTrue('burner');
+      const mod = this.num('modulation');
+      // Natural gas ≈ therm factor × 1,000 BTU per ft³.
+      const fullFire = (this._config?.boiler_input ?? 120000) / (this.factor() * 1000);
+      const cfh = firing ? fullFire * (mod !== undefined ? Math.max(mod, 8) / 100 : 0.6) : 0;
+      return { cfh, source: 'boiler', modulation: firing ? mod : 0 };
+    }
+    if (this._config?.burners?.length) {
+      return { cfh: this.burning().length * (this._config.burner_cfh ?? 60), source: 'burner' };
+    }
+    const last = this.lastCompleteDay();
+    if (last) return { cfh: ((last.value / this.factor()) * 100) / 24, source: 'average' };
+    return { cfh: 0, source: 'none' };
+  }
+
+  private lastCompleteDay(): Day | undefined {
+    const today = new Date().toDateString();
+    return (this.days ?? []).filter((d) => d.source !== 'none' && d.day.toDateString() !== today).at(-1);
+  }
+
+  private money(n: number | undefined): string {
+    if (n === undefined) return '—';
+    try {
+      return new Intl.NumberFormat(this.h?.locale?.language, { style: 'currency', currency: this.h?.config.currency ?? 'USD' }).format(n);
+    } catch {
+      return `$${n.toFixed(2)}`;
+    }
+  }
+
+  // ---- statistics -----------------------------------------------------------------------
+
+  protected willUpdate(changed: PropertyValues): void {
+    super.willUpdate(changed);
+    void this.maybeFetch();
+  }
+
+  private async maybeFetch(): Promise<void> {
+    const h = this.h;
+    if (!h) return;
+    const key = this.deviceId ? ngMeterKey(h, this.deviceId) : undefined;
+    const ngIds = key ? [ngStatId(key, 'gas_hourly_usage'), ngStatId(key, 'gas_billed_usage')] : [];
+    const boilerIds = this.todayEntities().map((e) => e.entity_id);
+    if (!ngIds.length && !boilerIds.length) return;
+    const readDay = parseDay(this._config?.meter_reading_date);
+    const span = Math.min(400, Math.max(this._config?.history_days ?? 14, readDay ? daysSince(readDay) + 2 : 0, 3));
+    const sig = `${ngIds.join()}|${boilerIds.join()}|${span}`;
+    if (sig === this.statsKey && Date.now() - this.statsAt < 15 * 60 * 1000) return;
+    this.statsKey = sig;
+    this.statsAt = Date.now();
+    try {
+      const rows = await statistics(h, [...ngIds, ...boilerIds], startOfDay(span - 1), 'day', ['change', 'sum']);
+      const ng: StatRow[] = ngIds.length ? (rows[ngIds[0]]?.length ? rows[ngIds[0]] : rows[ngIds[1]] ?? []) : [];
+      const ngDays = dailyTotals([ng], span);
+      const ngHas = new Set(ng.map((r) => new Date(r.start).toDateString()));
+      const boilerDays = boilerIds.map((id) => {
+        const unit = h.states[id]?.attributes.unit_of_measurement;
+        return dailyTotals([rows[id] ?? []], span).map((d) => ({ day: d.day, value: this.toTherms(d.value, unit) }));
+      });
+      const boilerHas = new Set(boilerIds.flatMap((id) => (rows[id] ?? []).map((r) => new Date(r.start).toDateString())));
+      this.days = ngDays.map((d, i) => {
+        const k = d.day.toDateString();
+        if (ngHas.has(k)) return { day: d.day, value: d.value, source: 'ng' as const };
+        if (boilerHas.has(k)) return { day: d.day, value: boilerDays.reduce((s, b) => s + b[i].value, 0), source: 'vicare' as const };
+        return { day: d.day, value: 0, source: 'none' as const };
+      });
+      this.ngTherms = lastSum(ng);
+      const lastNg = ng.at(-1);
+      this.ngLastDay = lastNg ? startOfDayOf(new Date(lastNg.start)) : undefined;
+      this.requestUpdate();
+    } catch (err) {
+      console.debug('[animated-appliances] gas statistics unavailable', err);
+    }
+  }
+
+  /** Daily series with today's live boiler value folded in. */
+  private liveDays(): Day[] {
+    const days = [...(this.days ?? [])];
+    const today = this.boilerToday();
+    const k = new Date().toDateString();
+    const i = days.findIndex((d) => d.day.toDateString() === k);
+    if (today && i >= 0 && days[i].source !== 'ng') days[i] = { ...days[i], value: today.therms, source: 'vicare' };
+    return days;
+  }
+
+  // ---- header / stats --------------------------------------------------------------------
+
+  protected isOn(): boolean {
+    const f = this.flow();
+    return f.cfh > 0 && f.source !== 'average';
+  }
+
+  protected statusText(): string {
+    const f = this.flow();
+    if (f.source === 'boiler') {
+      if (!f.cfh) return 'Boiler idle';
+      const what = this.isTrue('dhw_charging') ? 'Heating water' : 'Heating';
+      return `${what} · burner ${f.modulation !== undefined ? `${this.fmt(f.modulation)}%` : 'on'}`;
+    }
+    if (f.source === 'burner' || f.source === 'sensor') return f.cfh > 0 ? `Gas flowing · ~${this.fmt(f.cfh)} ft³/h` : 'No burners running';
+    const last = this.lastCompleteDay();
+    if (last) return `${this.fmt(last.value, 1)} thm on ${last.day.toLocaleDateString(undefined, { weekday: 'long' })}`;
+    return this.ent('usage_bill') ? 'Billing data from National Grid' : 'Waiting for data';
+  }
+
+  protected stats(): StatItem[] {
+    const items: StatItem[] = [];
+    const rate = this.num('rate');
+    const today = this.boilerToday();
+    if (today) {
+      const unitLabel = /kwh/i.test(today.unit) ? 'kWh' : 'm³';
+      items.push({
+        key: 'today',
+        icon: mdiFire,
+        label: 'Today',
+        value: this.fmt(today.therms, 2),
+        unit: 'thm',
+        sub: `${this.fmt(today.native, 1)} ${unitLabel}${rate !== undefined ? ` · ≈ ${this.money(today.therms * rate)}` : ''}`,
+        entity: this.todayEntities()[0]?.entity_id,
+      });
+    } else {
+      const last = this.lastCompleteDay();
+      if (last) {
+        items.push({
+          key: 'day',
+          icon: mdiFire,
+          label: last.day.toLocaleDateString(undefined, { weekday: 'short' }),
+          value: this.fmt(last.value, 1),
+          unit: 'thm',
+          sub: rate !== undefined ? `≈ ${this.money(last.value * rate)}` : undefined,
+        });
+      }
+    }
+    if (this.ent('usage_bill')) {
+      items.push({
+        key: 'bill',
+        icon: mdiCalendarMonth,
+        label: 'Last bill',
+        value: this.fmt(this.num('usage_bill')),
+        unit: 'thm',
+        sub: this.ent('cost_bill') ? this.money(this.num('cost_bill')) : undefined,
+        entity: this.eid('usage_bill'),
+      });
+    }
+    if (rate !== undefined) items.push({ key: 'rate', icon: mdiCash, label: 'Rate', value: this.money(rate), unit: '/thm', entity: this.eid('rate') });
+    const cf = this.cubicFeet();
+    if (cf !== undefined) {
+      items.push({
+        key: 'reg',
+        icon: mdiGauge,
+        label: 'Register',
+        value: String(Math.floor(cf / 100)).padStart(4, '0'),
+        unit: 'CCF',
+        sub: this._config?.meter_reading ? 'Calibrated to your meter' : 'Set your reading to match',
+      });
+    }
+    return items;
+  }
+
+  // ---- stage ---------------------------------------------------------------------------------
+
+  private view(): GasView {
+    const serial = this.deviceId ? this.h?.devices?.[this.deviceId]?.serial_number : undefined;
+    return {
+      cubicFeet: this.cubicFeet(),
+      ert: this._config?.ert ?? false,
+      serial: (serial ?? '00000000').replace(/\s/g, '').slice(-8),
+      dark: this.dark,
+    };
+  }
+
+  protected renderStage() {
+    return renderGasMeter(this.view(), this.uid);
+  }
+
+  protected renderOverlay() {
+    const r = this.replay;
+    return html`${this.renderHero()}
+      <div class="replay-note ${r ? 'on' : ''}" aria-hidden="true">${this.replayLabel ? `Dials replaying ${this.replayLabel}` : nothing}</div>`;
+  }
+
+  private renderHero() {
+    const f = this.flow();
+    const live = f.source !== 'average' && f.source !== 'none';
+    const today = this.boilerToday();
+    const last = this.lastCompleteDay();
+    if (f.source === 'boiler') {
+      return html`<div class="hero right" style="top:24%;max-width:36%">
+        ${f.cfh > 0
+          ? html`<div class="big"><span class="flame"></span>${f.modulation !== undefined ? html`${this.fmt(f.modulation)}<span class="u">%</span>` : 'On'}</div>
+              <div class="cap">${this.isTrue('dhw_charging') ? 'Burner · hot water' : 'Burner firing'}</div>
+              <div class="cap2">≈ ${this.fmt(f.cfh)} ft³/h</div>`
+          : html`<div class="big">${today ? this.fmt(today.therms, 2) : '—'}<span class="u">thm</span></div>
+              <div class="cap">Today · burner idle</div>
+              ${today ? html`<div class="cap2">${this.fmt(today.native, 1)} ${/kwh/i.test(today.unit) ? 'kWh' : 'm³'} measured by the boiler</div>` : nothing}`}
+      </div>`;
+    }
+    return html`<div class="hero right" style="top:26%;max-width:36%">
+      ${live
+        ? html`<div class="big">${f.cfh > 0 ? html`<span class="flame"></span>` : nothing}${this.fmt(f.cfh)}<span class="u">ft³/h</span></div>
+            <div class="cap">${f.cfh > 0 ? 'Gas flowing' : 'Burners idle'}</div>
+            ${this.burning().length ? html`<div class="cap2">${this.burning().map((e) => e.attributes.friendly_name ?? e.entity_id).join(', ')}</div>` : nothing}`
+        : last
+          ? html`<div class="big">${this.fmt(last.value, 1)}<span class="u">thm</span></div>
+              <div class="cap">${last.day.toLocaleDateString(undefined, { weekday: 'long' })}</div>
+              <div class="cap2">≈ ${this.fmt(f.cfh)} ft³/h average</div>`
+          : html`<div class="big">—</div><div class="cap">Waiting for data</div>`}
+    </div>`;
+  }
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    this.replayTimer = setInterval(() => {
+      if (this._visible && this.animationsEnabled && this.dialMode() === 'replay' && !this.replay) {
+        this.replayDue = true;
+        this.bump();
+      }
+    }, REPLAY_EVERY);
+  }
+
+  disconnectedCallback(): void {
+    super.disconnectedCallback();
+    clearInterval(this.replayTimer);
+  }
+
+  private dialMode(): 'replay' | 'live' {
+    return this._config?.dial_animation === 'live' ? 'live' : 'replay';
+  }
+
+  /** Gas to replay on the dials (ft³): today's so far, else the last full day. */
+  private replayAmount(): { cf: number; label: string } | undefined {
+    const today = new Date().toDateString();
+    const t = this.boilerToday()?.therms ?? this.liveDays().find((d) => d.day.toDateString() === today)?.value;
+    const toCf = (therms: number) => (therms / this.factor()) * 100;
+    if (t !== undefined && toCf(t) >= 3) return { cf: toCf(t), label: 'today' };
+    const last = this.lastCompleteDay();
+    if (last && toCf(last.value) >= 3) return { cf: toCf(last.value), label: last.day.toLocaleDateString(undefined, { weekday: 'long' }) };
+    return undefined;
+  }
+
+  /** The register right now: the last reported value plus gas burned since, at the live flow rate. */
+  private target(now: number): number | undefined {
+    const cf = this.cubicFeet();
+    if (cf === undefined) return undefined;
+    if (cf !== this.base) {
+      this.base = cf;
+      this.baseAt = now;
+    }
+    const f = this.flow();
+    const live = f.source === 'boiler' || f.source === 'sensor' || f.source === 'burner';
+    return cf + (live ? (f.cfh * Math.max(0, now - this.baseAt)) / 3_600_000 : 0);
+  }
+
+  /**
+   * Move the dials toward the register. Gas burned since the last report glides in; a
+   * correction (new history, a changed calibration) jumps, carrying any replay with it so
+   * the replay still shows only the day's gas. The dials never run backward otherwise.
+   */
+  private advance(now: number, dt: number): void {
+    const t = this.target(now);
+    if (t === undefined) return;
+    if (this.shown === undefined) {
+      this.shown = t;
+      return;
+    }
+    const d = t - this.shown;
+    if (Math.abs(d) > 50) {
+      this.shown = t;
+      if (this.replay) this.replay.from += d;
+    } else if (d > 0) this.shown += d * (1 - Math.exp(-dt * 1.5));
+  }
+
+  private startReplay(now: number, fade: boolean): void {
+    const amt = this.replayAmount();
+    if (this.shown === undefined || !amt) return;
+    // Slow enough to follow: the right-hand dial turns a few degrees a second.
+    const dur = Math.min(9000, Math.max(4500, 3500 + (amt.cf / 1000) * 7000));
+    this.replay = { t0: now, from: this.shown - amt.cf, dur, fade };
+    // Keep "today’s 1.9 CCF" together so a narrow card wraps after "replaying".
+    this.replayLabel = `${amt.label}’s ${this.fmt(amt.cf / 100, 1)} CCF`.replace(/ /g, '\u00a0');
+    this.bump();
+  }
+
+  /** What the dials show this frame (replay-aware) and how opaque the hands are. */
+  private dialFrame(now: number): { cf: number; alpha: number } | undefined {
+    const live = this.shown;
+    if (live === undefined) return undefined;
+    const r = this.replay;
+    if (!r) return { cf: live, alpha: 1 };
+    let e = now - r.t0;
+    if (r.fade) {
+      if (e < FADE_MS) return { cf: live, alpha: 1 - e / FADE_MS };
+      e -= FADE_MS;
+      if (e < FADE_MS) return { cf: r.from, alpha: e / FADE_MS };
+      e -= FADE_MS;
+    }
+    if (e >= r.dur) {
+      this.replay = undefined;
+      this.bump();
+      return { cf: live, alpha: 1 };
+    }
+    const k = 0.5 - 0.5 * Math.cos((Math.PI * e) / r.dur);
+    return { cf: r.from + (live - r.from) * k, alpha: 1 };
+  }
+
+  protected wantsAnimation(): boolean {
+    if (this.flow().cfh > 0 || this.replay || this.replayDue) return true;
+    return this.shown !== undefined && this.base !== undefined && this.base - this.shown > 0.05;
+  }
+
+  protected onFrame(dt: number, now: number): void {
+    // ½ ft³ per revolution on the fast test dial, 2 ft³ on the slow one.
+    const cfs = this.flow().cfh / 3600;
+    this.halfDeg = (this.halfDeg + (cfs / 0.5) * 360 * dt) % 360;
+    this.twoDeg = (this.twoDeg + (cfs / 2) * 360 * dt) % 360;
+    applyTestDials(this.renderRoot, this.halfDeg, this.twoDeg);
+    this.advance(now, dt);
+    if (this.replayDue) {
+      this.replayDue = false;
+      this.startReplay(now, true);
+    }
+    const d = this.dialFrame(now);
+    if (d) applyDials(this.renderRoot, d.cf, d.alpha);
+  }
+
+  protected updated(changed: PropertyValues): void {
+    const now = performance.now();
+    this.advance(now, 0);
+    // First time the meter is on screen with data: replay the day's gas from this morning's reading.
+    if (!this.replayedOnce && this.shown !== undefined && this._visible && this.animationsEnabled && this.dialMode() === 'replay') {
+      this.replayedOnce = true;
+      this.startReplay(now, false);
+    }
+    super.updated(changed);
+    applyTestDials(this.renderRoot, this.halfDeg, this.twoDeg);
+    const d = this.animationsEnabled ? this.dialFrame(now) : undefined;
+    if (d) applyDials(this.renderRoot, d.cf, d.alpha);
+  }
+
+  // ---- details -------------------------------------------------------------------------------------
+
+  protected renderControls() {
+    const n = this._config?.history_days ?? 14;
+    const days = this.liveDays().slice(-n);
+    if (!n || !days.length) return nothing;
+    const today = new Date().toDateString();
+    const anyBoiler = days.some((d) => d.source === 'vicare');
+    const anyNg = days.some((d) => d.source === 'ng');
+    const bars: Bar[] = days.map((d) => ({
+      label: d.day.toLocaleDateString(undefined, { weekday: 'narrow' }),
+      value: d.value,
+      partial: d.source !== 'ng',
+      highlight: d.day.toDateString() === today,
+      title:
+        d.source === 'none'
+          ? `${d.day.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}: not reported yet`
+          : `${d.day.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}: ${d.value.toFixed(2)} thm${d.source === 'vicare' ? ' (boiler)' : ''}`,
+    }));
+    const src = anyNg && anyBoiler ? 'therms · lighter = boiler' : anyNg ? 'therms · ~1 day behind' : 'therms · boiler';
+    return html`<div>
+      <div class="section-title"><span>Last ${n} days</span><span class="aside">${src}</span></div>
+      ${barChart(bars, 'thm', 2)}
+    </div>`;
+  }
+}
+
+function startOfDayOf(d: Date): Date {
+  const x = new Date(d);
+  x.setHours(0, 0, 0, 0);
+  return x;
+}
+
+/** Viessmann devices that expose a gas burner. */
+function findBoilers(h: HomeAssistant): string[] {
+  const ids = new Set<string>();
+  for (const e of Object.values(h.entities ?? {})) {
+    if (e.platform === 'vicare' && e.device_id && (e.translation_key === 'burner' || /gas_consumption/.test(e.translation_key ?? ''))) {
+      ids.add(e.device_id);
+    }
+  }
+  return [...ids];
+}

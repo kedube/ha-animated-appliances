@@ -1,0 +1,120 @@
+import type { HomeAssistant } from '../ha-types';
+
+export interface StatRow {
+  start: number; // epoch ms
+  end?: number;
+  change?: number | null;
+  sum?: number | null;
+  state?: number | null;
+  mean?: number | null;
+}
+
+type Period = '5minute' | 'hour' | 'day' | 'week' | 'month';
+
+const cache = new Map<string, { at: number; rows: Record<string, StatRow[]> }>();
+
+/** recorder/statistics_during_period with a small in-memory cache. */
+export async function statistics(
+  hass: HomeAssistant,
+  ids: string[],
+  start: Date,
+  period: Period,
+  types: Array<'change' | 'sum' | 'state' | 'mean'> = ['change', 'sum'],
+  ttlMs = 10 * 60 * 1000,
+  units?: Record<string, string>,
+): Promise<Record<string, StatRow[]>> {
+  const key = JSON.stringify([ids, start.toISOString().slice(0, 13), period, types, units]);
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < ttlMs) return hit.rows;
+  const rows = await hass.callWS<Record<string, StatRow[]>>({
+    type: 'recorder/statistics_during_period',
+    start_time: start.toISOString(),
+    statistic_ids: ids,
+    period,
+    types,
+    ...(units ? { units } : {}),
+  });
+  cache.set(key, { at: Date.now(), rows: rows ?? {} });
+  return rows ?? {};
+}
+
+export function startOfDay(daysAgo = 0): Date {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - daysAgo);
+  return d;
+}
+
+/** Sum "change" per local day across several series (e.g. NG hourly + interval). */
+export function dailyTotals(series: StatRow[][], days: number): Array<{ day: Date; value: number }> {
+  const out: Array<{ day: Date; value: number }> = [];
+  for (let i = days - 1; i >= 0; i--) out.push({ day: startOfDay(i), value: 0 });
+  const index = new Map(out.map((d, i) => [d.day.toDateString(), i]));
+  for (const rows of series) {
+    for (const r of rows) {
+      const k = new Date(r.start).toDateString();
+      const i = index.get(k);
+      if (i !== undefined && typeof r.change === 'number') out[i].value += r.change;
+    }
+  }
+  return out;
+}
+
+/** Latest running total of a sum-type statistic. */
+export function lastSum(rows: StatRow[] | undefined): number | undefined {
+  if (!rows?.length) return undefined;
+  for (let i = rows.length - 1; i >= 0; i--) if (typeof rows[i].sum === 'number') return rows[i].sum as number;
+  return undefined;
+}
+
+/** End time of the newest row with data. */
+export function lastTime(rows: StatRow[] | undefined): number | undefined {
+  if (!rows?.length) return undefined;
+  const r = rows[rows.length - 1];
+  return r.end ?? r.start + 3600_000;
+}
+
+/** Sum of daily values for days strictly after `date` (local calendar days). */
+export function usageAfter(days: Array<{ day: Date; value: number }>, date: Date): number {
+  const cut = new Date(date);
+  cut.setHours(0, 0, 0, 0);
+  return days.filter((d) => d.day.getTime() > cut.getTime()).reduce((s, d) => s + d.value, 0);
+}
+
+/** Parse a YYYY-MM-DD config value as a local date (end of that day is implied). */
+export function parseDay(s?: string): Date | undefined {
+  if (!s) return undefined;
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s));
+  if (!m) return undefined;
+  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+}
+
+/** Whole days between a past date and today (0 = today). */
+export function daysSince(d: Date): number {
+  const t = startOfDay(0).getTime();
+  const x = new Date(d);
+  x.setHours(0, 0, 0, 0);
+  return Math.max(0, Math.round((t - x.getTime()) / 86_400_000));
+}
+
+/**
+ * Turn a reading the user copied from the physical meter into a live register.
+ *  - `now`: the running total our data source reports today (may be undefined
+ *    when the source only has daily usage).
+ *  - `days`: daily usage, including today's partial value.
+ * The reading is treated as taken at the end of its date (or "now" for today).
+ */
+export function calibratedRegister(
+  now: number | undefined,
+  days: Array<{ day: Date; value: number }>,
+  reading?: number,
+  readingDate?: string,
+  extraOffset = 0,
+): number | undefined {
+  const d = parseDay(readingDate);
+  if (reading === undefined || reading === null || !d) return now === undefined ? undefined : now + extraOffset;
+  const after = usageAfter(days, d);
+  if (now === undefined) return reading + after + extraOffset;
+  const offset = reading - (now - after);
+  return now + offset + extraOffset;
+}

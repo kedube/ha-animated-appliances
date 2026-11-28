@@ -1,0 +1,46 @@
+name: Build and test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Typecheck, build and render every card
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+
+      - run: npm ci
+
+      # The smoke test drives the Google Chrome that GitHub's Ubuntu runners ship with.
+      - name: Chrome version
+        run: google-chrome --version
+
+      # Typecheck, build, then render all six cards in headless Chrome in light and dark themes,
+      # clicking every control and failing on any console error.
+      - name: Typecheck, build and smoke-test the cards
+        run: npm run check
+
+      # HACS installs dist/ha-animated-appliances.js straight from the repo, so it must match the source.
+      - name: Committed bundle matches the source
+        run: |
+          if [ -n "$(git status --porcelain -- dist/)" ]; then
+            git status --short -- dist/
+            echo "::error file=dist/ha-animated-appliances.js::dist/ is out of date with src/. Run 'npm run build' and commit dist/ha-animated-appliances.js."
+            exit 1
+          fi

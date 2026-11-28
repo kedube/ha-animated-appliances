@@ -1,0 +1,99 @@
+name: Release
+
+# Run by hand: Actions → Release → Run workflow, then pick minor or major.
+# Releases are numbered 0.01, 0.02 … 0.99, 1.00, 1.01 …
+#   minor: adds 0.01; 0.99 rolls over to 1.00
+#   major: the next whole number (0.37 → 1.00)
+# The first release is 0.01. The rules live in scripts/version.mjs.
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: 'minor (0.01 → 0.02, 0.99 → 1.00) or major (0.37 → 1.00)'
+        type: choice
+        options:
+          - minor
+          - major
+        default: minor
+      notes:
+        description: 'Release notes to show above the list of changes (optional)'
+        type: string
+        required: false
+
+permissions:
+  contents: write # push the version commit and tag, and publish the release
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash # -eo pipefail: a failure anywhere in a pipe stops the release
+
+jobs:
+  release:
+    name: Release (${{ inputs.bump }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      BRANCH: ${{ github.ref_name }}
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+    steps:
+      - name: Only release from the default branch
+        if: github.ref_name != github.event.repository.default_branch
+        run: |
+          echo "::error::Run the release from $DEFAULT_BRANCH, not $BRANCH."
+          exit 1
+
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # every tag, to find the last release
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+
+      - run: npm ci
+
+      - name: Work out the version number
+        id: version
+        env:
+          BUMP: ${{ inputs.bump }}
+        run: node scripts/version.mjs next "$BUMP" | tee -a "$GITHUB_OUTPUT"
+
+      # npm keeps the version as semver: 0.01 is stored as 0.1.0. The build turns it back into 0.01.
+      - name: Set the version
+        env:
+          SEMVER: ${{ steps.version.outputs.semver }}
+        run: npm version "$SEMVER" --no-git-tag-version --allow-same-version
+
+      # Typecheck, version-rule tests, build (stamping the new number into the bundle), then the
+      # headless test of every card. Pushes made by this workflow don't start the other workflows.
+      - name: Build and test
+        run: npm run check
+
+      - name: Commit, tag and push
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json package-lock.json dist/ha-animated-appliances.js
+          git commit -m "Release $TAG"
+          git tag -a "$TAG" -m "$TAG"
+          # Both or neither: if the branch moved on since this run started, nothing is pushed.
+          git push --atomic origin "HEAD:refs/heads/$BRANCH" "refs/tags/$TAG"
+
+      # HACS installs the attached ha-animated-appliances.js and offers each release as an update.
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          args=(--verify-tag --title "$TAG" --generate-notes --latest)
+          if [ -n "$NOTES" ]; then args+=(--notes "$NOTES"); fi
+          gh release create "$TAG" dist/ha-animated-appliances.js "${args[@]}"
+          echo "### Released [$TAG]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG)" >> "$GITHUB_STEP_SUMMARY"

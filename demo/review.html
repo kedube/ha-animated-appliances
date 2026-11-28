@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Animated Appliances Renderings</title>
+    <link rel="icon" href="data:," />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Roboto:wght@400;500;700&family=Space+Grotesk:wght@500;600&display=swap" />
+    <link rel="stylesheet" href="./review.css" />
+    <style>body { margin: 0; }</style>
+  </head>
+  <body>
+<div class="topbar">
+  <div class="topbar-inner">
+    <span class="brand">Animated Appliances</span>
+    <nav id="nav" aria-label="Devices"></nav>
+    <button id="theme-toggle" type="button" aria-pressed="false">Dark theme</button>
+  </div>
+</div>
+<main class="page">
+  <section class="intro">
+    <h1>Renderings for review</h1>
+    <p>
+      Each device appears twice: a full card running a live simulation, where every control works, and tiles frozen in
+      the states worth checking. Under each tile are the simulated values driving it. The data is simulated; nothing here
+      connects to your Home Assistant.
+    </p>
+  </section>
+  <div id="devices"></div>
+</main>
+
+    <script type="module" src="./build/review.js"></script>
+  </body>
+</html>
