@@ -1,5 +1,6 @@
 import { css, html, svg } from 'lit';
 import type { TemplateResult } from 'lit';
+import type { Bill } from './stats';
 
 export interface Bar {
   label: string;
@@ -11,7 +12,7 @@ export interface Bar {
 }
 
 /** Compact daily-usage bar chart in the theme's colours. */
-export function barChart(bars: Bar[], unit: string, digits = 1): TemplateResult {
+export function barChart(bars: Bar[], unit: string, digits = 1, label = 'Daily usage'): TemplateResult {
   if (!bars.length) return html``;
   const W = 300;
   const H = 86;
@@ -22,7 +23,7 @@ export function barChart(bars: Bar[], unit: string, digits = 1): TemplateResult 
   const bw = (W - gap * (bars.length - 1)) / bars.length;
   const avg = bars.filter((b) => !b.partial).reduce((s, b) => s + b.value, 0) / Math.max(1, bars.filter((b) => !b.partial).length);
   const y = (v: number) => top + (H - top - bottom) * (1 - v / max);
-  return html`<svg class="chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Daily usage">
+  return html`<svg class="chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label=${label}>
     ${avg > 0
       ? svg`<line x1="0" x2=${W} y1=${y(avg)} y2=${y(avg)} class="avg" />
           <text x=${W} y=${y(avg) - 3} class="avg-t" text-anchor="end">avg ${avg.toFixed(digits)} ${unit}</text>`
@@ -38,6 +39,31 @@ export function barChart(bars: Bar[], unit: string, digits = 1): TemplateResult 
       </g>`;
     })}
   </svg>`;
+}
+
+/**
+ * Usage bill by bill, for a meter that is only read for the bill: up to the last 12, each labelled
+ * with the month of its reading.
+ */
+export function billChart(bills: Bill[], unit: string): TemplateResult {
+  const last = bills.slice(-12);
+  const day = (d: Date) => d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  const bars: Bar[] = last.map((b, i) => {
+    const read = new Date(b.to);
+    read.setDate(read.getDate() + 1);
+    return {
+      label: read.toLocaleDateString(undefined, { month: 'short' }),
+      value: b.value,
+      highlight: i === last.length - 1,
+      title: `${day(b.from)} – ${day(b.to)}: ${Math.round(b.value)} ${unit} over ${b.days} days`,
+    };
+  });
+  return html`<div>
+    <div class="section-title">
+      <span>Last ${last.length} ${last.length === 1 ? 'bill' : 'bills'}</span><span class="aside">${unit} · National Grid bills</span>
+    </div>
+    ${barChart(bars, unit, 0, 'Usage per bill')}
+  </div>`;
 }
 
 export const chartStyles = css`

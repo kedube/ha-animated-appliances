@@ -62,21 +62,28 @@ export function owmCategory(v: number): string {
   return ['Good', 'Fair', 'Moderate', 'Poor', 'Very poor'][Math.min(5, Math.max(1, Math.round(v))) - 1];
 }
 
-/** "pm25", "PM2.5", "o3", "nitrogen_dioxide"… as a short label. */
+const POLLUTANTS: Record<string, string> = {
+  pm25: 'PM2.5',
+  pm10: 'PM10',
+  o3: 'O₃',
+  ozone: 'O₃',
+  no2: 'NO₂',
+  nitrogendioxide: 'NO₂',
+  so2: 'SO₂',
+  sulfurdioxide: 'SO₂',
+  sulphurdioxide: 'SO₂',
+  co: 'CO',
+  carbonmonoxide: 'CO',
+  co2: 'CO₂',
+  carbondioxide: 'CO₂',
+  voc: 'VOC',
+  hcho: 'HCHO',
+  formaldehyde: 'HCHO',
+};
+
+/** "pm25", "PM2.5", "o3", "nitrogen_dioxide", "PM2.5, PM10"… as a short label. */
 export function pollutantLabel(raw: string): string {
+  if (raw.includes(',')) return raw.split(',').map((p) => pollutantLabel(p.trim())).filter(Boolean).join(', ');
   const k = raw.toLowerCase().replace(/[^a-z0-9]/g, '');
-  const known: Record<string, string> = {
-    pm25: 'PM2.5',
-    pm10: 'PM10',
-    o3: 'O₃',
-    ozone: 'O₃',
-    no2: 'NO₂',
-    nitrogendioxide: 'NO₂',
-    so2: 'SO₂',
-    sulfurdioxide: 'SO₂',
-    sulphurdioxide: 'SO₂',
-    co: 'CO',
-    carbonmonoxide: 'CO',
-  };
-  return known[k] ?? raw.charAt(0).toUpperCase() + raw.slice(1).replace(/_/g, ' ');
+  return POLLUTANTS[k] ?? raw.charAt(0).toUpperCase() + raw.slice(1).replace(/_/g, ' ');
 }

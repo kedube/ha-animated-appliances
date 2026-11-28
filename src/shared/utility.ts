@@ -141,3 +141,14 @@ export function ngStatId(key: string, series: string): string {
 export function ngAccountDevice(hass: HomeAssistant, meterId: string): string | undefined {
   return hass.devices?.[meterId]?.via_device_id ?? undefined;
 }
+
+/**
+ * Status for a meter National Grid only reads for the bill, from the account's Next Reading Date
+ * sensor (YYYY-MM-DD): "Read monthly · next read Dec 19".
+ */
+export function nextReadText(nextRead?: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(nextRead ?? '');
+  if (!m) return 'Read monthly · usage from bills';
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return `Read monthly · next read ${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`;
+}

@@ -6,8 +6,9 @@ import { deviceCandidates } from '../../shared/discovery';
 import type { HassEntity, HomeAssistant } from '../../ha-types';
 import { cardStyles } from '../../shared/styles';
 import { heroStyles } from '../../shared/hero';
-import { barChart, chartStyles, type Bar } from '../../shared/chart';
+import { barChart, billChart, chartStyles, type Bar } from '../../shared/chart';
 import {
+  billsFromDaily,
   calibratedRegister,
   dailyTotals,
   daysSince,
@@ -15,9 +16,10 @@ import {
   parseDay,
   startOfDay,
   statistics,
+  type Bill,
   type StatRow,
 } from '../../shared/stats';
-import { findNgMeters, ngAccountDevice, ngMeterKey, ngStatId } from '../../shared/utility';
+import { findNgMeters, nextReadText, ngAccountDevice, ngMeterKey, ngStatId } from '../../shared/utility';
 import { mdiCalendarMonth, mdiCash, mdiFire, mdiGauge } from '../../shared/icons';
 import { VB, applyDials, applyTestDials, renderGasMeter, type GasView } from './render';
 import { energyFixture } from '../revelo/fixture';
@@ -27,7 +29,9 @@ type Role =
   | 'cost_bill'
   | 'rate'
   | 'avg_daily'
+  | 'smart'
   | 'bill_amount'
+  | 'next_read'
   | 'reading'
   | 'flow'
   | 'burner'
@@ -70,7 +74,8 @@ const FADE_MS = 280;
 interface Day {
   day: Date;
   value: number; // therms
-  source: 'ng' | 'vicare' | 'none';
+  /** ng: the meter's interval data; bill: a bill spread evenly over its days (an estimate); vicare: the boiler's own count. */
+  source: 'ng' | 'bill' | 'vicare' | 'none';
 }
 
 const NG = ['national_grid_us'];
@@ -136,7 +141,9 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
     cost_bill: { domains: ['sensor'], keys: ['energy_cost'], platforms: NG },
     rate: { domains: ['sensor'], keys: ['cost_per_unit'], platforms: NG },
     avg_daily: { domains: ['sensor'], keys: ['last_bill_avg_daily_usage'], platforms: NG },
+    smart: { domains: ['binary_sensor'], keys: ['has_smart_meter'], platforms: NG },
     bill_amount: { domains: ['sensor'], keys: ['current_bill_amount'], platforms: NG },
+    next_read: { domains: ['sensor'], keys: ['next_reading_date'], platforms: NG },
     reading: { domains: ['sensor'], filter: NEVER },
     flow: { domains: ['sensor'], filter: NEVER },
     // Viessmann ViCare (core `vicare`)
@@ -157,6 +164,8 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
   };
 
   private days?: Day[];
+  /** A meter without interval data: its bills, from the billed statistics National Grid imports instead. */
+  private bills?: Bill[];
   private ngTherms?: number;
   private ngLastDay?: Date;
   private statsKey = '';
@@ -302,14 +311,28 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
     if (this._config?.burners?.length) {
       return { cfh: this.burning().length * (this._config.burner_cfh ?? 60), source: 'burner' };
     }
-    const last = this.lastCompleteDay();
-    if (last) return { cfh: ((last.value / this.factor()) * 100) / 24, source: 'average' };
+    const typical = this.lastCompleteDay()?.value ?? this.averageDay();
+    if (typical) return { cfh: ((typical / this.factor()) * 100) / 24, source: 'average' };
     return { cfh: 0, source: 'none' };
   }
 
+  /** The last whole day that was measured (by the meter or the boiler; a bill's even spread doesn't count). */
   private lastCompleteDay(): Day | undefined {
     const today = new Date().toDateString();
-    return (this.days ?? []).filter((d) => d.source !== 'none' && d.day.toDateString() !== today).at(-1);
+    return (this.days ?? []).filter((d) => (d.source === 'ng' || d.source === 'vicare') && d.day.toDateString() !== today).at(-1);
+  }
+
+  /** A meter National Grid only reads for the bill (its Smart Meter sensor is off, or only bills came back). */
+  private standardMeter(): boolean {
+    return this.st('smart') === 'off' || (!!this.bills && !this.days?.some((d) => d.source === 'ng'));
+  }
+
+  /** Therms on an average day of the last bill, for meters with nothing measured day by day. */
+  private averageDay(): number | undefined {
+    const avg = this.num('avg_daily');
+    if (avg !== undefined && avg > 0) return this.toTherms(avg, this.attr<string>('avg_daily', 'unit_of_measurement'));
+    const b = this.bills?.at(-1);
+    return b && b.days ? b.value / b.days : undefined;
   }
 
   private money(n: number | undefined): string {
@@ -336,14 +359,27 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
     const boilerIds = this.todayEntities().map((e) => e.entity_id);
     if (!ngIds.length && !boilerIds.length) return;
     const readDay = parseDay(this._config?.meter_reading_date);
-    const span = Math.min(400, Math.max(this._config?.history_days ?? 14, readDay ? daysSince(readDay) + 2 : 0, 3));
+    // A meter read only for the bill was last read up to a month or so ago: reach back past that reading so the
+    // boiler's gas since then still counts towards the register.
+    const span = Math.min(
+      400,
+      Math.max(this._config?.history_days ?? 14, readDay ? daysSince(readDay) + 2 : 0, 3, this.st('smart') === 'off' ? 70 : 0),
+    );
     const sig = `${ngIds.join()}|${boilerIds.join()}|${span}`;
     if (sig === this.statsKey && Date.now() - this.statsAt < 15 * 60 * 1000) return;
     this.statsKey = sig;
     this.statsAt = Date.now();
     try {
       const rows = await statistics(h, [...ngIds, ...boilerIds], startOfDay(span - 1), 'day', ['change', 'sum']);
-      const ng: StatRow[] = ngIds.length ? (rows[ngIds[0]]?.length ? rows[ngIds[0]] : rows[ngIds[1]] ?? []) : [];
+      // Interval data from an AMI meter, else the bills spread over their days (for the register only: they're estimates).
+      const interval = ngIds.length ? rows[ngIds[0]] ?? [] : [];
+      const ng: StatRow[] = interval.length ? interval : ngIds.length ? rows[ngIds[1]] ?? [] : [];
+      const ngSource = interval.length ? ('ng' as const) : ('bill' as const);
+      if (!interval.length && ngIds.length) {
+        const long = await statistics(h, [ngIds[1]], startOfDay(399), 'day', ['change']);
+        const bills = billsFromDaily(long[ngIds[1]] ?? []);
+        this.bills = bills.length ? bills : undefined;
+      } else this.bills = undefined;
       const ngDays = dailyTotals([ng], span);
       const ngHas = new Set(ng.map((r) => new Date(r.start).toDateString()));
       const boilerDays = boilerIds.map((id) => {
@@ -353,7 +389,7 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
       const boilerHas = new Set(boilerIds.flatMap((id) => (rows[id] ?? []).map((r) => new Date(r.start).toDateString())));
       this.days = ngDays.map((d, i) => {
         const k = d.day.toDateString();
-        if (ngHas.has(k)) return { day: d.day, value: d.value, source: 'ng' as const };
+        if (ngHas.has(k)) return { day: d.day, value: d.value, source: ngSource };
         if (boilerHas.has(k)) return { day: d.day, value: boilerDays.reduce((s, b) => s + b[i].value, 0), source: 'vicare' as const };
         return { day: d.day, value: 0, source: 'none' as const };
       });
@@ -393,6 +429,7 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
     if (f.source === 'burner' || f.source === 'sensor') return f.cfh > 0 ? `Gas flowing · ~${this.fmt(f.cfh)} ft³/h` : 'No burners running';
     const last = this.lastCompleteDay();
     if (last) return `${this.fmt(last.value, 1)} thm on ${last.day.toLocaleDateString(undefined, { weekday: 'long' })}`;
+    if (this.standardMeter()) return nextReadText(this.st('next_read'));
     return this.ent('usage_bill') ? 'Billing data from National Grid' : 'Waiting for data';
   }
 
@@ -413,6 +450,7 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
       });
     } else {
       const last = this.lastCompleteDay();
+      const avg = last ? undefined : this.averageDay();
       if (last) {
         items.push({
           key: 'day',
@@ -421,6 +459,16 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
           value: this.fmt(last.value, 1),
           unit: 'thm',
           sub: rate !== undefined ? `≈ ${this.money(last.value * rate)}` : undefined,
+        });
+      } else if (avg !== undefined) {
+        items.push({
+          key: 'day',
+          icon: mdiFire,
+          label: 'Average day',
+          value: this.fmt(avg, 1),
+          unit: 'thm',
+          sub: rate !== undefined ? `≈ ${this.money(avg * rate)} · last bill` : 'Last bill',
+          entity: this.eid('avg_daily'),
         });
       }
     }
@@ -476,16 +524,18 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
     const f = this.flow();
     const live = f.source !== 'average' && f.source !== 'none';
     const today = this.boilerToday();
-    const last = this.lastCompleteDay();
     if (f.source === 'boiler') {
       return html`<div class="hero right" style="top:24%;max-width:36%">
         ${f.cfh > 0
           ? html`<div class="big"><span class="flame"></span>${f.modulation !== undefined ? html`${this.fmt(f.modulation)}<span class="u">%</span>` : 'On'}</div>
               <div class="cap">${this.isTrue('dhw_charging') ? 'Burner · hot water' : 'Burner firing'}</div>
               <div class="cap2">≈ ${this.fmt(f.cfh)} ft³/h</div>`
-          : html`<div class="big">${today ? this.fmt(today.therms, 2) : '—'}<span class="u">thm</span></div>
-              <div class="cap">Today · burner idle</div>
-              ${today ? html`<div class="cap2">${this.fmt(today.native, 1)} ${/kwh/i.test(today.unit) ? 'kWh' : 'm³'} measured by the boiler</div>` : nothing}`}
+          : today
+            ? html`<div class="big">${this.fmt(today.therms, 2)}<span class="u">thm</span></div>
+                <div class="cap">Today · burner idle</div>
+                <div class="cap2">${this.fmt(today.native, 1)} ${/kwh/i.test(today.unit) ? 'kWh' : 'm³'} measured by the boiler</div>`
+            : // A boiler without ViCare's gas-consumption sensors: the meter's last full day, or an average day from the bill.
+              this.restingReadout('burner idle')}
       </div>`;
     }
     return html`<div class="hero right" style="top:26%;max-width:36%">
@@ -493,12 +543,21 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
         ? html`<div class="big">${f.cfh > 0 ? html`<span class="flame"></span>` : nothing}${this.fmt(f.cfh)}<span class="u">ft³/h</span></div>
             <div class="cap">${f.cfh > 0 ? 'Gas flowing' : 'Burners idle'}</div>
             ${this.burning().length ? html`<div class="cap2">${this.burning().map((e) => e.attributes.friendly_name ?? e.entity_id).join(', ')}</div>` : nothing}`
-        : last
-          ? html`<div class="big">${this.fmt(last.value, 1)}<span class="u">thm</span></div>
-              <div class="cap">${last.day.toLocaleDateString(undefined, { weekday: 'long' })}</div>
-              <div class="cap2">≈ ${this.fmt(f.cfh)} ft³/h average</div>`
-          : html`<div class="big">—</div><div class="cap">Waiting for data</div>`}
+        : this.restingReadout()}
     </div>`;
+  }
+
+  /** The readout with no live flow: the last full day measured, else an average day of the last bill. */
+  private restingReadout(note?: string) {
+    const last = this.lastCompleteDay();
+    const avg = last ? undefined : this.averageDay();
+    const therms = last?.value ?? avg;
+    if (therms === undefined) return html`<div class="big">—</div><div class="cap">${note ? `No data · ${note}` : 'Waiting for data'}</div>`;
+    const when = last ? last.day.toLocaleDateString(undefined, { weekday: 'long' }) : 'Average day';
+    const cfh = ((therms / this.factor()) * 100) / 24;
+    return html`<div class="big">${this.fmt(therms, 1)}<span class="u">thm</span></div>
+      <div class="cap">${note ? `${when} · ${note}` : when}</div>
+      <div class="cap2">${last ? '' : 'Last bill · '}≈ ${this.fmt(cfh)} ft³/h average</div>`;
   }
 
   connectedCallback(): void {
@@ -528,6 +587,8 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
     if (t !== undefined && toCf(t) >= 3) return { cf: toCf(t), label: 'today' };
     const last = this.lastCompleteDay();
     if (last && toCf(last.value) >= 3) return { cf: toCf(last.value), label: last.day.toLocaleDateString(undefined, { weekday: 'long' }) };
+    const avg = last ? undefined : this.averageDay();
+    if (avg !== undefined && toCf(avg) >= 3) return { cf: toCf(avg), label: 'an average day' };
     return undefined;
   }
 
@@ -634,8 +695,11 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
 
   protected renderControls() {
     const n = this._config?.history_days ?? 14;
+    if (!n) return nothing;
+    // Without interval data the days are only a bill's even spread, so the bills themselves are shown.
+    if (this.bills && this.standardMeter()) return billChart(this.bills, 'thm');
     const days = this.liveDays().slice(-n);
-    if (!n || !days.length) return nothing;
+    if (!days.some((d) => d.source !== 'none')) return nothing;
     const today = new Date().toDateString();
     const anyBoiler = days.some((d) => d.source === 'vicare');
     const anyNg = days.some((d) => d.source === 'ng');
@@ -647,7 +711,7 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
       title:
         d.source === 'none'
           ? `${d.day.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}: not reported yet`
-          : `${d.day.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}: ${d.value.toFixed(2)} thm${d.source === 'vicare' ? ' (boiler)' : ''}`,
+          : `${d.day.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}: ${d.value.toFixed(2)} thm${d.source === 'vicare' ? ' (boiler)' : d.source === 'bill' ? ' (the bill, spread over its days)' : ''}`,
     }));
     const src = anyNg && anyBoiler ? 'therms · lighter = boiler' : anyNg ? 'therms · ~1 day behind' : 'therms · boiler';
     return html`<div>

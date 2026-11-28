@@ -48,6 +48,7 @@ type Role =
   | 'sleep_timer'
   | 'filter_replace'
   | 'aqi'
+  | 'dominant_pollutant'
   | 'outdoor_aqi'
   | 'outdoor_pollutant';
 
@@ -77,9 +78,15 @@ const OUTDOOR_PLATFORMS = [
 ];
 const OUTDOOR_WORDS = /outdoor|outside|airnow|waqi|airvisual|iqair|google|purpleair|openweathermap|open_meteo/;
 
+/** An outdoor reading on the purifier itself: hass-dyson's "Outdoor AQI", Dyson's feed for the purifier's location. */
+const isOwnOutdoor = (oid: string, translationKey?: string) => translationKey === 'outdoor_aqi' || /(^|_)(outdoor|outside)_aqi$/.test(oid);
+/** Anything the purifier reports about outdoors, which never stands in for its indoor readings. */
+const OUTDOOR_ID = /outdoor|outside/;
+
 /**
- * The best outdoor air-quality index sensor: an AQI (by device class or name) from an outdoor
- * air-quality integration or named as outdoors, never the purifier's own.
+ * The best outdoor air-quality index sensor: the purifier's own outdoor reading first (hass-dyson
+ * fetches the one the Dyson app shows), else an AQI (by device class or name) from an outdoor
+ * air-quality integration or named as outdoors.
  */
 function findOutdoorAqi(h: HomeAssistant, ownDevice?: string): string | undefined {
   let best: string | undefined;
@@ -87,17 +94,22 @@ function findOutdoorAqi(h: HomeAssistant, ownDevice?: string): string | undefine
   for (const [id, st] of Object.entries(h.states)) {
     if (!id.startsWith('sensor.')) continue;
     const reg = h.entities?.[id];
-    if (ownDevice && reg?.device_id === ownDevice) continue;
     const oid = id.slice(7);
-    const isAqi = st.attributes.device_class === 'aqi' || /(^|_)(us_)?aqi($|_)|air_quality_index/.test(oid);
-    if (!isAqi || /category|level|pollutant/.test(oid)) continue;
-    const platform = reg?.platform ?? '';
-    const outdoor = OUTDOOR_PLATFORMS.includes(platform) || OUTDOOR_WORDS.test(`${oid} ${String(st.attributes.friendly_name ?? '').toLowerCase()}`);
-    if (!outdoor) continue;
-    let s = 1;
-    if (OUTDOOR_PLATFORMS.includes(platform)) s += 2;
-    if (st.attributes.device_class === 'aqi') s += 2;
-    if (/(^|_)us_aqi|universal/.test(oid)) s -= 1; // prefer the local (US) index over Google's universal one
+    let s: number;
+    if (ownDevice && reg?.device_id === ownDevice) {
+      if (!isOwnOutdoor(oid, reg.translation_key)) continue;
+      s = 7;
+    } else {
+      const isAqi = st.attributes.device_class === 'aqi' || /(^|_)(us_)?aqi($|_)|air_quality_index/.test(oid);
+      if (!isAqi || /category|level|pollutant/.test(oid)) continue;
+      const platform = reg?.platform ?? '';
+      const outdoor = OUTDOOR_PLATFORMS.includes(platform) || OUTDOOR_WORDS.test(`${oid} ${String(st.attributes.friendly_name ?? '').toLowerCase()}`);
+      if (!outdoor) continue;
+      s = 1;
+      if (OUTDOOR_PLATFORMS.includes(platform)) s += 2;
+      if (st.attributes.device_class === 'aqi') s += 2;
+      if (/(^|_)us_aqi|universal/.test(oid)) s -= 1; // prefer the local (US) index over Google's universal one
+    }
     if (reg?.hidden) s -= 2;
     if (s > bestScore) {
       best = id;
@@ -105,6 +117,34 @@ function findOutdoorAqi(h: HomeAssistant, ownDevice?: string): string | undefine
     }
   }
   return best;
+}
+
+/** An air-quality index for a tile. */
+interface Reading {
+  value: number;
+  category: string;
+  pollutant?: string;
+  tone?: 'warn' | 'error';
+}
+
+/** On the EPA's 0–500 scale: amber from "Unhealthy for sensitive groups", red from "Unhealthy". */
+const valueTone = (v: number): 'warn' | 'error' | undefined => (v > 150 ? 'error' : v > 100 ? 'warn' : undefined);
+
+/** How worrying an air-quality category name is ("Poor", "Unhealthy for sensitive groups", "Very poor"…). */
+function categoryTone(name: string): 'warn' | 'error' | undefined {
+  const n = name.toLowerCase();
+  if (/very poor|extremely|severe|hazard|very unhealthy|^unhealthy$/.test(n)) return 'error';
+  if (/poor|sensitive|unhealthy/.test(n)) return 'warn';
+  return undefined;
+}
+
+/** A pollutant state worth showing: not empty, unknown or hass-dyson's "None" (index 0). */
+function pollutantText(raw: unknown): string | undefined {
+  if (Array.isArray(raw)) return pollutantText(raw.join(', '));
+  if (typeof raw !== 'string') return undefined;
+  const s = raw.trim();
+  if (!s || ['unknown', 'unavailable', 'none'].includes(s.toLowerCase())) return undefined;
+  return pollutantLabel(s);
 }
 
 export interface DysonConfig extends BaseConfig {
@@ -193,8 +233,23 @@ export class DysonPureCoolCard extends ApplianceCard<Role, DysonConfig> {
     sleep_timer: { domains: ['number'], keys: ['sleep_timer'], patterns: [/sleep_timer$/] },
     filter_replace: { domains: ['binary_sensor'], keys: ['filter_replacement'], patterns: [/filter_replacement$/] },
     // The purifier's own index, if its integration has one; otherwise the card works out the US AQI from PM2.5 and PM10.
-    aqi: { domains: ['sensor'], keys: ['aqi', 'air_quality_index'], deviceClasses: ['aqi'], patterns: [/(^|_)aqi$|air_quality_index$/] },
-    // Outdoors comes from another integration (AirNow, WAQI, AirVisual, Google Air Quality…): found in afterResolve.
+    // hass-dyson's "Outdoor AQI" sits on the same device and is an AQI too, so outdoor readings are kept out.
+    aqi: {
+      domains: ['sensor'],
+      keys: ['aqi', 'air_quality_index'],
+      deviceClasses: ['aqi'],
+      patterns: [/(^|_)aqi$|air_quality_index$/],
+      filter: (c) => !OUTDOOR_ID.test(c.objectId) && c.reg?.translation_key !== 'outdoor_aqi',
+    },
+    // Which pollutant sets the purifier's own index (hass-dyson: "PM2.5", "VOC", "PM2.5, PM10"…).
+    dominant_pollutant: {
+      domains: ['sensor'],
+      keys: ['dominant_pollutant'],
+      patterns: [/dominant_?pollutants?$/],
+      filter: (c) => !OUTDOOR_ID.test(c.objectId),
+    },
+    // Outdoors: the purifier's own outdoor reading, or another integration (AirNow, WAQI, AirVisual, Google Air
+    // Quality…): found in afterResolve.
     outdoor_aqi: { domains: ['sensor'], filter: NEVER },
     outdoor_pollutant: { domains: ['sensor'], filter: NEVER },
   };
@@ -267,7 +322,10 @@ export class DysonPureCoolCard extends ApplianceCard<Role, DysonConfig> {
     return this.pending('night', this.st('night_mode')) === 'on' || this.attr<boolean>('fan', 'night_mode') === true;
   }
 
-  /** Outdoor air quality from another integration, unless set in `entities:`; then its dominant-pollutant sensor. */
+  /**
+   * Outdoor air quality, unless set in `entities:`: the purifier's own outdoor reading or another
+   * integration's; then that integration's dominant-pollutant sensor.
+   */
   protected afterResolve(h: HomeAssistant): void {
     if (!this.roles.outdoor_aqi) {
       const id = findOutdoorAqi(h, this.deviceId);
@@ -276,7 +334,8 @@ export class DysonPureCoolCard extends ApplianceCard<Role, DysonConfig> {
     const aqiId = this.roles.outdoor_aqi;
     if (aqiId && !this.roles.outdoor_pollutant) {
       const dev = h.entities?.[aqiId]?.device_id;
-      const sib = dev
+      // On the purifier itself the dominant-pollutant sensor is about the indoor air, so it isn't borrowed.
+      const sib = dev && dev !== this.deviceId
         ? Object.values(h.entities ?? {}).find(
             (r) => r.device_id === dev && r.entity_id.startsWith('sensor.') && /dominant_?pollutant|main_?pollutant|dominentpol/.test(r.entity_id) && h.states[r.entity_id],
           )
@@ -336,24 +395,41 @@ export class DysonPureCoolCard extends ApplianceCard<Role, DysonConfig> {
     return this.num('pm25');
   }
 
-  /** Indoor index: the purifier's own sensor, else the US AQI from PM2.5 and PM10; with the pollutant that sets it. */
-  private indoorAqi(): { value: number; category: string; pollutant?: string } | undefined {
-    const calc = usAqi(this.pm25(), this.num('pm10'));
+  /**
+   * Indoor index: the purifier's own sensor, with its own category and dominant pollutant (hass-dyson
+   * counts VOC, NO₂ and HCHO too), else the US AQI worked out from PM2.5 and PM10.
+   */
+  private indoorAqi(): Reading | undefined {
     const own = this.num('aqi');
-    if (own !== undefined) return { value: own, category: aqiCategory(own), pollutant: calc?.pollutant };
-    return calc;
+    if (own === undefined) {
+      const calc = usAqi(this.pm25(), this.num('pm10'));
+      return calc && { ...calc, tone: valueTone(calc.value) };
+    }
+    const cat = this.attr<string>('aqi', 'category');
+    const named = typeof cat === 'string' && cat.trim() !== '';
+    return {
+      value: own,
+      category: named ? cat : aqiCategory(own),
+      pollutant: pollutantText(this.st('dominant_pollutant')) ?? pollutantText(this.attr('aqi', 'dominant_pollutants')),
+      tone: named ? categoryTone(cat) : valueTone(own),
+    };
   }
 
-  private outdoorAqi(): { value: number; category: string; pollutant?: string } | undefined {
+  private outdoorAqi(): Reading | undefined {
     const v = this.num('outdoor_aqi');
     if (v === undefined) return undefined;
     const id = this.eid('outdoor_aqi');
+    // hass-dyson passes on the feed's own category ("Good", "Poor"…); its scale isn't documented, so the name decides.
+    const name = this.attr<string>('outdoor_aqi', 'aqi_name');
+    if (typeof name === 'string' && name.trim()) {
+      return { value: v, category: name, pollutant: pollutantText(this.st('outdoor_pollutant')), tone: categoryTone(name) };
+    }
     const owm = !!id && this.h?.entities?.[id]?.platform === 'openweathermap';
-    const p = this.st('outdoor_pollutant');
     return {
       value: v,
       category: owm ? owmCategory(v) : aqiCategory(v),
-      pollutant: p && !['unknown', 'unavailable', ''].includes(p) ? pollutantLabel(p) : undefined,
+      pollutant: pollutantText(this.st('outdoor_pollutant')),
+      tone: owm ? (v >= 4 ? 'warn' : undefined) : valueTone(v),
     };
   }
 
@@ -416,7 +492,6 @@ export class DysonPureCoolCard extends ApplianceCard<Role, DysonConfig> {
       if (!e) return;
       items.push({ key: role, icon: ic, label, value: this.fmt(this.num(role), digits), unit: e.attributes.unit_of_measurement, entity: e.entity_id });
     };
-    const tone = (v: number, owm = false) => (owm ? (v >= 4 ? 'warn' : undefined) : v > 150 ? 'error' : v > 100 ? 'warn' : undefined);
     const inside = this.indoorAqi();
     if (inside) {
       items.push({
@@ -425,21 +500,20 @@ export class DysonPureCoolCard extends ApplianceCard<Role, DysonConfig> {
         label: 'AQI',
         value: this.fmt(inside.value),
         sub: [inside.category, inside.pollutant].filter(Boolean).join(' · '),
-        tone: tone(inside.value),
+        tone: inside.tone,
         entity: this.eid('aqi') ?? this.eid('pm25'),
       });
     }
     const outside = this.outdoorAqi();
     if (outside) {
-      const id = this.eid('outdoor_aqi');
       items.push({
         key: 'outdoor',
         icon: mdiWeatherWindy,
         label: 'Outdoor AQI',
         value: this.fmt(outside.value),
         sub: [outside.category, outside.pollutant].filter(Boolean).join(' · '),
-        tone: tone(outside.value, !!id && this.h?.entities?.[id]?.platform === 'openweathermap'),
-        entity: id,
+        tone: outside.tone,
+        entity: this.eid('outdoor_aqi'),
       });
     }
     add('pm25', 'PM2.5', mdiWeatherWindy);

@@ -6,8 +6,8 @@ import { deviceCandidates } from '../../shared/discovery';
 import type { HomeAssistant } from '../../ha-types';
 import { cardStyles } from '../../shared/styles';
 import { heroStyles } from '../../shared/hero';
-import { barChart, chartStyles, type Bar } from '../../shared/chart';
-import { calibratedRegister, dailyTotals, daysSince, lastSum, parseDay, startOfDay, statistics } from '../../shared/stats';
+import { barChart, billChart, chartStyles, type Bar } from '../../shared/chart';
+import { billsFromDaily, calibratedRegister, dailyTotals, daysSince, lastSum, parseDay, startOfDay, statistics, type Bill } from '../../shared/stats';
 import {
   describeLdataPanel,
   findLdataPanels,
@@ -15,6 +15,7 @@ import {
   ngAccountDevice,
   ngMeterKey,
   ngStatId,
+  nextReadText,
   type LdataPanel,
 } from '../../shared/utility';
 import { mdiCalendarMonth, mdiCash, mdiFlash, mdiLightningBolt, mdiSineWave } from '../../shared/icons';
@@ -143,6 +144,8 @@ export class ReveloMeterCard extends ApplianceCard<Role, ReveloConfig> {
 
   private panel?: LdataPanel;
   private usage?: { days: Array<{ day: Date; value: number }>; register?: number; source: string };
+  /** A meter without interval data: its bills, from the billed statistics National Grid imports instead. */
+  private bills?: Bill[];
   private statsAt = 0;
   private statsKey = '';
   private wh = 0;
@@ -289,6 +292,7 @@ export class ReveloMeterCard extends ApplianceCard<Role, ReveloConfig> {
     const days = Math.min(400, Math.max(this._config?.history_days ?? 14, readDay ? daysSince(readDay) + 2 : 0, 2));
     const key = this.deviceId ? ngMeterKey(h, this.deviceId) : undefined;
     const ids = key ? [ngStatId(key, 'electric_hourly_usage'), ngStatId(key, 'electric_interval_usage')] : [];
+    const billedId = key ? ngStatId(key, 'electric_billed_usage') : undefined;
     const dailyId = this.panel?.daily;
     const sig = `${ids.join()}|${dailyId}|${days}`;
     if (sig === this.statsKey && Date.now() - this.statsAt < 10 * 60 * 1000) return;
@@ -301,9 +305,18 @@ export class ReveloMeterCard extends ApplianceCard<Role, ReveloConfig> {
         if (series.some((s) => s.length)) {
           const reg = (lastSum(series[0]) ?? 0) + (lastSum(series[1]) ?? 0);
           this.usage = { days: dailyTotals(series, days), register: reg || undefined, source: 'National Grid' };
+          this.bills = undefined;
           this.requestUpdate();
           return;
         }
+      }
+      // No interval data: a meter that isn't an AMI smart meter, which National Grid only reads for the bill. Its
+      // bills come as daily statistics, each spread evenly over its days, so they are shown bill by bill.
+      if (billedId) {
+        const rows = await statistics(h, [billedId], startOfDay(399), 'day', ['change']);
+        const bills = billsFromDaily(rows[billedId] ?? []);
+        this.bills = bills.length ? bills : undefined;
+        this.requestUpdate();
       }
       if (dailyId) {
         const rows = await statistics(h, [dailyId], startOfDay(days - 1), 'day', ['change']);
@@ -321,13 +334,21 @@ export class ReveloMeterCard extends ApplianceCard<Role, ReveloConfig> {
     return (this.livePower() ?? 0) > 0;
   }
 
+  /** A meter National Grid only reads for the bill (its Smart Meter sensor is off, or only bills came back). */
+  private standardMeter(): boolean {
+    return this.st('smart') === 'off' || (!!this.bills && this.usage?.source !== 'National Grid');
+  }
+
   protected statusText(): string {
     const p = this.livePower();
     const today = this.todayKwh();
     const parts: string[] = [];
     if (p !== undefined) parts.push(p < 0 ? `Exporting ${this.fmt(-p / 1000, 2)} kW` : `Using ${this.fmt(p / 1000, 2)} kW now`);
     if (today !== undefined) parts.push(`${this.fmt(today, 1)} kWh today`);
-    if (!parts.length) return this.usage ? `Usage via ${this.usage.source}` : 'Waiting for data';
+    if (!parts.length) {
+      if (this.standardMeter()) return nextReadText(this.st('next_read'));
+      return this.usage ? `Usage via ${this.usage.source}` : 'Waiting for data';
+    }
     return parts.join(' · ');
   }
 
@@ -347,6 +368,20 @@ export class ReveloMeterCard extends ApplianceCard<Role, ReveloConfig> {
         sub: costToday !== undefined ? this.money(costToday) : rate !== undefined ? `≈ ${this.money(today * rate)}` : undefined,
         entity: this.eid('daily') ?? this.panel?.daily,
       });
+    } else if (this.standardMeter()) {
+      // Nothing measures today: the average day of the last bill instead.
+      const avg = this.num('avg_daily') ?? (this.bills?.at(-1) ? this.bills.at(-1)!.value / this.bills.at(-1)!.days : undefined);
+      if (avg !== undefined && avg > 0) {
+        items.push({
+          key: 'avg',
+          icon: mdiLightningBolt,
+          label: 'Average day',
+          value: this.fmt(avg, 1),
+          unit: 'kWh',
+          sub: rate !== undefined ? `≈ ${this.money(avg * rate)} · last bill` : 'Last bill',
+          entity: this.eid('avg_daily'),
+        });
+      }
     }
     const bill = this.ent('bill_amount');
     if (bill) {
@@ -506,7 +541,8 @@ export class ReveloMeterCard extends ApplianceCard<Role, ReveloConfig> {
 
   private renderHistory() {
     const days = this._config?.history_days ?? 14;
-    if (!days || !this.usage?.days.length) return nothing;
+    if (!days) return nothing;
+    if (!this.usage?.days.length) return this.bills ? billChart(this.bills, 'kWh') : nothing;
     const today = new Date().toDateString();
     const live = this.val(this.eid('daily') ?? this.panel?.daily);
     const bars: Bar[] = this.usage.days.slice(-days).map((d) => {

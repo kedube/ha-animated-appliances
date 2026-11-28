@@ -235,6 +235,14 @@ const DEVICES: Device[] = [
         },
       },
       {
+        name: 'Dyson’s own AQI and outdoor reading',
+        note: 'hass-dyson signed in to the Dyson cloud and no other air-quality integration: the AQI tile uses the purifier’s own index, category and dominant pollutant; Outdoor AQI is the purifier’s outdoor feed with its own category, and borrows no pollutant from the indoor sensors.',
+        facts: ['air_quality_index 62 · Fair', 'dominant_pollutant: VOC', 'outdoor_aqi 38 · Good'],
+        fixture: () => dysonFixture({ cloud: true }),
+        config: { show_stats: true },
+        setup: (h) => h.set(`sensor.${D}_air_quality_category`, 'Fair'),
+      },
+      {
         name: 'Filter needs replacing',
         note: 'Replacement alert; filter bars turn amber on the full card.',
         facts: ['filter_replacement: on', 'HEPA 6 %', 'carbon 4 %'],
@@ -295,6 +303,13 @@ const DEVICES: Device[] = [
           h.set('sensor.main_panel_watts_leg_1', '-1000');
           h.set('sensor.main_panel_watts_leg_2', '-1100');
         },
+      },
+      {
+        name: 'Standard meter · no panel',
+        note: 'A meter National Grid reads only for the bill, and no LDATA panel: nothing live, so the LCD holds your reading and the test LED rests; the status gives the next read date, the Average day tile comes from the last bill, and the chart shows the last 12 bills instead of days.',
+        facts: ['Smart Meter: off', 'billed usage only', 'no LDATA'],
+        fixture: () => energyFixture('electric', { ami: false, ldata: false }),
+        config: { show_stats: true, show_controls: true, meter_reading: 45210, meter_reading_date: daysAgo(10) },
       },
     ],
   },
@@ -359,6 +374,24 @@ const DEVICES: Device[] = [
           h.set('binary_sensor.vitodens_100_burner', 'on');
           h.set('sensor.vitodens_100_burner_modulation', '40');
         },
+      },
+      {
+        name: 'Boiler without gas sensors · idle',
+        note: 'ViCare reports the burner but not the gas it uses: while idle, the readout and tile show the meter’s last full day from National Grid (not a dash), and the dials replay that day.',
+        facts: ['burner: off', 'no ViCare gas-consumption sensors', 'AMI meter, ~1 day behind'],
+        fixture: () => energyFixture('gas', { vicare: 'burner' }),
+        config: { show_stats: true, meter_reading: 4521, meter_reading_date: daysAgo(5) },
+        setup: (h) => {
+          h.set('binary_sensor.vitodens_100_burner', 'off');
+          h.set('sensor.vitodens_100_burner_modulation', '0');
+        },
+      },
+      {
+        name: 'Standard meter · no ViCare',
+        note: 'A meter National Grid reads only for the bill, and no boiler data: the status gives the next read date, the readout and Average day tile come from the last bill, the dials replay an average day, and the chart shows the last 12 bills instead of days.',
+        facts: ['Smart Meter: off', 'billed usage only', 'no ViCare'],
+        fixture: () => energyFixture('gas', { ami: false, vicare: 'none' }),
+        config: { show_stats: true, show_controls: true, meter_reading: 4521, meter_reading_date: daysAgo(5) },
       },
     ],
   },
@@ -704,7 +737,7 @@ const DEVICES: Device[] = [
         name: 'Near freezing · early warning',
         note: 'With freeze_temp set to 37, air at 35.8 °F gives an amber warning in the status line, an alert and the temperature tile, before the Titan’s own alarm at 32 °F. No frost yet.',
         facts: ['freeze_temp: 37', 'air temperature 35.8 °F', 'underheat_detected: off'],
-        config: { freeze_temp: 37 },
+        config: { freeze_temp: 37, show_stats: true },
         setup: (h) => {
           h.set(`sensor.${Z}_air_temperature`, '35.8');
         },

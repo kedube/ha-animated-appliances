@@ -14,30 +14,69 @@ function pmHistory(hours: number, from: number): StatRow[] {
   return rows;
 }
 
-/** Simulated Dyson Pure Cool Tower (TP04, type 438) as exposed by cmgrayb/hass-dyson. */
-export function dysonFixture(): DemoFixture {
+/**
+ * Simulated Dyson Pure Cool Tower (TP04, type 438) as exposed by cmgrayb/hass-dyson.
+ *  - default: the card works out the AQI from PM2.5/PM10, and outdoor air comes from a WAQI station.
+ *  - `cloud`: hass-dyson signed in to the Dyson cloud, so the purifier carries its own Air Quality Index,
+ *    Dominant Pollutant and Outdoor AQI sensors, and there is no other air-quality integration.
+ */
+export function dysonFixture(opts: { cloud?: boolean } = {}): DemoFixture {
   const b = 'living_room_purifier';
   const fan = `fan.${b}`;
   const spans: Record<string, number> = { '45°': 45, '90°': 90, '180°': 180, '350°': 350 };
   let pm = 18;
+  const waqi: DemoFixture['entities'] = [
+    {
+      entity_id: 'sensor.neighbourhood_air_quality_index',
+      state: '42',
+      attributes: { friendly_name: 'Neighbourhood Air quality index', device_class: 'aqi', state_class: 'measurement' },
+      reg: { device_id: 'demo_waqi_station', platform: 'waqi', translation_key: 'air_quality' },
+    },
+    {
+      entity_id: 'sensor.neighbourhood_dominant_pollutant',
+      state: 'o3',
+      attributes: { friendly_name: 'Neighbourhood Dominant pollutant', device_class: 'enum', options: ['co', 'no2', 'o3', 'so2', 'pm10', 'pm25'] },
+      reg: { device_id: 'demo_waqi_station', platform: 'waqi', translation_key: 'dominant_pollutant' },
+    },
+  ];
+  // hass-dyson's own index uses Dyson's bands (Good, Fair, Poor…) over PM2.5, PM10, VOC, NO₂ and HCHO.
+  const cloud: DemoFixture['entities'] = [
+    {
+      entity_id: `sensor.${b}_air_quality_index`,
+      state: '62',
+      attributes: { friendly_name: 'Living Room Purifier Air Quality Index', device_class: 'aqi', state_class: 'measurement', category: 'Fair', dominant_pollutants: ['VOC'] },
+      reg: { translation_key: 'aqi' },
+    },
+    {
+      entity_id: `sensor.${b}_dominant_pollutant`,
+      state: 'VOC',
+      attributes: { friendly_name: 'Living Room Purifier Dominant Pollutant' },
+      reg: { translation_key: 'dominant_pollutant' },
+    },
+    {
+      entity_id: `sensor.${b}_outdoor_aqi`,
+      state: '38',
+      attributes: {
+        friendly_name: 'Living Room Purifier Outdoor AQI',
+        device_class: 'aqi',
+        state_class: 'measurement',
+        aqi_name: 'Good',
+        aqi_description: 'Air quality is good',
+        pm2_5: 6,
+        pm10: 11,
+        no2: 9,
+        location: 'Springfield',
+      },
+      reg: { translation_key: 'outdoor_aqi' },
+    },
+  ];
   return {
     platform: 'hass_dyson',
     device: demoDevice('demo_dyson_tp04', 'Dyson', '438', 'Living Room Purifier', { sw_version: '0.21.0' }),
     // An outdoor air-quality station from another integration (WAQI), which the card finds by itself.
-    extraDevices: [demoDevice('demo_waqi_station', 'World Air Quality Index Project', 'Station', 'Neighbourhood air quality')],
+    extraDevices: opts.cloud ? [] : [demoDevice('demo_waqi_station', 'World Air Quality Index Project', 'Station', 'Neighbourhood air quality')],
     entities: [
-      {
-        entity_id: 'sensor.neighbourhood_air_quality_index',
-        state: '42',
-        attributes: { friendly_name: 'Neighbourhood Air quality index', device_class: 'aqi', state_class: 'measurement' },
-        reg: { device_id: 'demo_waqi_station', platform: 'waqi', translation_key: 'air_quality' },
-      },
-      {
-        entity_id: 'sensor.neighbourhood_dominant_pollutant',
-        state: 'o3',
-        attributes: { friendly_name: 'Neighbourhood Dominant pollutant', device_class: 'enum', options: ['co', 'no2', 'o3', 'so2', 'pm10', 'pm25'] },
-        reg: { device_id: 'demo_waqi_station', platform: 'waqi', translation_key: 'dominant_pollutant' },
-      },
+      ...(opts.cloud ? cloud : waqi),
       {
         entity_id: fan,
         state: 'on',

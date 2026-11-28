@@ -98,8 +98,25 @@ const GENERIC_WORDS = new Set([
  * listener (FF-ZWAVE5).
  */
 const ALARM_BRIDGE_MODEL = /zen\s*55|ff-?zwave|firefighter/i;
+/**
+ * Input and relay modules whose inputs can be set to "Heat alarm", so their "Overheat detected" is a
+ * wired heat alarm: the Zooz ZEN16 Multirelay and ZEN17 Universal Relay. Other devices (water valves
+ * such as the Zooz Titan, smart plugs, dimmers, thermostats) report their own overheating the same way.
+ */
+const ALARM_INPUT_MODEL = /zen\s*1[67]\b|multi\s*relay|universal relay/i;
 /** A device named after a heat alarm: "Heat Alarm", "Garage Heat Detector", "Heat Sensor", "HD135F". */
 const HEAT_ALARM_NAME = /\bheat\s*(alarm|detector|sensor)|\bhd135/i;
+/**
+ * Words that put a sensor in a room. A sensor named for a room the alarm isn't in ("Basement
+ * Temperature" for a garage alarm) is skipped even in the same area: areas often span several rooms,
+ * and in a fire, air from the wrong room would wrongly say the heat is somewhere else.
+ */
+const ROOM_WORDS = new Set([
+  'basement', 'cellar', 'crawlspace', 'attic', 'loft', 'kitchen', 'pantry', 'bedroom', 'nursery', 'office', 'study', 'den',
+  'living', 'lounge', 'family', 'dining', 'hall', 'hallway', 'landing', 'stairs', 'stairway', 'upstairs', 'downstairs',
+  'bathroom', 'laundry', 'mudroom', 'foyer', 'entry', 'entryway', 'porch', 'deck', 'patio', 'yard', 'garden', 'shed',
+  'workshop', 'barn', 'garage', 'closet', 'playroom', 'gym', 'sunroom', 'library', 'outdoor', 'outside',
+]);
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
@@ -128,10 +145,12 @@ export function parseDateCode(raw: unknown): Date | undefined {
 }
 
 /**
- * Devices that most likely relay a heat alarm: a Z-Wave input set to "Heat
- * alarm" (Overheat detected), a Kidde HomeSafe alarm's hardwire signal, a
- * Zooz ZEN55 or Ecolink FireFighter (which report the alarm as smoke), or
- * any bridge named after a heat alarm. Best first.
+ * Devices that most likely relay a heat alarm: a ZEN16 or ZEN17 input set to
+ * "Heat alarm" (Overheat detected), a Kidde HomeSafe alarm's hardwire signal,
+ * a Zooz ZEN55 or Ecolink FireFighter (which report the alarm as smoke), or
+ * any bridge named after a heat alarm. Best first. An "Overheat detected"
+ * sensor on any other device is its own overheating, so it counts only on a
+ * device named like a heat alarm.
  */
 export function findHeatAlarmBridges(h: HomeAssistant): string[] {
   const score = new Map<string, number>();
@@ -141,13 +160,14 @@ export function findHeatAlarmBridges(h: HomeAssistant): string[] {
     if (!st) continue;
     const oid = e.entity_id.slice(14);
     const dc = st.attributes.device_class;
+    const dev = h.devices?.[e.device_id];
+    const model = `${dev?.model ?? ''} ${dev?.model_id ?? ''}`;
     let s = 0;
-    if (/overheat_detected$|heat_alarm|heat_detected/.test(oid) || dc === 'heat') s = 3;
+    if (/overheat_detected$|heat_alarm|heat_detected/.test(oid) || dc === 'heat') s = ALARM_INPUT_MODEL.test(model) ? 3 : 1;
     else if (/hardwire_?smoke/.test(oid)) s = 2;
     else if (dc === 'smoke' || /smoke_detected$/.test(oid)) s = 1;
     if (!s) continue;
-    const dev = h.devices?.[e.device_id];
-    if (ALARM_BRIDGE_MODEL.test(`${dev?.model ?? ''} ${dev?.model_id ?? ''}`)) s += 1;
+    if (ALARM_BRIDGE_MODEL.test(model)) s += 1;
     if (HEAT_ALARM_NAME.test(`${dev?.name_by_user ?? ''} ${dev?.name ?? ''}`)) s += 2;
     score.set(e.device_id, Math.max(score.get(e.device_id) ?? 0, s));
   }
@@ -383,9 +403,12 @@ export class KiddeHd135fCard extends ApplianceCard<Role, KiddeConfig> {
     const devId = reg?.device_id ?? this.deviceId;
     const dev = devId ? h.devices?.[devId] : undefined;
     const area = reg?.area_id ?? dev?.area_id ?? undefined;
-    const token = slug(dev?.name_by_user || dev?.name || String(this.ent('alarm')?.attributes.friendly_name ?? ''))
+    const alarmName = dev?.name_by_user || dev?.name || String(this.ent('alarm')?.attributes.friendly_name ?? '');
+    const token = slug(alarmName)
       .split('_')
       .find((w) => w.length >= 4 && !GENERIC_WORDS.has(w));
+    // Rooms the alarm is in, by its name and its area's name.
+    const here = new Set(slug(`${alarmName} ${(area && h.areas?.[area]?.name) || ''}`).split('_'));
     let best: string | undefined;
     let bestScore = 0;
     for (const [id, st] of Object.entries(h.states)) {
@@ -396,6 +419,8 @@ export class KiddeHd135fCard extends ApplianceCard<Role, KiddeConfig> {
       const er = h.entities?.[id];
       if (devId && er?.device_id === devId) continue;
       if (SMART_ALARM_PLATFORMS.includes(er?.platform ?? '')) continue;
+      const words = slug(`${oid} ${String(st.attributes.friendly_name ?? '')}`).split('_');
+      if (words.some((w) => ROOM_WORDS.has(w) && !here.has(w))) continue;
       const eArea = er?.area_id ?? (er?.device_id ? h.devices?.[er.device_id]?.area_id : undefined);
       let s = 0;
       if (area && eArea === area) s += 10;

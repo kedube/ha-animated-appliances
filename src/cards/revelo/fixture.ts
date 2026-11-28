@@ -5,7 +5,19 @@ import type { StatRow } from '../../shared/stats';
  * Simulated National Grid US account (virtitnerd/ha_nationalgrid, platform
  * `national_grid_us`) with electric + gas AMI meters, and a Leviton LDATA
  * panel (rwoldberg/ldata-ha, platform `ldata`) with named smart breakers.
+ *
+ * Options, for the other setups the cards meet:
+ *  - `ami: false`: standard meters, read only for the bill. National Grid then imports no interval
+ *    data, only the bills, spread evenly over each billing period's days.
+ *  - `ldata: false`: no panel.
+ *  - `vicare`: 'full' (burner, modulation and gas used today), 'burner' (a boiler that doesn't
+ *    report its gas use) or 'none'.
  */
+export interface EnergyOptions {
+  ami?: boolean;
+  ldata?: boolean;
+  vicare?: 'full' | 'burner' | 'none';
+}
 const ACCT = '1234567890';
 const NG_ELEC = 'demo_ng_electric';
 const NG_GAS = 'demo_ng_gas';
@@ -29,31 +41,37 @@ const BREAKERS: Array<[string, number, number, number, number]> = [
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '_');
 
-export function energyFixture(primary: 'electric' | 'gas' = 'electric'): DemoFixture {
+export function energyFixture(primary: 'electric' | 'gas' = 'electric', opts: EnergyOptions = {}): DemoFixture {
+  const ami = opts.ami ?? true;
+  const withPanel = opts.ldata ?? true;
+  const vicareMode = opts.vicare ?? 'full';
+  const meterType = ami ? 'AMI Smart Meter' : 'Standard Meter';
   const account = demoDevice(NG_ACCT, 'National Grid', '', `National Grid ${ACCT}`, {
     model: null,
     entry_type: 'service',
     identifiers: [['national_grid_us', ACCT]],
   });
-  const elec = demoDevice(NG_ELEC, 'National Grid', 'Electric AMI Smart Meter', `Electric Meter ${ACCT}-100`, {
+  const elec = demoDevice(NG_ELEC, 'National Grid', `Electric ${meterType}`, `Electric Meter ${ACCT}-100`, {
     serial_number: '58213907',
     via_device_id: NG_ACCT,
     identifiers: [['national_grid_us', `${ACCT}_100`]],
   });
-  const gas = demoDevice(NG_GAS, 'National Grid', 'Gas AMI Smart Meter', `Gas Meter ${ACCT}-200`, {
+  const gas = demoDevice(NG_GAS, 'National Grid', `Gas ${meterType}`, `Gas Meter ${ACCT}-200`, {
     serial_number: '03017744',
     via_device_id: NG_ACCT,
     identifiers: [['national_grid_us', `${ACCT}_200`]],
   });
   const panel = demoDevice(PANEL, 'Leviton', 'DAU', 'Main Panel', { hw_version: 'LDATA' });
   const boiler = demoDevice('demo_vicare', 'Viessmann', 'E3 Vitodens 100 0421', 'Vitodens 100', { serial_number: '7735400000000000' });
-  const vicare: DemoEntity[] = [
+  const vicareAll: DemoEntity[] = [
     { entity_id: 'binary_sensor.vitodens_100_burner', state: 'on', attributes: { friendly_name: 'Vitodens 100 Burner', device_class: 'running' }, reg: { device_id: 'demo_vicare', platform: 'vicare', translation_key: 'burner' } },
     { entity_id: 'sensor.vitodens_100_burner_modulation', state: '46', attributes: { friendly_name: 'Vitodens 100 Burner modulation', unit_of_measurement: '%', state_class: 'measurement' }, reg: { device_id: 'demo_vicare', platform: 'vicare', translation_key: 'burner_modulation' } },
     { entity_id: 'binary_sensor.vitodens_100_dhw_charging', state: 'off', attributes: { friendly_name: 'Vitodens 100 DHW charging', device_class: 'running' }, reg: { device_id: 'demo_vicare', platform: 'vicare', translation_key: 'domestic_hot_water_charging' } },
     { entity_id: 'sensor.vitodens_100_heating_gas_consumption_today', state: '4.6', attributes: { friendly_name: 'Vitodens 100 Heating gas consumption today', unit_of_measurement: 'm³', device_class: 'gas', state_class: 'total_increasing' }, reg: { device_id: 'demo_vicare', platform: 'vicare', translation_key: 'gas_consumption_heating_today' } },
     { entity_id: 'sensor.vitodens_100_dhw_gas_consumption_today', state: '0.8', attributes: { friendly_name: 'Vitodens 100 DHW gas consumption today', unit_of_measurement: 'm³', device_class: 'gas', state_class: 'total_increasing' }, reg: { device_id: 'demo_vicare', platform: 'vicare', translation_key: 'hotwater_gas_consumption_today' } },
   ];
+  // A boiler that doesn't report its gas use has only the burner and its modulation.
+  const vicare = vicareMode === 'none' ? [] : vicareMode === 'burner' ? vicareAll.filter((e) => !e.entity_id.includes('gas_consumption')) : vicareAll;
   const breakerDevices = BREAKERS.map(([name, pos]) =>
     demoDevice(`demo_breaker_${pos}`, 'Leviton', 'LB120-ST', name, { via_device_id: PANEL }),
   );
@@ -69,7 +87,7 @@ export function energyFixture(primary: 'electric' | 'gas' = 'electric'): DemoFix
       { entity_id: `sensor.${prefix}_last_billing_cost`, state: cost, attributes: { unit_of_measurement: 'USD', device_class: 'monetary', friendly_name: 'Last Billing Cost' }, reg: { device_id: device, translation_key: 'energy_cost' } },
       { entity_id: `sensor.${prefix}_avg_cost_per_unit`, state: rate, attributes: { unit_of_measurement: `USD/${unit}`, friendly_name: 'Avg Cost per Unit' }, reg: { device_id: device, translation_key: 'cost_per_unit' } },
       { entity_id: `sensor.${prefix}_last_bill_avg_daily_usage`, state: avg, attributes: { unit_of_measurement: unit, device_class: 'energy', friendly_name: 'Last Bill Avg Daily Usage' }, reg: { device_id: device, translation_key: 'last_bill_avg_daily_usage' } },
-      { entity_id: `binary_sensor.${prefix}_smart_meter`, state: 'on', attributes: { friendly_name: 'Smart Meter' }, reg: { device_id: device, translation_key: 'has_smart_meter', entity_category: 'diagnostic' } },
+      { entity_id: `binary_sensor.${prefix}_smart_meter`, state: ami ? 'on' : 'off', attributes: { friendly_name: 'Smart Meter' }, reg: { device_id: device, translation_key: 'has_smart_meter', entity_category: 'diagnostic' } },
     ];
   };
 
@@ -134,14 +152,19 @@ export function energyFixture(primary: 'electric' | 'gas' = 'electric'): DemoFix
     ...ng(NG_ELEC, `electric_meter_${ACCT}_100`, 'electric'),
     ...ng(NG_GAS, `gas_meter_${ACCT}_200`, 'gas'),
     ...acctEntities,
-    ...ldata,
+    ...(withPanel ? ldata : []),
   ].map((e) => ({ ...e, reg: { ...e.reg } }));
 
   let t = 0;
   return {
     platform: 'national_grid_us',
     device: primary === 'electric' ? elec : gas,
-    extraDevices: [account, primary === 'electric' ? gas : elec, panel, boiler, ...breakerDevices],
+    extraDevices: [
+      account,
+      primary === 'electric' ? gas : elec,
+      ...(withPanel ? [panel, ...breakerDevices] : []),
+      ...(vicareMode === 'none' ? [] : [boiler]),
+    ],
     entities: entities.map((e) => ({
       ...e,
       // LDATA entities belong to the ldata platform.
@@ -205,7 +228,10 @@ export function energyFixture(primary: 'electric' | 'gas' = 'electric'): DemoFix
       const start = new Date(msg.start_time).getTime();
       const days = Math.max(1, Math.round((Date.now() - start) / 86_400_000));
       for (const id of msg.statistic_ids as string[]) {
-        out[id] = synthStats(id, start, days);
+        // A standard meter has no interval data, only its bills.
+        if (id.startsWith('national_grid_us:') && ami === id.includes('_billed_')) out[id] = [];
+        else if (id.includes('_billed_')) out[id] = synthBills(id, start);
+        else out[id] = synthStats(id, start, days);
       }
       return out;
     },
@@ -215,6 +241,44 @@ export function energyFixture(primary: 'electric' | 'gas' = 'electric'): DemoFix
 function isoDays(d: number): string {
   const x = new Date(Date.now() + d * 86_400_000);
   return x.toISOString().slice(0, 10);
+}
+
+/**
+ * National Grid's billed statistics: each bill spread evenly over its days (readFromDate up to, not
+ * including, readDate), one row per day at local midnight. The last reading was 9 days ago, and the
+ * readings before it about a month apart.
+ */
+function synthBills(id: string, start: number): StatRow[] {
+  const gas = id.includes('gas');
+  const cost = id.endsWith('_cost');
+  const reads: Date[] = [];
+  let read = new Date();
+  read.setHours(0, 0, 0, 0);
+  read.setDate(read.getDate() - 9);
+  for (let i = 0; i < 16; i++) {
+    reads.unshift(new Date(read));
+    read = new Date(read);
+    read.setDate(read.getDate() - [30, 29, 32, 31][i % 4]);
+  }
+  const rows: StatRow[] = [];
+  let sum = gas ? 3810 : 41260;
+  for (let i = 0; i + 1 < reads.length; i++) {
+    const from = reads[i];
+    const to = reads[i + 1];
+    const n = Math.round((to.getTime() - from.getTime()) / 86_400_000);
+    // Season at the middle of the bill: 1 in mid-January, 0 in mid-July.
+    const mid = new Date((from.getTime() + to.getTime()) / 2);
+    const winter = (1 + Math.cos(((mid.getMonth() + mid.getDate() / 31 - 0.5) / 12) * 2 * Math.PI)) / 2;
+    const perDay = gas ? 0.7 + 5.4 * winter : 19 + 7 * (1 - winter) * (1 - winter) + 3 * winter;
+    const value = cost ? perDay * (gas ? 1.55 : 0.288) : perDay;
+    for (let d = 0; d < n; d++) {
+      const day = new Date(from);
+      day.setDate(day.getDate() + d);
+      sum += value;
+      if (day.getTime() >= start) rows.push({ start: day.getTime(), end: day.getTime() + 86_400_000, change: value, sum });
+    }
+  }
+  return rows;
 }
 
 function synthStats(id: string, start: number, days: number): StatRow[] {

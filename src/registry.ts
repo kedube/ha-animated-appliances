@@ -84,8 +84,9 @@ export const CARDS: CardDef[] = [
         { name: 'oscillation', label: 'Oscillation select', domain: ['select'] },
         { name: 'sleep_timer', label: 'Sleep timer', domain: ['number'] },
         { name: 'filter_replace', label: 'Filter replacement sensor', domain: ['binary_sensor'] },
-        { name: 'aqi', label: 'Air quality index (default: worked out from PM2.5 and PM10)', domain: ['sensor'] },
-        { name: 'outdoor_aqi', label: 'Outdoor air quality index (default: found from AirNow, WAQI, AirVisual…)', domain: ['sensor'] },
+        { name: 'aqi', label: "Air quality index (default: the purifier's own, else worked out from PM2.5 and PM10)", domain: ['sensor'] },
+        { name: 'dominant_pollutant', label: "Dominant pollutant (the purifier's own)", domain: ['sensor'] },
+        { name: 'outdoor_aqi', label: "Outdoor air quality index (default: the purifier's own outdoor reading, else AirNow, WAQI, AirVisual…)", domain: ['sensor'] },
         { name: 'outdoor_pollutant', label: 'Outdoor dominant pollutant', domain: ['sensor'] },
       ],
       extra: [

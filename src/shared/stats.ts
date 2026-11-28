@@ -62,6 +62,41 @@ export function dailyTotals(series: StatRow[][], days: number): Array<{ day: Dat
   return out;
 }
 
+export interface Bill {
+  /** First and last day the bill covers (local midnight). */
+  from: Date;
+  to: Date;
+  days: number;
+  value: number;
+}
+
+/**
+ * Billing periods from a daily series that spreads each bill evenly over its days (National Grid's
+ * billed statistics, for meters without interval data): runs of consecutive days with the same
+ * value. The oldest run may be cut short by the start of the query, so it is left out.
+ */
+export function billsFromDaily(rows: StatRow[]): Bill[] {
+  const runs: Bill[] = [];
+  let per = 0;
+  for (const r of rows) {
+    if (typeof r.change !== 'number') continue;
+    const day = new Date(r.start);
+    day.setHours(0, 0, 0, 0);
+    const last = runs.at(-1);
+    const next = last ? new Date(last.to) : undefined;
+    next?.setDate(next.getDate() + 1);
+    if (last && next?.getTime() === day.getTime() && Math.abs(r.change - per) <= 1e-6 * Math.max(1, Math.abs(per))) {
+      last.to = day;
+      last.days++;
+      last.value += r.change;
+    } else {
+      runs.push({ from: day, to: day, days: 1, value: r.change });
+      per = r.change;
+    }
+  }
+  return runs.slice(1);
+}
+
 /** Latest running total of a sum-type statistic. */
 export function lastSum(rows: StatRow[] | undefined): number | undefined {
   if (!rows?.length) return undefined;
