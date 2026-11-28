@@ -40,6 +40,12 @@ export interface ZoozConfig extends BaseConfig {
    * "On / Open" sensor; 'off' = switch on is open; 'on' = switch on is closed.
    */
   invert?: 'auto' | 'on' | 'off' | boolean;
+  /**
+   * Early freeze warning: warn once the air temperature at the valve is at or
+   * below this, in the temperature sensor's unit (e.g. 37 for °F), before the
+   * Titan's own freeze alarm (setting 40, 32 °F by default). Off when unset.
+   */
+  freeze_temp?: number;
 }
 
 /** Device alarm points (settings 40 and 36 defaults), °F. */
@@ -285,6 +291,20 @@ export class ZoozZac36Card extends ApplianceCard<Role, ZoozConfig> {
     return t !== undefined && t <= this.fromF(FREEZE_F);
   }
 
+  /** The early-warning temperature from `freeze_temp`, in the sensor's unit; undefined when unset. */
+  private warnTemp(): number | undefined {
+    const raw = this._config?.freeze_temp;
+    const v = raw === undefined || raw === null || (raw as unknown) === '' ? NaN : Number(raw);
+    return Number.isFinite(v) ? v : undefined;
+  }
+
+  /** At or below `freeze_temp`, but not yet the Titan's own freeze alarm. */
+  private nearFreezing(): boolean {
+    const limit = this.warnTemp();
+    const t = this.temperature();
+    return limit !== undefined && t !== undefined && t <= limit && !this.freezing();
+  }
+
   private overheated(): boolean {
     if (this.ent('overheat') && this.has('overheat')) return this.isTrue('overheat');
     const t = this.temperature();
@@ -402,6 +422,7 @@ export class ZoozZac36Card extends ApplianceCard<Role, ZoozConfig> {
     else if (mv) parts.push(mv === 'opening' ? 'Opening…' : 'Closing…');
     else parts.push(target === undefined ? 'Position unknown' : target ? 'Open · water on' : 'Closed · water off');
     if (this.freezing()) parts.push(`freeze alarm${t !== undefined ? ` ${this.fmt(t, 1)} ${unit}` : ''}`);
+    else if (this.nearFreezing()) parts.push(`near freezing ${this.fmt(t, 1)} ${unit}`);
     else if (this.overheated()) parts.push(`overheat alarm${t !== undefined ? ` ${this.fmt(t, 1)} ${unit}` : ''}`);
     if (this.onMains() === false) parts.push('on backup battery');
     return parts.join(' · ');
@@ -468,6 +489,12 @@ export class ZoozZac36Card extends ApplianceCard<Role, ZoozConfig> {
         text: `Freeze alarm${t !== undefined ? `: ${this.fmt(t, 1)} ${unit} at the valve` : ''}. Insulate or heat the pipe before it bursts.`,
         tone: 'error',
       });
+    } else if (this.nearFreezing()) {
+      out.push({
+        icon: mdiSnowflakeMelt,
+        text: `Near freezing: ${this.fmt(t, 1)} ${unit} at the valve (warning at ${this.fmt(this.warnTemp())} ${unit}). Insulate or heat the pipe before it freezes.`,
+        tone: 'warn',
+      });
     } else if (this.overheated()) {
       out.push({ icon: mdiHeatWave, text: `Overheat alarm${t !== undefined ? `: ${this.fmt(t, 1)} ${unit} at the valve` : ''}.`, tone: 'warn' });
     }
@@ -492,15 +519,25 @@ export class ZoozZac36Card extends ApplianceCard<Role, ZoozConfig> {
     const temp = this.ent('temperature');
     if (temp) {
       const f = this.freezing();
+      const near = this.nearFreezing();
       const o = this.overheated();
+      const warn = this.warnTemp();
       items.push({
         key: 'temp',
         icon: mdiThermometer,
         label: 'Temp',
         value: this.fmt(this.temperature(), 1),
         unit: this.tempUnit(),
-        sub: f ? 'Freeze alarm' : o ? 'Overheat alarm' : `Freeze at ${this.fmt(this.fromF(FREEZE_F))}°`,
-        tone: f ? 'error' : o ? 'warn' : undefined,
+        sub: f
+          ? 'Freeze alarm'
+          : near
+            ? 'Near freezing'
+            : o
+              ? 'Overheat alarm'
+              : warn !== undefined
+                ? `Warn at ${this.fmt(warn)}°`
+                : `Freeze at ${this.fmt(this.fromF(FREEZE_F))}°`,
+        tone: f ? 'error' : near || o ? 'warn' : undefined,
         entity: temp.entity_id,
       });
     }

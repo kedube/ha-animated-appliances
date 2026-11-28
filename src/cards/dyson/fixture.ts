@@ -1,4 +1,18 @@
 import { approach, demoDevice, type DemoFixture } from '../../shared/demo';
+import type { StatRow } from '../../shared/stats';
+
+/** Hourly PM2.5 for the last day: low overnight, a breakfast and a dinner bump, cleaned down by the purifier. */
+function pmHistory(hours: number, from: number): StatRow[] {
+  const rows: StatRow[] = [];
+  for (let i = 0; i < hours; i++) {
+    const start = from + i * 3_600_000;
+    const h = new Date(start).getHours();
+    const bump = (at: number, peak: number, width: number) => peak * Math.exp(-(((h - at + 24) % 24) ** 2) / (2 * width * width));
+    const mean = 4 + bump(7.5, 9, 1.2) + bump(18.5, 22, 1.4) + 1.5 * Math.sin(start / 5_000_000);
+    rows.push({ start, end: start + 3_600_000, mean: Math.max(1.5, mean) });
+  }
+  return rows;
+}
 
 /** Simulated Dyson Pure Cool Tower (TP04, type 438) as exposed by cmgrayb/hass-dyson. */
 export function dysonFixture(): DemoFixture {
@@ -9,7 +23,21 @@ export function dysonFixture(): DemoFixture {
   return {
     platform: 'hass_dyson',
     device: demoDevice('demo_dyson_tp04', 'Dyson', '438', 'Living Room Purifier', { sw_version: '0.21.0' }),
+    // An outdoor air-quality station from another integration (WAQI), which the card finds by itself.
+    extraDevices: [demoDevice('demo_waqi_station', 'World Air Quality Index Project', 'Station', 'Neighbourhood air quality')],
     entities: [
+      {
+        entity_id: 'sensor.neighbourhood_air_quality_index',
+        state: '42',
+        attributes: { friendly_name: 'Neighbourhood Air quality index', device_class: 'aqi', state_class: 'measurement' },
+        reg: { device_id: 'demo_waqi_station', platform: 'waqi', translation_key: 'air_quality' },
+      },
+      {
+        entity_id: 'sensor.neighbourhood_dominant_pollutant',
+        state: 'o3',
+        attributes: { friendly_name: 'Neighbourhood Dominant pollutant', device_class: 'enum', options: ['co', 'no2', 'o3', 'so2', 'pm10', 'pm25'] },
+        reg: { device_id: 'demo_waqi_station', platform: 'waqi', translation_key: 'dominant_pollutant' },
+      },
       {
         entity_id: fan,
         state: 'on',
@@ -127,6 +155,15 @@ export function dysonFixture(): DemoFixture {
         if (id.endsWith('sleep_timer')) ctx.set(fan, undefined, { sleep_timer: Number(data.value) });
       }
       return true;
+    },
+    ws(_ctx, msg) {
+      if (msg.type !== 'recorder/statistics_during_period') return undefined;
+      const id = `sensor.${b}_pm2_5`;
+      // Leave other sensors' statistics to the fixtures that own them.
+      if (!(msg.statistic_ids as string[]).includes(id)) return undefined;
+      const from = new Date(msg.start_time).getTime();
+      const hours = Math.max(0, Math.floor((Date.now() - from) / 3_600_000));
+      return { [id]: pmHistory(hours, from) };
     },
     tick(ctx, dt) {
       const f = ctx.get(fan);

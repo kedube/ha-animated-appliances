@@ -1,6 +1,11 @@
 import { css, html, nothing } from 'lit';
+import type { PropertyValues } from 'lit';
 import { ApplianceCard, ICON_WARN, type AlertItem, type BaseConfig, type StatItem } from '../../shared/base-card';
 import type { RoleSpecs } from '../../shared/discovery';
+import type { HomeAssistant } from '../../ha-types';
+import { aqiCategory, owmCategory, pollutantLabel, usAqi } from '../../shared/aqi';
+import { barChart, chartStyles, type Bar } from '../../shared/chart';
+import { statistics } from '../../shared/stats';
 import type { ParticleField } from '../../shared/particles';
 import { cardStyles } from '../../shared/styles';
 import { heroStyles } from '../../shared/hero';
@@ -41,7 +46,10 @@ type Role =
   | 'monitoring'
   | 'oscillation'
   | 'sleep_timer'
-  | 'filter_replace';
+  | 'filter_replace'
+  | 'aqi'
+  | 'outdoor_aqi'
+  | 'outdoor_pollutant';
 
 /** Dyson's own air-quality bands (PM2.5 µg/m³) and colours. */
 const BANDS: Array<[number, string, string]> = [
@@ -61,16 +69,56 @@ const CATEGORY_COLORS: Record<string, string> = {
   severe: '#7a1f3d',
 };
 const SLEEP_STEPS = [0, 30, 60, 120, 240, 480];
+const NEVER = () => false;
+/** Integrations that report outdoor air quality. */
+const OUTDOOR_PLATFORMS = [
+  'airnow', 'waqi', 'airvisual', 'google_air_quality', 'openweathermap', 'purpleair', 'iqair', 'open_meteo', 'accuweather',
+  'ambee', 'airly', 'gios', 'luftdaten', 'sensor_community', 'nam',
+];
+const OUTDOOR_WORDS = /outdoor|outside|airnow|waqi|airvisual|iqair|google|purpleair|openweathermap|open_meteo/;
+
+/**
+ * The best outdoor air-quality index sensor: an AQI (by device class or name) from an outdoor
+ * air-quality integration or named as outdoors, never the purifier's own.
+ */
+function findOutdoorAqi(h: HomeAssistant, ownDevice?: string): string | undefined {
+  let best: string | undefined;
+  let bestScore = 0;
+  for (const [id, st] of Object.entries(h.states)) {
+    if (!id.startsWith('sensor.')) continue;
+    const reg = h.entities?.[id];
+    if (ownDevice && reg?.device_id === ownDevice) continue;
+    const oid = id.slice(7);
+    const isAqi = st.attributes.device_class === 'aqi' || /(^|_)(us_)?aqi($|_)|air_quality_index/.test(oid);
+    if (!isAqi || /category|level|pollutant/.test(oid)) continue;
+    const platform = reg?.platform ?? '';
+    const outdoor = OUTDOOR_PLATFORMS.includes(platform) || OUTDOOR_WORDS.test(`${oid} ${String(st.attributes.friendly_name ?? '').toLowerCase()}`);
+    if (!outdoor) continue;
+    let s = 1;
+    if (OUTDOOR_PLATFORMS.includes(platform)) s += 2;
+    if (st.attributes.device_class === 'aqi') s += 2;
+    if (/(^|_)us_aqi|universal/.test(oid)) s -= 1; // prefer the local (US) index over Google's universal one
+    if (reg?.hidden) s -= 2;
+    if (s > bestScore) {
+      best = id;
+      bestScore = s;
+    }
+  }
+  return best;
+}
 
 export interface DysonConfig extends BaseConfig {
   /** Colour of the tower: white/silver (default), iron/blue or black/nickel. */
   finish?: DysonFinish;
+  /** Hours of particulate history in the chart (0 hides it). */
+  history_hours?: number;
 }
 
 export class DysonPureCoolCard extends ApplianceCard<Role, DysonConfig> {
   static styles = [
     cardStyles,
     heroStyles,
+    chartStyles,
     css`
       :host {
         --aa-accent: #8e6cf0;
@@ -96,20 +144,23 @@ export class DysonPureCoolCard extends ApplianceCard<Role, DysonConfig> {
         font-size: 0.8rem;
         color: var(--aa-fg2);
       }
-      .bar {
+      .filter .bar {
         height: 6px;
         border-radius: 3px;
         background: var(--aa-surface-strong);
         overflow: hidden;
       }
-      .bar > i {
+      .filter .bar > i {
         display: block;
         height: 100%;
         border-radius: 3px;
         background: var(--aa-ok);
       }
-      .bar > i.low {
+      .filter .bar > i.low {
         background: var(--aa-warn);
+      }
+      .history {
+        cursor: pointer;
       }
       .filter b {
         color: var(--aa-fg);
@@ -141,9 +192,16 @@ export class DysonPureCoolCard extends ApplianceCard<Role, DysonConfig> {
     oscillation: { domains: ['select'], keys: ['oscillation_mode'], patterns: [/_oscillation$/] },
     sleep_timer: { domains: ['number'], keys: ['sleep_timer'], patterns: [/sleep_timer$/] },
     filter_replace: { domains: ['binary_sensor'], keys: ['filter_replacement'], patterns: [/filter_replacement$/] },
+    // The purifier's own index, if its integration has one; otherwise the card works out the US AQI from PM2.5 and PM10.
+    aqi: { domains: ['sensor'], keys: ['aqi', 'air_quality_index'], deviceClasses: ['aqi'], patterns: [/(^|_)aqi$|air_quality_index$/] },
+    // Outdoors comes from another integration (AirNow, WAQI, AirVisual, Google Air Quality…): found in afterResolve.
+    outdoor_aqi: { domains: ['sensor'], filter: NEVER },
+    outdoor_pollutant: { domains: ['sensor'], filter: NEVER },
   };
 
   private pose = new Smooth(0, 2.5);
+  /** Hourly PM2.5 from the recorder's long-term statistics, for the chart. */
+  private hist?: { at: number; key: string; bars: Bar[] };
   private phase = 0;
   private lcdTimer?: ReturnType<typeof setInterval>;
 
@@ -209,8 +267,94 @@ export class DysonPureCoolCard extends ApplianceCard<Role, DysonConfig> {
     return this.pending('night', this.st('night_mode')) === 'on' || this.attr<boolean>('fan', 'night_mode') === true;
   }
 
+  /** Outdoor air quality from another integration, unless set in `entities:`; then its dominant-pollutant sensor. */
+  protected afterResolve(h: HomeAssistant): void {
+    if (!this.roles.outdoor_aqi) {
+      const id = findOutdoorAqi(h, this.deviceId);
+      if (id) this.roles.outdoor_aqi = id;
+    }
+    const aqiId = this.roles.outdoor_aqi;
+    if (aqiId && !this.roles.outdoor_pollutant) {
+      const dev = h.entities?.[aqiId]?.device_id;
+      const sib = dev
+        ? Object.values(h.entities ?? {}).find(
+            (r) => r.device_id === dev && r.entity_id.startsWith('sensor.') && /dominant_?pollutant|main_?pollutant|dominentpol/.test(r.entity_id) && h.states[r.entity_id],
+          )
+        : undefined;
+      if (sib) this.roles.outdoor_pollutant = sib.entity_id;
+    }
+  }
+
+  protected willUpdate(changed: PropertyValues): void {
+    super.willUpdate(changed);
+    void this.fetchHistory();
+  }
+
+  private historyHours(): number {
+    const n = Number(this._config?.history_hours ?? 24);
+    return Number.isFinite(n) ? Math.max(0, Math.min(72, Math.round(n))) : 24;
+  }
+
+  /** Hourly mean PM2.5 over the last hours (long-term statistics, refreshed every 10 minutes). */
+  private async fetchHistory(): Promise<void> {
+    const h = this.h;
+    const id = this.eid('pm25');
+    const hours = this.historyHours();
+    if (!h || !id || !hours) return;
+    const key = `${id}|${hours}`;
+    if (this.hist && this.hist.key === key && Date.now() - this.hist.at < 10 * 60 * 1000) return;
+    this.hist = { at: Date.now(), key, bars: this.hist?.key === key ? this.hist.bars : [] };
+    try {
+      const end = new Date();
+      end.setMinutes(0, 0, 0);
+      const start = new Date(end.getTime() - hours * 3_600_000);
+      const rows = (await statistics(h, [id], start, 'hour', ['mean']))[id] ?? [];
+      const mean = new Map(rows.map((r) => [new Date(r.start).getTime(), r.mean]));
+      const lang = this.h?.locale?.language || undefined;
+      const fmtHour = (d: Date) => {
+        try {
+          return new Intl.DateTimeFormat(lang, { hour: 'numeric' }).format(d);
+        } catch {
+          return String(d.getHours());
+        }
+      };
+      const bars: Bar[] = [];
+      for (let i = 0; i < hours; i++) {
+        const t = new Date(start.getTime() + i * 3_600_000);
+        const v = mean.get(t.getTime());
+        if (typeof v !== 'number') continue;
+        bars.push({ label: t.getHours() % 6 === 0 ? fmtHour(t) : '', value: v, title: `${fmtHour(t)}: ${v.toFixed(1)} µg/m³` });
+      }
+      this.hist = { at: Date.now(), key, bars };
+      this.requestUpdate();
+    } catch (err) {
+      console.debug('[animated-appliances] statistics unavailable', err);
+    }
+  }
+
   private pm25(): number | undefined {
     return this.num('pm25');
+  }
+
+  /** Indoor index: the purifier's own sensor, else the US AQI from PM2.5 and PM10; with the pollutant that sets it. */
+  private indoorAqi(): { value: number; category: string; pollutant?: string } | undefined {
+    const calc = usAqi(this.pm25(), this.num('pm10'));
+    const own = this.num('aqi');
+    if (own !== undefined) return { value: own, category: aqiCategory(own), pollutant: calc?.pollutant };
+    return calc;
+  }
+
+  private outdoorAqi(): { value: number; category: string; pollutant?: string } | undefined {
+    const v = this.num('outdoor_aqi');
+    if (v === undefined) return undefined;
+    const id = this.eid('outdoor_aqi');
+    const owm = !!id && this.h?.entities?.[id]?.platform === 'openweathermap';
+    const p = this.st('outdoor_pollutant');
+    return {
+      value: v,
+      category: owm ? owmCategory(v) : aqiCategory(v),
+      pollutant: p && !['unknown', 'unavailable', ''].includes(p) ? pollutantLabel(p) : undefined,
+    };
   }
 
   private band(): { label: string; color: string; level: number } {
@@ -272,6 +416,32 @@ export class DysonPureCoolCard extends ApplianceCard<Role, DysonConfig> {
       if (!e) return;
       items.push({ key: role, icon: ic, label, value: this.fmt(this.num(role), digits), unit: e.attributes.unit_of_measurement, entity: e.entity_id });
     };
+    const tone = (v: number, owm = false) => (owm ? (v >= 4 ? 'warn' : undefined) : v > 150 ? 'error' : v > 100 ? 'warn' : undefined);
+    const inside = this.indoorAqi();
+    if (inside) {
+      items.push({
+        key: 'aqi',
+        icon: mdiAirFilter,
+        label: 'AQI',
+        value: this.fmt(inside.value),
+        sub: [inside.category, inside.pollutant].filter(Boolean).join(' · '),
+        tone: tone(inside.value),
+        entity: this.eid('aqi') ?? this.eid('pm25'),
+      });
+    }
+    const outside = this.outdoorAqi();
+    if (outside) {
+      const id = this.eid('outdoor_aqi');
+      items.push({
+        key: 'outdoor',
+        icon: mdiWeatherWindy,
+        label: 'Outdoor AQI',
+        value: this.fmt(outside.value),
+        sub: [outside.category, outside.pollutant].filter(Boolean).join(' · '),
+        tone: tone(outside.value, !!id && this.h?.entities?.[id]?.platform === 'openweathermap'),
+        entity: id,
+      });
+    }
     add('pm25', 'PM2.5', mdiWeatherWindy);
     add('pm10', 'PM10', mdiWeatherWindy);
     add('voc', 'VOC', mdiMoleculeCo2, 2);
@@ -493,8 +663,22 @@ export class DysonPureCoolCard extends ApplianceCard<Role, DysonConfig> {
             </button>`
           : nothing}
       </div>
-      ${this.renderFilters()}
+      ${this.renderFilters()} ${this.renderHistory()}
     `;
+  }
+
+  /** Hourly PM2.5 bars for the last day, with its average. */
+  private renderHistory() {
+    const bars = this.hist?.bars ?? [];
+    if (!this.historyHours() || bars.length < 3) return nothing;
+    const pm = this.pm25();
+    return html`<div class="history" @click=${() => this.moreInfo(this.eid('pm25'))}>
+      <div class="section-title">
+        <span>PM2.5 · last ${this.historyHours()} h</span>
+        ${pm !== undefined ? html`<span class="aside">now ${this.fmt(pm)} µg/m³</span>` : nothing}
+      </div>
+      ${barChart(bars, 'µg/m³', 1)}
+    </div>`;
   }
 
   private renderFilters() {

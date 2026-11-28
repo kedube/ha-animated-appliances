@@ -37,6 +37,7 @@ export {
   mdiPause,
   mdiPipe,
   mdiPlay,
+  mdiPlayPause,
   mdiPlus,
   mdiPower,
   mdiPowerPlug,

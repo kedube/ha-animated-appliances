@@ -19,6 +19,7 @@ import {
   mdiMenu,
   mdiPause,
   mdiPlay,
+  mdiPlayPause,
   mdiRemote,
   mdiSkipNext,
   mdiSkipPrevious,
@@ -119,6 +120,11 @@ export class SamsungS95bCard extends ApplianceCard<Role, TvConfig> {
       }
       .round:active {
         transform: scale(0.95);
+      }
+      .round:disabled {
+        opacity: 0.4;
+        cursor: default;
+        transform: none;
       }
       .round.on {
         background: color-mix(in srgb, var(--aa-accent) 22%, transparent);
@@ -528,9 +534,29 @@ export class SamsungS95bCard extends ApplianceCard<Role, TvConfig> {
     void this.call('media_player', 'volume_mute', { entity_id: id, is_volume_muted: next });
   }
 
-  private transport(cmd: 'media_previous_track' | 'media_play_pause' | 'media_next_track'): void {
+  /**
+   * The media player that takes play, pause and skip: the TV's own when it offers them, else
+   * SmartThings' media player for the same TV.
+   */
+  private transportPlayer(): { id: string; f: number } | undefined {
     const id = this.eid('media');
-    if (id) void this.call('media_player', cmd, { entity_id: id });
+    const f = this.features();
+    if (id && (f & (F.PAUSE | F.PLAY)) !== 0) return { id, f };
+    const st = this.ent('st_media');
+    const sf = Number(st?.attributes.supported_features ?? 0);
+    if (st && (sf & (F.PAUSE | F.PLAY)) !== 0) return { id: st.entity_id, f: sf };
+    return undefined;
+  }
+
+  private transport(cmd: 'media_previous_track' | 'media_play_pause' | 'media_next_track'): void {
+    const p = this.transportPlayer();
+    if (p) void this.call('media_player', cmd, { entity_id: p.id });
+    // No media player offers it: the remote's play and pause keys (the TV doesn't say which applies, so alternate).
+    else if (cmd === 'media_play_pause' && this.canSendKeys()) {
+      const paused = !!this.pending('keyPaused', false);
+      this.send(paused ? 'KEY_PLAY' : 'KEY_PAUSE');
+      this.setPending('keyPaused', !paused, 30 * 60 * 1000);
+    }
   }
 
   private setPictureMode(mode: string): void {
@@ -559,8 +585,14 @@ export class SamsungS95bCard extends ApplianceCard<Role, TvConfig> {
     const picture: string | undefined = this.st('picture_mode') ?? a.picture_mode;
     const soundOpts: string[] = a.sound_mode_list ?? this.ent('st_media')?.attributes.sound_mode_list ?? [];
     const sound: string | undefined = a.sound_mode ?? this.ent('st_media')?.attributes.sound_mode;
-    const playing = this.media()?.state === 'playing';
-    const hasTransport = on && (f & (F.PAUSE | F.PLAY)) !== 0;
+    // Play, pause and skip stay on the card (disabled while the TV is off), like the volume. Core samsungtv only
+    // reports on or off, not playing or paused, so then the button shows both.
+    const tp = this.transportPlayer();
+    const tf = tp?.f ?? 0;
+    const hasTransport = !!tp || this.canSendKeys();
+    const playState = tp ? this.h?.states[tp.id]?.state : undefined;
+    const playIcon = playState === 'playing' ? mdiPause : playState === 'paused' ? mdiPlay : mdiPlayPause;
+    const playTitle = playState === 'playing' ? 'Pause' : playState === 'paused' ? 'Play' : 'Play / pause';
     const fmtSrc = (s: string) => {
       const st = this.media();
       return (st && this.h?.formatEntityAttributeValue?.(st, 'source', s)) || inputLabel(s) || s;
@@ -613,10 +645,14 @@ export class SamsungS95bCard extends ApplianceCard<Role, TvConfig> {
             </div>`
           : nothing}
       ${hasTransport
-        ? html`<div class="transport">
-            ${(f & F.PREVIOUS) === F.PREVIOUS ? html`<button class="round" title="Previous" @click=${() => this.transport('media_previous_track')}>${icon(mdiSkipPrevious)}</button>` : nothing}
-            <button class="round" title=${playing ? 'Pause' : 'Play'} @click=${() => this.transport('media_play_pause')}>${icon(playing ? mdiPause : mdiPlay)}</button>
-            ${(f & F.NEXT) === F.NEXT ? html`<button class="round" title="Next" @click=${() => this.transport('media_next_track')}>${icon(mdiSkipNext)}</button>` : nothing}
+        ? html`<div class="transport" role="group" aria-label="Playback">
+            ${(tf & F.PREVIOUS) === F.PREVIOUS
+              ? html`<button class="round" title="Previous" aria-label="Previous" ?disabled=${!on} @click=${() => this.transport('media_previous_track')}>${icon(mdiSkipPrevious)}</button>`
+              : nothing}
+            <button class="round" title=${playTitle} aria-label=${playTitle} ?disabled=${!on} @click=${() => this.transport('media_play_pause')}>${icon(playIcon)}</button>
+            ${(tf & F.NEXT) === F.NEXT
+              ? html`<button class="round" title="Next" aria-label="Next" ?disabled=${!on} @click=${() => this.transport('media_next_track')}>${icon(mdiSkipNext)}</button>`
+              : nothing}
           </div>`
         : nothing}
       <div class="chips">

@@ -84,6 +84,9 @@ export const CARDS: CardDef[] = [
         { name: 'oscillation', label: 'Oscillation select', domain: ['select'] },
         { name: 'sleep_timer', label: 'Sleep timer', domain: ['number'] },
         { name: 'filter_replace', label: 'Filter replacement sensor', domain: ['binary_sensor'] },
+        { name: 'aqi', label: 'Air quality index (default: worked out from PM2.5 and PM10)', domain: ['sensor'] },
+        { name: 'outdoor_aqi', label: 'Outdoor air quality index (default: found from AirNow, WAQI, AirVisual…)', domain: ['sensor'] },
+        { name: 'outdoor_pollutant', label: 'Outdoor dominant pollutant', domain: ['sensor'] },
       ],
       extra: [
         {
@@ -99,9 +102,10 @@ export const CARDS: CardDef[] = [
             },
           },
         },
+        { name: 'history_hours', selector: { number: { min: 0, max: 72, mode: 'box', unit_of_measurement: 'h' } } },
       ],
-      labels: { finish: 'Colour' },
-      helpers: { finish: 'Match the finish of your tower.' },
+      labels: { finish: 'Colour', history_hours: 'Particulate history' },
+      helpers: { finish: 'Match the finish of your tower.', history_hours: 'Hours of PM2.5 in the chart (24 by default, 0 hides it).' },
     },
   },
   {
@@ -115,6 +119,7 @@ export const CARDS: CardDef[] = [
         { name: 'power', label: 'Live power sensor (default: LDATA grid CT or panel total)', domain: ['sensor'] },
         { name: 'daily', label: 'Energy today sensor (default: LDATA daily consumption)', domain: ['sensor'] },
         { name: 'reading', label: 'Meter register / lifetime kWh sensor', domain: ['sensor'] },
+        { name: 'cost_today', label: "Cost today sensor (default: the Energy dashboard's cost for the energy today sensor)", domain: ['sensor'] },
         { name: 'usage_bill', label: 'Last billing usage', domain: ['sensor'] },
         { name: 'cost_bill', label: 'Last billing cost', domain: ['sensor'] },
         { name: 'rate', label: 'Average cost per kWh', domain: ['sensor'] },
@@ -246,7 +251,7 @@ export const CARDS: CardDef[] = [
     ctor: KiddeHd135fCard,
     name: 'Kidde HD135F Heat Alarm',
     description:
-      'Animated Kidde HD135F 135 °F heat alarm, through a relay module and Z-Wave input, a sound listener or a Kidde HomeSafe alarm: LEDs at their real cadence, hot air along the ceiling, guided weekly test.',
+      'Animated Kidde HD135F 135 °F heat alarm, through a relay module and Z-Wave input, a Zooz ZEN55 signal sensor, a sound listener or a Kidde HomeSafe alarm: LEDs at their real cadence, hot air along the ceiling, guided weekly test.',
     editor: {
       integrations: ['zwave_js', 'kidde', 'kidde_homesafe', 'zha', 'mqtt', 'esphome', 'shelly', 'konnected'],
       roles: [
@@ -263,7 +268,7 @@ export const CARDS: CardDef[] = [
       ],
       extra: [{ name: 'date_code', selector: { date: {} } }],
       labels: {
-        device: 'Device that reports the alarm (relay input, listener or smart alarm)',
+        device: 'Device that reports the alarm (relay input, ZEN55 signal sensor, listener or smart alarm)',
         date_code: 'Date code (back of the alarm) or install date',
       },
       helpers: { date_code: 'Kidde says to replace the alarm 10 years after this date. The card shows when that is.' },
@@ -397,11 +402,14 @@ export const CARDS: CardDef[] = [
             },
           },
         },
+        { name: 'freeze_temp', selector: { number: { mode: 'box', step: 0.5 } } },
       ],
-      labels: { invert: 'Valve switch polarity' },
+      labels: { invert: 'Valve switch polarity', freeze_temp: 'Early freeze warning at' },
       helpers: {
         invert:
           'Setting 17 (Invert Water Valve Report) flips what the switch reports. Only needed when the "On / Open" sensor is disabled and the card shows the valve the wrong way round.',
+        freeze_temp:
+          "Optional. Warn when the air temperature at the valve drops to this, in its own unit (e.g. 37 for °F), before the Titan's freeze alarm at 32 °F.",
       },
     },
   },

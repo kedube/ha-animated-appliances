@@ -31,7 +31,8 @@ type Role =
   | 'next_read'
   | 'power'
   | 'daily'
-  | 'reading';
+  | 'reading'
+  | 'cost_today';
 
 export interface ReveloConfig extends BaseConfig {
   /** LDATA panel device id (auto-detected when omitted). */
@@ -136,6 +137,8 @@ export class ReveloMeterCard extends ApplianceCard<Role, ReveloConfig> {
     power: { domains: ['sensor'], filter: NEVER },
     daily: { domains: ['sensor'], filter: NEVER },
     reading: { domains: ['sensor'], filter: NEVER },
+    // Cost so far today; found in afterResolve when the Energy dashboard prices the daily sensor.
+    cost_today: { domains: ['sensor'], filter: NEVER },
   };
 
   private panel?: LdataPanel;
@@ -180,6 +183,12 @@ export class ReveloMeterCard extends ApplianceCard<Role, ReveloConfig> {
   protected afterResolve(h: HomeAssistant): void {
     const panelId = this._config?.panel ?? findLdataPanels(h)[0];
     this.panel = panelId ? describeLdataPanel(h, panelId) : undefined;
+    // Given a price, the Energy dashboard keeps a cost sensor beside the daily kWh sensor (`<sensor>_cost`), and it
+    // resets with it each day, so it is today's actual cost.
+    if (!this.roles.cost_today) {
+      const daily = this.eid('daily') ?? this.panel?.daily;
+      if (daily && h.states[`${daily}_cost`]) this.roles.cost_today = `${daily}_cost`;
+    }
   }
 
   protected isFound(): boolean {
@@ -326,6 +335,8 @@ export class ReveloMeterCard extends ApplianceCard<Role, ReveloConfig> {
     const items: StatItem[] = [];
     const today = this.todayKwh();
     const rate = this.rate();
+    // Today's cost: a cost sensor when there is one, otherwise an estimate at the average rate.
+    const costToday = this.num('cost_today');
     if (today !== undefined) {
       items.push({
         key: 'today',
@@ -333,7 +344,7 @@ export class ReveloMeterCard extends ApplianceCard<Role, ReveloConfig> {
         label: 'Today',
         value: this.fmt(today, 1),
         unit: 'kWh',
-        sub: rate !== undefined ? `≈ ${this.money(today * rate)}` : undefined,
+        sub: costToday !== undefined ? this.money(costToday) : rate !== undefined ? `≈ ${this.money(today * rate)}` : undefined,
         entity: this.eid('daily') ?? this.panel?.daily,
       });
     }

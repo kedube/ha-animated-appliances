@@ -89,9 +89,17 @@ const NOT_ROOM_TEMP =
 const SMART_ALARM_PLATFORMS = ['kidde', 'kidde_homesafe'];
 /** Words in a device name that say nothing about where it is. */
 const GENERIC_WORDS = new Set([
-  'zooz', 'zen16', 'zen17', 'kidde', 'ecolink', 'ring', 'relay', 'universal', 'smoke', 'heat', 'alarm', 'listener',
-  'detector', 'sensor', 'node', 'input', 'firefighter', 'homesafe', 'the', 'module', 'contact', 'zwave',
+  'zooz', 'zen16', 'zen17', 'zen55', 'kidde', 'ecolink', 'ring', 'relay', 'universal', 'smoke', 'heat', 'alarm', 'listener',
+  'detector', 'sensor', 'node', 'input', 'firefighter', 'homesafe', 'the', 'module', 'contact', 'zwave', 'wave', 'signal',
 ]);
+/**
+ * Devices made to pass on a hardwired alarm's interconnect signal, which they report as smoke: the
+ * Zooz ZEN55 DC Signal Sensor (and ZEN55 LR) on the interconnect wire, and the Ecolink FireFighter
+ * listener (FF-ZWAVE5).
+ */
+const ALARM_BRIDGE_MODEL = /zen\s*55|ff-?zwave|firefighter/i;
+/** A device named after a heat alarm: "Heat Alarm", "Garage Heat Detector", "Heat Sensor", "HD135F". */
+const HEAT_ALARM_NAME = /\bheat\s*(alarm|detector|sensor)|\bhd135/i;
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
@@ -121,7 +129,8 @@ export function parseDateCode(raw: unknown): Date | undefined {
 
 /**
  * Devices that most likely relay a heat alarm: a Z-Wave input set to "Heat
- * alarm" (Overheat detected), a Kidde HomeSafe alarm's hardwire signal, or
+ * alarm" (Overheat detected), a Kidde HomeSafe alarm's hardwire signal, a
+ * Zooz ZEN55 or Ecolink FireFighter (which report the alarm as smoke), or
  * any bridge named after a heat alarm. Best first.
  */
 export function findHeatAlarmBridges(h: HomeAssistant): string[] {
@@ -138,7 +147,8 @@ export function findHeatAlarmBridges(h: HomeAssistant): string[] {
     else if (dc === 'smoke' || /smoke_detected$/.test(oid)) s = 1;
     if (!s) continue;
     const dev = h.devices?.[e.device_id];
-    if (/heat alarm|hd135/i.test(`${dev?.name_by_user ?? ''} ${dev?.name ?? ''}`)) s += 2;
+    if (ALARM_BRIDGE_MODEL.test(`${dev?.model ?? ''} ${dev?.model_id ?? ''}`)) s += 1;
+    if (HEAT_ALARM_NAME.test(`${dev?.name_by_user ?? ''} ${dev?.name ?? ''}`)) s += 2;
     score.set(e.device_id, Math.max(score.get(e.device_id) ?? 0, s));
   }
   return [...score.entries()]
@@ -547,6 +557,9 @@ export class KiddeHd135fCard extends ApplianceCard<Role, KiddeConfig> {
     const model = dev?.model && dev?.manufacturer ? `${dev.manufacturer} ${dev.model}`.replace(/\s*\(.*\)$/, '') : '';
     // "Zooz ZEN17" says what it is; a long model string ("Kidde Smoke + Carbon Monoxide Detector") reads better as the device's name.
     if (model && model.length <= 20) return model;
+    // Z-Wave JS gives a product's description as the model ("DC Signal Sensor") and its code as the model id ("ZEN55 LR").
+    const code = dev?.model_id && dev.model_id.length <= 12 ? dev.model_id : undefined;
+    if (code && dev?.manufacturer) return `${dev.manufacturer} ${code}`;
     return dev?.name_by_user || dev?.name || model || 'the bridge';
   }
 

@@ -12,7 +12,7 @@ True-to-life, animated dashboard cards for ten specific devices. Each card draws
 | `custom:revelo-meter-card` | Landis+Gyr Revelo E360 electric meter | [National Grid US](https://github.com/virtitnerd/ha_nationalgrid) + [Leviton LDATA](https://github.com/rwoldberg/ldata-ha) | Test LED pulses at the true Kh rate, energy-flow arrows on the LCD, display scrolls kWh / kW / V / Hz, live circuits, daily history |
 | `custom:ac250-gas-meter-card` | Honeywell / American Meter AC-250 (optional Itron ERT) | National Grid US + Viessmann **ViCare** (core) | Pointer index calibrated to your meter that turns as gas burns and replays the day's use, ½-ft³ and 2-ft³ test dials spin with live burner modulation, daily therms history |
 | `custom:samsung-s95b-card` | Samsung S95BA / S95BD QD-OLED | `samsungtv`, `smartthings` or [`samsungtv_smart`](https://github.com/ollo69/ha-samsungtv-smart) | Power-on bloom, app splash or live-TV banner, animated QD-OLED wallpaper whose colours spill onto the wall around the TV, volume and input on-screen displays |
-| `custom:kidde-hd135f-card` | Kidde HD135F heat alarm (135 °F, 120 V with 9 V backup) | Whatever reports it: a Zooz ZEN17 input on a Kidde SM120X relay (Z-Wave JS), a sound listener, or a [Kidde HomeSafe](https://github.com/tache/homeassistant-kidde) alarm on the same interconnect | Green AC LED, red LED at its real standby and alarm cadence, horn indicator, faint hot air drifting along the ceiling with the temperature, guided weekly test |
+| `custom:kidde-hd135f-card` | Kidde HD135F heat alarm (135 °F, 120 V with 9 V backup) | Whatever reports it: a Zooz ZEN17 input on a Kidde SM120X relay (Z-Wave JS), a Zooz ZEN55 signal sensor, a sound listener, or a [Kidde HomeSafe](https://github.com/tache/homeassistant-kidde) alarm on the same interconnect | Green AC LED, red LED at its real standby and alarm cadence, horn indicator, faint hot air drifting along the ceiling with the temperature, guided weekly test |
 | `custom:withings-body-plus-card` | Withings Body+ (WBS05) smart scale, black or white | Home Assistant **Withings** (core) | The dot-matrix display plays each new weigh-in: backlight up, the weight settling and locking with a blink, your name, then body composition, weight trend, weather and steps screens, and a fade to dark |
 | `custom:aqara-water-leak-card` | Aqara Water Leak Sensor (SJCGQ11LM, T1 SJCGQ12LM, E1 SJCGQ13LM) | **ZHA** (core), Zigbee2MQTT, or an Aqara hub through HomeKit or Matter | Drops falling from above, a puddle that spreads from where they land until it surrounds the sensor, ripples, the room and the sensor mirrored in the water, the water receding when it reports dry, the blue LED blinking on Identify |
 | `custom:zooz-zac36-card` | Zooz Titan ZAC36 water valve actuator (also the ZAC36 LR) | Home Assistant **Z-Wave JS** (core) | A 3D model of the Titan on its valve: the handle, fork and drive sleeve turn their quarter turn over the real ~6 s with their shadows, the status LED breathes green or yellow while it moves and blinks red on a leak, water drips from the valve's joint into a puddle that mirrors the valve, frost forms on the pipe in a freeze alarm |
@@ -123,9 +123,10 @@ compressor_watts: 150   # optional; used with a smart-plug power sensor
 
 * **Modes:** Auto, Low/Med/High (continuous), Dryer (laundry drying). Target humidity works in 5 % steps. The H7152 only uses the target in Auto, so moving the slider switches the unit to Auto.
 * **Room readings:** room humidity, temperature, pump/tank drain mode and pump faults need the Govee **account login** in the integration options. Without it, those entities stay `unknown`.
-* **Bucket alert:** "Water tank full" is latched by the integration. Once the bucket is emptied, use the card's **clear alert** button.
+* **Bucket alert:** "Water tank full" is latched by the integration: Govee reports the bucket full (or pulled out) but never that it was emptied. The card shows how long it has been flagged full, and its **clear alert** button appears whenever the latch is set, even if you point `entities.water_full` at a sensor of your own (say, one that works from the plug's power draw) that disagrees.
 * **Smart plug:** if the dehumidifier is plugged into a smart plug whose entities share its name (e.g. `sensor.basement_dehumidifier_power`), the card picks it up. It then shows the power draw and uses it to tell *Compressor on* from *Fan only*. Otherwise set `entities.power` / `entities.energy`.
-* **Roles:** `humidifier`, `humidity`, `temperature`, `drain_mode`, `water_full`, `clear_alert`, `pump_fault`, `power`, `energy`.
+* **Pump state:** the integration's *Pump state* sensor is a pump **fault** (on = malfunction), not the pump running, and the card treats it that way.
+* **Roles:** `humidifier`, `humidity`, `temperature`, `drain_mode`, `water_full`, `water_latch`, `clear_alert`, `pump_fault`, `power`, `energy`.
 
 ### Dyson Pure Cool Tower (TP04)
 
@@ -133,11 +134,17 @@ compressor_watts: 150   # optional; used with a smart-plug power sensor
 type: custom:dyson-pure-cool-card
 device: 0123456789abcdef0123456789abcdef
 finish: white_silver   # or iron_blue, black_nickel
+history_hours: 24      # PM2.5 chart (0 hides it)
+entities:              # optional: outdoor air quality is found automatically
+  outdoor_aqi: sensor.neighbourhood_air_quality_index
 ```
 
 * **Finding your device:** hass-dyson names devices after their serial, so a TP04 appears as e.g. *Dyson VS3-US-…* with model **438**.
 * **Controls:** Auto / Manual, airflow speed 1–10, oscillation Off / 45° / 90° / 180° / 350°, front vs. diffused airflow, night mode, sleep timer (tap to cycle 30 min → 8 h), and continuous monitoring.
-* **Readouts:** PM2.5, PM10, VOC, NO₂, temperature, humidity, and HEPA/carbon filter life. The air-quality category uses Dyson's own colours.
+* **Readouts:** AQI, outdoor AQI, PM2.5, PM10, VOC, NO₂, temperature, humidity, and HEPA/carbon filter life. The air-quality category uses Dyson's own colours.
+* **AQI:** the US EPA index (2024 breakpoints) worked out from PM2.5 and PM10, with its category and the pollutant setting it, unless the purifier has an `aqi` sensor of its own.
+* **Outdoor AQI:** from an outdoor air-quality integration (AirNow, WAQI, AirVisual, Google Air Quality, OpenWeatherMap, PurpleAir…), with its dominant pollutant when the integration reports one. The card finds it by itself; `entities.outdoor_aqi` and `entities.outdoor_pollutant` pick others.
+* **Particulate history:** hourly PM2.5 over the last `history_hours` (24 by default), with the average, from Home Assistant's long-term statistics.
 * **Turning animation:** the tower's turning uses the `angle_low`/`angle_high` span hass-dyson reports. The loop is drawn with its real depth, so as it turns you see its side, the seam where the air slots are, and the tunnel through the aperture.
 * **Finish:** set `finish` to match your tower: `white_silver` (default), `iron_blue` or `black_nickel`.
 * **Sensor units:** VOC and NO₂ are Dyson index values, shown in the units hass-dyson gives them.
@@ -159,11 +166,12 @@ history_days: 14
 * **Live data (LDATA):**
   * Whole-house power comes from the LWHEM grid CT when there is one, otherwise from the panel total (smart breakers only).
   * The panel also provides energy today, leg balance, voltage, frequency, and the busiest circuits by breaker name and slot.
+* **Cost today:** if the Energy dashboard prices the panel's energy-today sensor, Home Assistant keeps a cost sensor beside it (`sensor.<energy today sensor>_cost`), and the card shows that. Otherwise it estimates today's kWh × the average rate (shown with ≈). `entities.cost_today` points it at any other cost sensor.
 * **Billing and history (National Grid):**
   * Last bill (kWh and $), average rate, the current bill and its due date.
   * Daily usage comes from the integration's long-term statistics. Verified AMI data lags 1–2 days, so the most recent days use its near-real-time interval series.
 * **LCD register:** enter one reading from your meter (`meter_reading` + `meter_reading_date`, see [Reading your meters](#reading-your-meters)). The card adds every kWh used since that day, so the display keeps matching the real meter. Without a reading it shows National Grid's running total, which starts wherever their data begins. You can also point `entities.reading` at any lifetime kWh sensor; `reading_offset` remains for fine adjustment.
-* **Roles:** `power`, `daily`, `reading` (override only), plus the National Grid sensors `usage_bill`, `cost_bill`, `rate`, `avg_daily`, `bill_amount`.
+* **Roles:** `power`, `daily`, `reading` (override only), `cost_today`, plus the National Grid sensors `usage_bill`, `cost_bill`, `rate`, `avg_daily`, `bill_amount`.
 
 ### American Meter AC-250 gas meter
 
@@ -219,6 +227,7 @@ The card works with any of the three Samsung integrations and combines them when
           mac: "aa:bb:cc:dd:ee:ff"   # the TV's MAC (Settings › Devices › the TV)
     ```
   * Either way, on the TV turn on **Settings › General › Network › Expert Settings › Power On with Mobile**, so it listens for the wake packet.
+* **Playback:** play/pause, plus previous and next where the integration offers them (core `samsungtv` maps them to channel down and up), sit under the volume. They stay on the card, greyed out while the TV is off. Core `samsungtv` only reports on or off, not playing or paused, so the middle button shows both symbols. If the TV's own media player has no playback, the card uses SmartThings' media player for the same TV, or the remote's play and pause keys.
 * **Remote:** the **Remote** chip opens a d-pad, Back, Home, Menu, channel rocker, Info and Tools. It needs a `remote` entity or `samsungtv_smart`.
 * **Apps:** `samsungtv_smart` and SmartThings report the running app, which is shown as a full-screen splash in the app's colours (using the integration's logo when it provides one). The built-in `samsungtv` integration can't report the running app, so the card instead offers quick-launch chips for common apps (Netflix, YouTube, Prime Video, Disney+, Max, Hulu, Apple TV, Plex, Spotify) and shows the app briefly when you launch it. To change the list, use `apps: [{ name: Netflix, id: "3201907018807" }, …]`; `apps: []` hides it.
 * **Model and size:** the S95BD's Slim Fit camera is drawn automatically when the model number ends in `S95BD…`, and the screen size comes from the model number (`QN55…` or `QN65…`). Both sizes use the same stand, so it looks wider under the 55". Override with `model:`, `size:` or `show_camera:`.
@@ -241,12 +250,14 @@ The **HD135F** is Kidde's heat alarm: hardwired 120 V with a 9 V backup battery,
 | Route | What Home Assistant sees |
 | --- | --- |
 | A Kidde **SM120X** relay module on the red interconnect wire, read by a Z-Wave input such as the **Zooz ZEN17** set to *Heat alarm* | `binary_sensor.<device>_overheat_detected` (device class `heat`; Z-Wave JS files it as diagnostic on a relay, and the card still finds it) |
+| A **Zooz ZEN55** (or **ZEN55 LR**) DC Signal Sensor wired to the interconnect | `binary_sensor.<device>_smoke_detected` (a heat alarm's signal is the same as a smoke alarm's, so it reports smoke) |
 | A sound listener next to an alarm on the same interconnect (**Ecolink FireFighter**, **Ring Smoke & CO Listener**) | `binary_sensor.<device>_smoke_detected` |
 | A **Kidde HomeSafe** smart alarm on the same interconnect ([tache/homeassistant-kidde](https://github.com/tache/homeassistant-kidde)) | `binary_sensor.<device>_hardwire_smoke_alarm`, plus its Test and Hush buttons |
 | Anything else (ESPHome, Shelly, Konnected, a door sensor's terminal input) | Set `entities.alarm` to a binary sensor that is `on` while the alarm sounds |
 
 * **The drawing:** the face as you see it from below, on its trim ring, traced from Kidde's straight-on photo. The green LED is steady on AC power. The red LED under the TEST lens flashes once every 30–40 s in standby, and about once a second only on the alarm that tripped or is being tested; the others on the interconnect just sound, as the user guide describes. While it is hot, a faint haze of hot air drifts along the ceiling, stronger the hotter it gets.
-* **Which alarm?** Relay modules, listeners and smart alarms can only say that *an* alarm on the interconnect is sounding. The card uses the nearby temperature to judge: 120 °F or more (or no reading) is treated as a heat alarm here; a cool room means another alarm, or a test, set it off. Either way it tells you to check.
+* **Finding it:** with no `device:` the card picks the most likely bridge: a heat alarm input first, then a HomeSafe hardwire signal, then a ZEN55 or FireFighter, and any of them named like a heat alarm ("Heat Alarm", "Heat Detector", "Heat Sensor", "HD135F") ahead of the rest. A plain smoke sensor isn't picked on its own; choose its device in the editor.
+* **Which alarm?** Relay modules, signal sensors, listeners and smart alarms can only say that *an* alarm on the interconnect is sounding. The card uses the nearby temperature to judge: 120 °F or more (or no reading) is treated as a heat alarm here; a cool room means another alarm, or a test, set it off. Either way it tells you to check.
 * **Temperature:** a room sensor near the alarm, shown against the 135 °F trip point in your units. The card takes one from the bridge device, or finds one in the same area (or named like the bridge, e.g. `sensor.garage_…`); otherwise set `entities.temperature`. A HomeSafe alarm's own temperature isn't used, because it hangs in another room.
 * **Testing:** press and hold TEST on the alarm for 5 seconds; every alarm on the interconnect sounds. The card's **Test** chip waits up to 2 minutes for the alarm to reach Home Assistant, then says whether it arrived and reset, which checks the whole chain. With a HomeSafe alarm the chip presses its Test button instead; tap it twice, since it sets off every alarm in the house. Below freezing the TEST button may not work, and the card suggests the hair-dryer test from the manual.
 * **Replace by:** set `date_code` to the date code on the back label (or the install date). The card shows the date 10 years later and warns during the last year.
@@ -303,14 +314,15 @@ invert: false   # true if a hub bridges it as a contact sensor that reads closed
 ```yaml
 type: custom:zooz-zac36-card
 device: 0123456789abcdef0123456789abcdef
-invert: auto   # optional: off (switch on = open) or on (switch on = closed)
+invert: auto      # optional: off (switch on = open) or on (switch on = closed)
+freeze_temp: 37   # optional: early freeze warning, in the temperature sensor's unit
 ```
 
 * **Valve state:** Z-Wave JS exposes the Titan as a `switch`, not a `valve`, and what "on" means depends on setting 17 (*Invert Water Valve Report*). The card reads the real position from the *On / Open* binary sensor, which setting 17 doesn't affect, and works out from it which way to switch. Without that sensor it uses the setting 17 select if you've enabled it, or `invert:`. A `valve` entity also works, for example one made with the **Change device type of a switch** helper, and the card uses it when the device has one.
 * **The picture:** a 3D model of the Titan, its ball valve and the copper line, drawn with WebGL in your browser (one shared GPU context for all cards on the page). It was measured from Zooz's product photos and checked against them and against Zooz's install video. Without WebGL the card still works but shows no picture.
 * **Movement:** Home Assistant reports no opening or closing state, so the card turns the handle over about 6 s, the time Zooz's install video shows for a quarter turn. It starts when you press **Open** or **Close**, or when a change the card didn't start is reported. The LED breathes green while opening and yellow while closing.
 * **Leaks:** when the wired probe gets wet, the Titan closes the valve by itself (setting 51, on by default), and the card shows it closing straight away. Water drips from the valve's downstream joint into a puddle that spreads round the probe, and the LED blinks red. The Titan won't open again until the alarm is reset at the valve (hold its button until it beeps twice), so **Open** is disabled while the probe is wet.
-* **Temperature:** the freeze alarm (32 °F) frosts the pipe and valve, and the overheat alarm (104 °F) shows an alert.
+* **Temperature:** the Titan's freeze alarm (32 °F) frosts the pipe and valve, and the overheat alarm (104 °F) shows an alert. For an earlier warning, set `freeze_temp` (37 for 37 °F, or 3 if your sensor reads °C): once the air at the valve is that cold, the card warns that the pipe is near freezing before the Titan's own alarm goes off.
 * **Backup battery:** without the optional ZAC92 battery the level reads 0 %, so the card shows *No backup* rather than an alarm.
 * **Optional settings:** Home Assistant disables configuration entities by default. Enable *LED Brightness Level* to get an LED slider (0 turns the LED off). Enable *Invert Water Valve Report* and *Allow Valve Control - Water Leak Detected* if you want the card to read settings 17 and 51.
 * **Roles:** `valve`, `position`, `leak`, `temperature`, `freeze`, `overheat`, `jammed`, `mains`, `mains_lost`, `battery`, `battery_low`, `battery_missing`, `led`, `invert_report`, `leak_close`.

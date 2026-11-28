@@ -24,6 +24,7 @@ type Role =
   | 'drain_mode'
   | 'pump_fault'
   | 'water_full'
+  | 'water_latch'
   | 'clear_alert'
   | 'connectivity'
   | 'power'
@@ -57,6 +58,9 @@ export class GoveeH7152Card extends ApplianceCard<Role, GoveeConfig> {
     },
     pump_fault: { domains: ['binary_sensor'], keys: ['govee_pump_state', 'pump_fault'], patterns: [/pump_(state|fault)$/] },
     water_full: { domains: ['binary_sensor'], keys: ['govee_water_full', 'water_full'], patterns: [/water_(tank_)?full/] },
+    // The integration's own latch ("Water tank full"): Govee's event sets it when the bucket fills or is pulled out,
+    // and only the Clear water alert button resets it. Usually the same entity as water_full, unless that is overridden.
+    water_latch: { domains: ['binary_sensor'], keys: ['govee_water_full'], patterns: [/water_tank_full$/], shared: true },
     clear_alert: { domains: ['button'], keys: ['clear_water_full'], patterns: [/clear_water/] },
     connectivity: { domains: ['binary_sensor'], keys: ['device_connectivity'], deviceClasses: ['connectivity'] },
     power: { domains: ['sensor'], deviceClasses: ['power'], units: ['W'], patterns: [/_power$/], nearby: true },
@@ -91,6 +95,27 @@ export class GoveeH7152Card extends ApplianceCard<Role, GoveeConfig> {
 
   private full(): boolean {
     return this.isTrue('water_full');
+  }
+
+  /** Govee's latch is set, whether or not `water_full` (which may be overridden) agrees. */
+  private latched(): boolean {
+    return this.isTrue('water_latch');
+  }
+
+  /**
+   * How long the bucket has been flagged full: from the earlier of the latch's own `changed_at` stamp
+   * (kept across restarts, renewed by a repeat event) and its last change (the reverse).
+   */
+  private flaggedFor(): string | undefined {
+    const e = this.latched() ? this.ent('water_latch') : this.full() ? this.ent('water_full') : undefined;
+    if (!e) return undefined;
+    const times = [Date.parse(String(e.attributes.changed_at ?? '')), Date.parse(e.last_changed)].filter((t) => Number.isFinite(t));
+    if (!times.length) return undefined;
+    const ms = Date.now() - Math.min(...times);
+    const days = Math.floor(ms / 86_400_000);
+    if (days >= 1) return `${days} day${days === 1 ? '' : 's'}`;
+    const hours = Math.floor(ms / 3_600_000);
+    return hours >= 1 ? `${hours} h` : 'under an hour';
   }
 
   private pumpMode(): boolean {
@@ -128,7 +153,10 @@ export class GoveeH7152Card extends ApplianceCard<Role, GoveeConfig> {
     const e = this.ent('humidifier');
     if (!e || e.state === 'unavailable') return 'Offline';
     if (!this.pending('power', this.isOn())) return 'Off';
-    if (this.full()) return 'Bucket full · stopped';
+    if (this.full()) {
+      const d = this.flaggedFor();
+      return `Bucket full${d ? ` for ${d}` : ''} · stopped`;
+    }
     const m = this.mode();
     const tgt = this.target();
     const run = this.compressor();
@@ -140,13 +168,22 @@ export class GoveeH7152Card extends ApplianceCard<Role, GoveeConfig> {
 
   protected alerts(): AlertItem[] {
     const out: AlertItem[] = [];
+    const d = this.flaggedFor();
+    const since = d ? ` Flagged ${d} ago.` : '';
     if (this.full()) {
       out.push({
         icon: ICON_WATER_ALERT,
         text: this.pumpMode()
-          ? 'Bucket full or removed. Check the drain hose and pump.'
-          : 'Bucket full or removed. Empty it, then clear the alert.',
+          ? `Bucket full or removed.${since} Check the drain hose and pump.`
+          : `Bucket full or removed.${since} Empty it, then clear the alert.`,
         tone: 'warn',
+      });
+    } else if (this.latched()) {
+      // Govee's alert is still latched (no "cleared" event ever comes) while the bucket-full signal says otherwise.
+      out.push({
+        icon: ICON_WATER_ALERT,
+        text: `Govee still flags the bucket full.${since} If it has been emptied, clear the alert.`,
+        tone: 'info',
       });
     }
     if (this.isTrue('pump_fault')) out.push({ icon: ICON_WARN, text: 'Pump malfunction reported. Check the hose for kinks or blockage.', tone: 'error' });
@@ -183,7 +220,13 @@ export class GoveeH7152Card extends ApplianceCard<Role, GoveeConfig> {
       icon: this.pumpMode() ? mdiWaterPump : mdiWaterCheck,
       label: 'Drain',
       value: this.pumpMode() ? 'Pump' : this.ent('drain_mode') ? 'Bucket' : '—',
-      sub: this.full() ? 'Full!' : this.isTrue('pump_fault') ? 'Pump fault' : undefined,
+      sub: this.full()
+        ? `Full${this.flaggedFor() ? ` · ${this.flaggedFor()}` : '!'}`
+        : this.isTrue('pump_fault')
+          ? 'Pump fault'
+          : this.latched()
+            ? 'Alert latched'
+            : undefined,
       tone: this.full() || this.isTrue('pump_fault') ? 'warn' : undefined,
       entity: this.eid('drain_mode'),
     });
@@ -357,7 +400,7 @@ export class GoveeH7152Card extends ApplianceCard<Role, GoveeConfig> {
           @value-changed=${(e: CustomEvent) => this.setTarget(e.detail.value)}
         ></aa-slider>
       </div>
-      ${this.full() && this.ent('clear_alert')
+      ${(this.full() || this.latched()) && this.ent('clear_alert')
         ? html`<div class="chips">
             <button class="chip" @click=${() => this.clearAlert()}>
               ${icon(mdiWaterCheck)} Bucket emptied · clear alert

@@ -11,6 +11,8 @@ const NG_ELEC = 'demo_ng_electric';
 const NG_GAS = 'demo_ng_gas';
 const NG_ACCT = 'demo_ng_account';
 const PANEL = 'demo_ldata_panel';
+/** Price per kWh set for the panel's daily consumption in the Energy dashboard. */
+const ENERGY_PRICE = 0.2911;
 
 const BREAKERS: Array<[string, number, number, number, number]> = [
   // name, position, poles, rating, typical watts
@@ -88,6 +90,13 @@ export function energyFixture(primary: 'electric' | 'gas' = 'electric'): DemoFix
     reg: { device_id: PANEL, translation_key: undefined },
   }));
   ldata.push({ entity_id: 'binary_sensor.main_panel_cloud_connected', state: 'on', attributes: { device_class: 'connectivity' }, reg: { device_id: PANEL } });
+  // The Energy dashboard prices the panel's daily kWh at a fixed rate and keeps its cost beside it (no device).
+  ldata.push({
+    entity_id: 'sensor.main_panel_daily_consumption_cost',
+    state: (14.62 * ENERGY_PRICE).toFixed(2),
+    attributes: { unit_of_measurement: 'USD', device_class: 'monetary', state_class: 'total', friendly_name: 'Main Panel daily consumption cost' },
+    reg: { device_id: undefined, platform: 'energy' },
+  });
   for (const [name, pos, poles, rating, w] of BREAKERS) {
     const s = slug(name);
     const dev = `demo_breaker_${pos}`;
@@ -188,6 +197,7 @@ export function energyFixture(primary: 'electric' | 'gas' = 'electric'): DemoFix
       ctx.set('sensor.main_panel_volts_leg_2', (120.8 + Math.cos(t / 9) * 0.4).toFixed(1));
       const daily = Number(ctx.get('sensor.main_panel_daily_consumption')?.state ?? 0) + (total * dt) / 3_600_000;
       ctx.set('sensor.main_panel_daily_consumption', daily.toFixed(2));
+      ctx.set('sensor.main_panel_daily_consumption_cost', (daily * ENERGY_PRICE).toFixed(2));
     },
     ws(_ctx, msg) {
       if (msg.type !== 'recorder/statistics_during_period') return undefined;

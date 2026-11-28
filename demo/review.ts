@@ -701,6 +701,15 @@ const DEVICES: Device[] = [
         },
       },
       {
+        name: 'Near freezing · early warning',
+        note: 'With freeze_temp set to 37, air at 35.8 °F gives an amber warning in the status line, an alert and the temperature tile, before the Titan’s own alarm at 32 °F. No frost yet.',
+        facts: ['freeze_temp: 37', 'air temperature 35.8 °F', 'underheat_detected: off'],
+        config: { freeze_temp: 37 },
+        setup: (h) => {
+          h.set(`sensor.${Z}_air_temperature`, '35.8');
+        },
+      },
+      {
         name: 'Overheat alarm',
         note: 'Overheat alert at the device’s 104 °F trip point.',
         facts: ['overheat_detected: on', 'air temperature 106.2 °F'],
