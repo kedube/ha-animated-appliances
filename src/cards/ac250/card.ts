@@ -14,6 +14,7 @@ import {
   daysSince,
   lastSum,
   parseDay,
+  rowDate,
   startOfDay,
   statistics,
   type Bill,
@@ -46,7 +47,7 @@ export interface GasConfig extends BaseConfig {
   therm_factor?: number;
   /** What the meter's four dials read (CCF) and when — the card lines itself up. */
   meter_reading?: number;
-  meter_reading_date?: string;
+  meter_reading_date?: string | Date;
   /** Fine adjustment in CCF added to the register. */
   reading_offset?: number;
   /** Viessmann ViCare boiler device (auto-detected). */
@@ -370,23 +371,27 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
     this.statsKey = sig;
     this.statsAt = Date.now();
     try {
-      const rows = await statistics(h, [...ngIds, ...boilerIds], startOfDay(span - 1), 'day', ['change', 'sum']);
+      // From a day early: Home Assistant's first day can start before the browser's midnight.
+      const rows = await statistics(h, [...ngIds, ...boilerIds], startOfDay(span), 'day', ['change', 'sum']);
+      if (sig !== this.statsKey) return; // a newer request (another device, unit or span) owns the card now
+      const tz = h.config.time_zone;
       // Interval data from an AMI meter, else the bills spread over their days (for the register only: they're estimates).
       const interval = ngIds.length ? rows[ngIds[0]] ?? [] : [];
       const ng: StatRow[] = interval.length ? interval : ngIds.length ? rows[ngIds[1]] ?? [] : [];
       const ngSource = interval.length ? ('ng' as const) : ('bill' as const);
       if (!interval.length && ngIds.length) {
         const long = await statistics(h, [ngIds[1]], startOfDay(399), 'day', ['change']);
-        const bills = billsFromDaily(long[ngIds[1]] ?? []);
+        if (sig !== this.statsKey) return; // a newer request (another device, unit or span) owns the card now
+        const bills = billsFromDaily(long[ngIds[1]] ?? [], tz);
         this.bills = bills.length ? bills : undefined;
       } else this.bills = undefined;
-      const ngDays = dailyTotals([ng], span);
-      const ngHas = new Set(ng.map((r) => new Date(r.start).toDateString()));
+      const ngDays = dailyTotals([ng], span, tz);
+      const ngHas = new Set(ng.map((r) => rowDate(r.start, tz).toDateString()));
       const boilerDays = boilerIds.map((id) => {
         const unit = h.states[id]?.attributes.unit_of_measurement;
-        return dailyTotals([rows[id] ?? []], span).map((d) => ({ day: d.day, value: this.toTherms(d.value, unit) }));
+        return dailyTotals([rows[id] ?? []], span, tz).map((d) => ({ day: d.day, value: this.toTherms(d.value, unit) }));
       });
-      const boilerHas = new Set(boilerIds.flatMap((id) => (rows[id] ?? []).map((r) => new Date(r.start).toDateString())));
+      const boilerHas = new Set(boilerIds.flatMap((id) => (rows[id] ?? []).map((r) => rowDate(r.start, tz).toDateString())));
       this.days = ngDays.map((d, i) => {
         const k = d.day.toDateString();
         if (ngHas.has(k)) return { day: d.day, value: d.value, source: ngSource };
@@ -395,7 +400,7 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
       });
       this.ngTherms = lastSum(ng);
       const lastNg = ng.at(-1);
-      this.ngLastDay = lastNg ? startOfDayOf(new Date(lastNg.start)) : undefined;
+      this.ngLastDay = lastNg ? rowDate(lastNg.start, tz) : undefined;
       this.requestUpdate();
     } catch (err) {
       console.debug('[animated-appliances] gas statistics unavailable', err);
@@ -719,12 +724,6 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
       ${barChart(bars, 'thm', 2)}
     </div>`;
   }
-}
-
-function startOfDayOf(d: Date): Date {
-  const x = new Date(d);
-  x.setHours(0, 0, 0, 0);
-  return x;
 }
 
 /** Viessmann devices that expose a gas burner. */

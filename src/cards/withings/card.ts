@@ -16,7 +16,7 @@ import type { HassEntity, HomeAssistant } from '../../ha-types';
 import { isAvailable } from '../../ha-types';
 import { cardStyles } from '../../shared/styles';
 import { heroStyles } from '../../shared/hero';
-import { statistics, startOfDay, type StatRow } from '../../shared/stats';
+import { rowDate, statistics, startOfDay, type StatRow } from '../../shared/stats';
 import { stubFor } from '../../shared/stub';
 import {
   COLS,
@@ -475,12 +475,15 @@ export class WithingsBodyPlusCard extends ApplianceCard<Role, WithingsConfig> {
     try {
       const start = new Date(Date.now() - 60 * 86_400_000);
       const rows = await statistics(h, [id], start, 'hour', ['mean', 'min', 'max'], 30 * 60_000, { mass: unit });
+      if (sig !== this.statsSig) return; // a newer request (another device, unit or span) owns the card now
       this.levels = WithingsBodyPlusCard.levelsFrom(rows[id] ?? []);
       if (steps) {
         // The scale's Steps screen shows yesterday's total; HA's sensor only has today's.
-        const daily = await statistics(h, [steps], startOfDay(1), 'day', ['change'], 30 * 60_000);
-        const y0 = startOfDay(1).getTime();
-        const row = (daily[steps] ?? []).find((r) => Math.abs(r.start - y0) < 3_600_000 * 2);
+        // From a day early: Home Assistant's yesterday can start before the browser's.
+        const daily = await statistics(h, [steps], startOfDay(2), 'day', ['change'], 30 * 60_000);
+        if (sig !== this.statsSig) return; // a newer request (another device, unit or span) owns the card now
+        const y = startOfDay(1).toDateString();
+        const row = (daily[steps] ?? []).find((r) => rowDate(r.start, h.config.time_zone).toDateString() === y);
         this.stepsYesterday = typeof row?.change === 'number' ? row.change : undefined;
       }
       // requestUpdate() alone is filtered out by the base card's shouldUpdate.

@@ -137,7 +137,8 @@ export class DemoHass {
       config: {
         unit_system: { temperature: '°F', length: 'mi', volume: 'gal', mass: 'lb' },
         currency: 'USD',
-        time_zone: 'America/New_York',
+        // The fixtures' statistics start at the browser's midnight, so the demo lives in the browser's zone.
+        time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         version: 'demo',
       },
       locale: { language: navigator.language || 'en-US' },

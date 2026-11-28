@@ -40,7 +40,7 @@ export interface ReveloConfig extends BaseConfig {
   panel?: string;
   /** What the meter's kWh display read, and on which date — the card lines itself up. */
   meter_reading?: number;
-  meter_reading_date?: string;
+  meter_reading_date?: string | Date;
   /** Fine adjustment in kWh added to the register. */
   reading_offset?: number;
   /** Meter constant: Wh per test-LED pulse (Revelo residential: 1.0). */
@@ -298,13 +298,16 @@ export class ReveloMeterCard extends ApplianceCard<Role, ReveloConfig> {
     if (sig === this.statsKey && Date.now() - this.statsAt < 10 * 60 * 1000) return;
     this.statsKey = sig;
     this.statsAt = Date.now();
+    const tz = h.config.time_zone;
     try {
       if (ids.length) {
-        const rows = await statistics(h, ids, startOfDay(days - 1), 'day', ['change', 'sum']);
+        // From a day early: Home Assistant's first day can start before the browser's midnight.
+        const rows = await statistics(h, ids, startOfDay(days), 'day', ['change', 'sum']);
+        if (sig !== this.statsKey) return; // a newer request (another device, unit or span) owns the card now
         const series = ids.map((id) => rows[id] ?? []);
         if (series.some((s) => s.length)) {
           const reg = (lastSum(series[0]) ?? 0) + (lastSum(series[1]) ?? 0);
-          this.usage = { days: dailyTotals(series, days), register: reg || undefined, source: 'National Grid' };
+          this.usage = { days: dailyTotals(series, days, tz), register: reg || undefined, source: 'National Grid' };
           this.bills = undefined;
           this.requestUpdate();
           return;
@@ -314,13 +317,15 @@ export class ReveloMeterCard extends ApplianceCard<Role, ReveloConfig> {
       // bills come as daily statistics, each spread evenly over its days, so they are shown bill by bill.
       if (billedId) {
         const rows = await statistics(h, [billedId], startOfDay(399), 'day', ['change']);
-        const bills = billsFromDaily(rows[billedId] ?? []);
+        if (sig !== this.statsKey) return; // a newer request (another device, unit or span) owns the card now
+        const bills = billsFromDaily(rows[billedId] ?? [], tz);
         this.bills = bills.length ? bills : undefined;
         this.requestUpdate();
       }
       if (dailyId) {
-        const rows = await statistics(h, [dailyId], startOfDay(days - 1), 'day', ['change']);
-        this.usage = { days: dailyTotals([rows[dailyId] ?? []], days), source: 'panel' };
+        const rows = await statistics(h, [dailyId], startOfDay(days), 'day', ['change']);
+        if (sig !== this.statsKey) return; // a newer request (another device, unit or span) owns the card now
+        this.usage = { days: dailyTotals([rows[dailyId] ?? []], days, tz), source: 'panel' };
         this.requestUpdate();
       }
     } catch (err) {

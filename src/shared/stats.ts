@@ -47,14 +47,40 @@ export function startOfDay(daysAgo = 0): Date {
   return d;
 }
 
-/** Sum "change" per local day across several series (e.g. NG hourly + interval). */
-export function dailyTotals(series: StatRow[][], days: number): Array<{ day: Date; value: number }> {
+const dayFormats = new Map<string, Intl.DateTimeFormat | null>();
+
+/**
+ * The day a statistics row starts in, as a local date. Home Assistant begins its days at midnight in its
+ * own time zone (`hass.config.time_zone`), which isn't always the browser's.
+ */
+export function rowDate(start: number, timeZone?: string): Date {
+  let f = timeZone ? dayFormats.get(timeZone) : null;
+  if (timeZone && f === undefined) {
+    try {
+      f = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: 'numeric', day: 'numeric' });
+    } catch {
+      f = null; // an unknown zone: use the browser's
+    }
+    dayFormats.set(timeZone, f);
+  }
+  if (f) {
+    const p = f.formatToParts(start);
+    const n = (t: string) => Number(p.find((x) => x.type === t)?.value);
+    return new Date(n('year'), n('month') - 1, n('day'));
+  }
+  const d = new Date(start);
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
+
+/** Sum "change" per day across several series (e.g. NG hourly + interval), by Home Assistant's days. */
+export function dailyTotals(series: StatRow[][], days: number, timeZone?: string): Array<{ day: Date; value: number }> {
   const out: Array<{ day: Date; value: number }> = [];
   for (let i = days - 1; i >= 0; i--) out.push({ day: startOfDay(i), value: 0 });
   const index = new Map(out.map((d, i) => [d.day.toDateString(), i]));
   for (const rows of series) {
     for (const r of rows) {
-      const k = new Date(r.start).toDateString();
+      const k = rowDate(r.start, timeZone).toDateString();
       const i = index.get(k);
       if (i !== undefined && typeof r.change === 'number') out[i].value += r.change;
     }
@@ -75,13 +101,12 @@ export interface Bill {
  * billed statistics, for meters without interval data): runs of consecutive days with the same
  * value. The oldest run may be cut short by the start of the query, so it is left out.
  */
-export function billsFromDaily(rows: StatRow[]): Bill[] {
+export function billsFromDaily(rows: StatRow[], timeZone?: string): Bill[] {
   const runs: Bill[] = [];
   let per = 0;
   for (const r of rows) {
     if (typeof r.change !== 'number') continue;
-    const day = new Date(r.start);
-    day.setHours(0, 0, 0, 0);
+    const day = rowDate(r.start, timeZone);
     const last = runs.at(-1);
     const next = last ? new Date(last.to) : undefined;
     next?.setDate(next.getDate() + 1);
@@ -118,9 +143,13 @@ export function usageAfter(days: Array<{ day: Date; value: number }>, date: Date
   return days.filter((d) => d.day.getTime() > cut.getTime()).reduce((s, d) => s + d.value, 0);
 }
 
-/** Parse a YYYY-MM-DD config value as a local date (end of that day is implied). */
-export function parseDay(s?: string): Date | undefined {
+/**
+ * Parse a YYYY-MM-DD config value as a local date (end of that day is implied). Home Assistant's YAML
+ * editor hands over an unquoted date as a Date at UTC midnight, so that is read by its UTC fields.
+ */
+export function parseDay(s?: string | Date): Date | undefined {
   if (!s) return undefined;
+  if (s instanceof Date) return Number.isNaN(s.getTime()) ? undefined : new Date(s.getUTCFullYear(), s.getUTCMonth(), s.getUTCDate());
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s));
   if (!m) return undefined;
   return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
@@ -145,7 +174,7 @@ export function calibratedRegister(
   now: number | undefined,
   days: Array<{ day: Date; value: number }>,
   reading?: number,
-  readingDate?: string,
+  readingDate?: string | Date,
   extraOffset = 0,
 ): number | undefined {
   const d = parseDay(readingDate);

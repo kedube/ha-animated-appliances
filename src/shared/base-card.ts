@@ -97,7 +97,8 @@ export abstract class ApplianceCard<R extends string, C extends BaseConfig = Bas
   private _ro?: ResizeObserver;
   private _canvas?: HTMLCanvasElement;
   private _pending = new Map<string, { value: unknown; until: number }>();
-  private _pendingTimer?: ReturnType<typeof setTimeout>;
+  /** One expiry redraw per optimistic value, so a short one set later can't cancel a longer one's. */
+  private _pendingTimers = new Map<string, ReturnType<typeof setTimeout>>();
   /** Set by a bare requestUpdate(): the card itself asked to redraw. */
   private _forced = false;
 
@@ -265,8 +266,14 @@ export abstract class ApplianceCard<R extends string, C extends BaseConfig = Bas
 
   protected setPending(key: string, value: unknown, ms = 10000): void {
     this._pending.set(key, { value, until: Date.now() + ms });
-    clearTimeout(this._pendingTimer);
-    this._pendingTimer = setTimeout(() => this.requestUpdate(), ms + 50);
+    clearTimeout(this._pendingTimers.get(key));
+    this._pendingTimers.set(
+      key,
+      setTimeout(() => {
+        this._pendingTimers.delete(key);
+        this.requestUpdate();
+      }, ms + 50),
+    );
     this.requestUpdate();
   }
 

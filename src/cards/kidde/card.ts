@@ -37,7 +37,7 @@ type Role =
 
 export interface KiddeConfig extends BaseConfig {
   /** Date code from the back label (or the install date). Kidde and the NFPA say to replace the alarm 10 years later. */
-  date_code?: string;
+  date_code?: string | Date;
 }
 
 /** What the alarm is doing, as far as Home Assistant can tell. */
@@ -82,9 +82,23 @@ const NOT_ALARM_CLASS = [
   'presence',
   'vibration',
 ];
-/** Temperature sensors that don't measure the room air. */
-const NOT_ROOM_TEMP =
-  /cpu|chip|soc|processor|board|internal|battery|device_temp|outdoor|outside|freezer|fridge|refrigerator|oven|water|pool|spa|probe|dew|feels|apparent|forecast|setpoint|target|cooler|heater/;
+/**
+ * Temperature sensors that don't measure the room air, by entity ID: electronics (a Tesla Wall
+ * Connector's MCU, PCB and handle), appliances, water and heating (ViCare's supply, return, boiler,
+ * DHW and heat-pump readings), EV chargers, the weather and set points. Diagnostic entities are
+ * skipped too. A few short words count only whole, so "spare room", "home theater" and "Chandler"
+ * aren't caught by spa, heater and handle.
+ */
+const NOT_ROOM_TEMP = new RegExp(
+  [
+    'cpu|chip|soc|processor|board|internal|battery|device_temp|mcu|pcb|heat_?sink',
+    'freezer|fridge|refrigerator|oven|cooler|probe',
+    'water|pool|hot_?tub|dhw|boiler(?!_room)|furnace(?!_room)|supply|return|exhaust|extract|flue|buffer|solar_|collector',
+    'compressor|condenser|evaporator|inverter|charger|connector|evse|wallbox',
+    'outdoor|outside|dew|feels|apparent|forecast|setpoint|setting|target',
+    '(^|_)(spa|heaters?|handle)(_|\\d|$)',
+  ].join('|'),
+);
 /** Smart smoke alarms that bridge the interconnect sit in another room, so their own temperature isn't used. */
 const SMART_ALARM_PLATFORMS = ['kidde', 'kidde_homesafe'];
 /** Words in a device name that say nothing about where it is. */
@@ -112,7 +126,8 @@ const HEAT_ALARM_NAME = /\bheat\s*(alarm|detector|sensor)|\bhd135/i;
  * and in a fire, air from the wrong room would wrongly say the heat is somewhere else.
  */
 const ROOM_WORDS = new Set([
-  'basement', 'cellar', 'crawlspace', 'attic', 'loft', 'kitchen', 'pantry', 'bedroom', 'nursery', 'office', 'study', 'den',
+  'basement', 'cellar', 'crawlspace', 'crawl', 'utility', 'mechanical', 'boiler', 'furnace', 'attic', 'loft', 'kitchen',
+  'pantry', 'bedroom', 'nursery', 'office', 'study', 'den',
   'living', 'lounge', 'family', 'dining', 'hall', 'hallway', 'landing', 'stairs', 'stairway', 'upstairs', 'downstairs',
   'bathroom', 'laundry', 'mudroom', 'foyer', 'entry', 'entryway', 'porch', 'deck', 'patio', 'yard', 'garden', 'shed',
   'workshop', 'barn', 'garage', 'closet', 'playroom', 'gym', 'sunroom', 'library', 'outdoor', 'outside',
@@ -130,6 +145,8 @@ function toF(v: number, unit?: string): number {
 /** Parse a date code: 2019-10-15, 2019-10, 2019, "2019 OCT 15", "Oct 2019", "10/2019". */
 export function parseDateCode(raw: unknown): Date | undefined {
   if (raw === undefined || raw === null || raw === '') return undefined;
+  // Home Assistant's YAML editor hands over an unquoted 2019-10-15 as a Date at UTC midnight.
+  if (raw instanceof Date) return Number.isNaN(raw.getTime()) ? undefined : new Date(raw.getUTCFullYear(), raw.getUTCMonth(), raw.getUTCDate());
   const s = String(raw).trim();
   let m = /^(\d{4})-(\d{1,2})(?:-(\d{1,2}))?/.exec(s);
   if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3] ?? 1));
@@ -334,7 +351,10 @@ export class KiddeHd135fCard extends ApplianceCard<Role, KiddeConfig> {
       deviceClasses: ['temperature'],
       units: ['°F', '°C', 'K'],
       patterns: [/temperature$/, /_temp$/],
-      filter: (c) => !NOT_ROOM_TEMP.test(c.objectId) && !SMART_ALARM_PLATFORMS.includes(c.reg?.platform ?? ''),
+      filter: (c) =>
+        !NOT_ROOM_TEMP.test(c.objectId) &&
+        c.reg?.entity_category !== 'diagnostic' &&
+        !SMART_ALARM_PLATFORMS.includes(c.reg?.platform ?? ''),
     },
   };
 
@@ -417,6 +437,8 @@ export class KiddeHd135fCard extends ApplianceCard<Role, KiddeConfig> {
       const oid = id.slice(7);
       if (NOT_ROOM_TEMP.test(oid)) continue;
       const er = h.entities?.[id];
+      // A device's own temperature (a charger's MCU, a network switch's chip) is diagnostic.
+      if (er?.entity_category === 'diagnostic') continue;
       if (devId && er?.device_id === devId) continue;
       if (SMART_ALARM_PLATFORMS.includes(er?.platform ?? '')) continue;
       const words = slug(`${oid} ${String(st.attributes.friendly_name ?? '')}`).split('_');
@@ -426,7 +448,6 @@ export class KiddeHd135fCard extends ApplianceCard<Role, KiddeConfig> {
       if (area && eArea === area) s += 10;
       if (token && oid.startsWith(`${token}_`)) s += 6;
       if (!s) continue;
-      if (er?.entity_category === 'diagnostic') s -= 3;
       if (er?.hidden) s -= 2;
       if (/(^|_)(air|room|ambient|ceiling)(_|$)/.test(oid)) s += 1;
       if (s > bestScore) {

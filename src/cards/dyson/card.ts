@@ -364,8 +364,8 @@ export class DysonPureCoolCard extends ApplianceCard<Role, DysonConfig> {
     if (this.hist && this.hist.key === key && Date.now() - this.hist.at < 10 * 60 * 1000) return;
     this.hist = { at: Date.now(), key, bars: this.hist?.key === key ? this.hist.bars : [] };
     try {
-      const end = new Date();
-      end.setMinutes(0, 0, 0);
+      // Hourly statistics start on the hour in UTC, which isn't the local hour in half-hour zones.
+      const end = new Date(Math.floor(Date.now() / 3_600_000) * 3_600_000);
       const start = new Date(end.getTime() - hours * 3_600_000);
       const rows = (await statistics(h, [id], start, 'hour', ['mean']))[id] ?? [];
       const mean = new Map(rows.map((r) => [new Date(r.start).getTime(), r.mean]));
