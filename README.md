@@ -1,6 +1,6 @@
 # Animated Appliances for Home Assistant
 
-True-to-life, animated dashboard cards for ten specific devices. Each card draws the real product: its shape, materials, display and indicator lights. The drawing moves with the device's live state: mist rising from the humidifier, warm air leaving the dehumidifier, the Dyson loop turning as it oscillates, the meter's test LED pulsing at the actual load, the TV screen powering on, the heat alarm's LED flashing, the water valve's lever turning, the scale's display playing each weigh-in, and a puddle spreading round the leak sensor.
+True-to-life, animated dashboard cards for specific devices. Each card draws the real product: its shape, materials, display and indicator lights. The drawing moves with the device's live state: mist rising from the humidifier, warm air leaving the dehumidifier, the Dyson loop turning as it oscillates, the meter's test LED pulsing at the actual load, the TV screen powering on, the heat alarm's LED flashing, the Nest Protect's light ring pulsing as it warns, the water valve's lever turning, the scale's display playing each weigh-in, a puddle spreading round the leak sensor, and a lock's thumbturn turning as it locks.
 
 ![All cards, dark theme](docs/screenshots/showcase-dark.png)
 
@@ -13,15 +13,19 @@ True-to-life, animated dashboard cards for ten specific devices. Each card draws
 | `custom:ac250-gas-meter-card` | Honeywell / American Meter AC-250 (optional Itron ERT) | National Grid US + Viessmann **ViCare** (core) | Pointer index calibrated to your meter that turns as gas burns and replays the day's use, ½-ft³ and 2-ft³ test dials spin with live burner modulation, daily therms history |
 | `custom:samsung-s95b-card` | Samsung S95BA / S95BD QD-OLED | `samsungtv`, `smartthings` or [`samsungtv_smart`](https://github.com/ollo69/ha-samsungtv-smart) | Power-on bloom, app splash or live-TV banner, animated QD-OLED wallpaper whose colours spill onto the wall around the TV, volume and input on-screen displays |
 | `custom:kidde-hd135f-card` | Kidde HD135F heat alarm (135 °F, 120 V with 9 V backup) | Whatever reports it: a Zooz ZEN17 input on a Kidde SM120X relay (Z-Wave JS), a Zooz ZEN55 signal sensor, a sound listener, or a [Kidde HomeSafe](https://github.com/tache/homeassistant-kidde) alarm on the same interconnect | Green AC LED, red LED at its real standby and alarm cadence, horn indicator, faint hot air drifting along the ceiling with the temperature, guided weekly test |
+| `custom:nest-protect-card` | Google Nest Protect (2nd gen) smoke and CO alarm, wired or battery | [Nest Protect](https://github.com/iMicknl/ha-nest-protect) (`nest_protect`), or a HomeKit bridge such as the Starling Home Hub | The light ring pulses red, yellow, blue or green as the Protect's does, smoke drifts along the ceiling, the Protect's spoken message and horn pattern, the wired power light, guided test |
 | `custom:withings-body-plus-card` | Withings Body+ (WBS05) smart scale, black or white | Home Assistant **Withings** (core) | The dot-matrix display plays each new weigh-in: backlight up, the weight settling and locking with a blink, your name, then body composition, weight trend, weather and steps screens, and a fade to dark |
 | `custom:aqara-water-leak-card` | Aqara Water Leak Sensor (SJCGQ11LM, T1 SJCGQ12LM, E1 SJCGQ13LM) | **ZHA** (core), Zigbee2MQTT, or an Aqara hub through HomeKit or Matter | Drops falling from above, a puddle that spreads from where they land until it surrounds the sensor, ripples, the room and the sensor mirrored in the water, the water receding when it reports dry, the blue LED blinking on Identify |
 | `custom:zooz-zac36-card` | Zooz Titan ZAC36 water valve actuator (also the ZAC36 LR) | Home Assistant **Z-Wave JS** (core) | A 3D model of the Titan on its valve: the handle, fork and drive sleeve turn their quarter turn over the real ~6 s with their shadows, the status LED breathes green or yellow while it moves and blinks red on a leak, water drips from the valve's joint into a puddle that mirrors the valve, frost forms on the pipe in a freeze alarm |
+| `custom:door-lock-card` | Level Lock Pro, Schlage Encode Plus (Century or Camelot), or any lock as a generic deadbolt | Any `lock` entity: **Matter**, **Schlage** (core), Z-Wave JS… | The thumbturn or key plug turns on a spring and lands with a jolt and a glint, the status ring and the keypad's lock key change colour, a jam shakes; or your own pictures for each state |
 
-Every card adapts to light and dark themes. A card switches to a side-by-side layout when it is wide, and stops animating while it is off screen or the tab is hidden. It also honours the system's reduce-motion setting.
+Every card adapts to light and dark themes and honours the system's reduce-motion setting. The appliance cards switch to a side-by-side layout when they are wide, and stop animating while they are off screen or the tab is hidden; the door lock card has layouts of its own (vertical, horizontal, compact).
 
 ## Install
 
 The cards are a single JavaScript file that runs in your browser, so installing them doesn't need a Home Assistant restart. Each card also needs the integration for its device (see the table above).
+
+Using the separate Door Lock Card? It's part of Animated Appliances now: see [Moving from Door Lock Card](#moving-from-door-lock-card).
 
 ### From Home Assistant (2026.11 and newer)
 
@@ -86,6 +90,8 @@ If the card finds a matching device it binds to it; otherwise the preview shows 
 Every card finds its entities from **one device**, using the integration's own entity keys, so renamed entity IDs still work. You only need `entities:` overrides for template or YAML entities.
 
 ### Options shared by every card
+
+The door lock card has its own set of options instead; see [Door locks](#door-locks-level-lock-pro-schlage-encode-plus-any-lock).
 
 | Option | Default | Description |
 | --- | --- | --- |
@@ -267,6 +273,26 @@ The **HD135F** is Kidde's heat alarm: hardwired 120 V with a 9 V backup battery,
 * **Battery and power:** no route reports the HD135F's own 9 V battery (the alarm chirps every 30–40 s when it is low). `battery` is the bridge's battery. `power` is optional (`on` = AC present) and drives the green LED, which is otherwise assumed on.
 * **Roles:** `alarm`, `temperature`, `power`, `battery`, `battery_low`, `test`, `hush`, `problem`, `tamper`, `connectivity`.
 
+### Google Nest Protect (2nd gen)
+
+![Nest Protect card during a smoke alarm, dark theme](docs/screenshots/nest-protect.png)
+
+```yaml
+type: custom:nest-protect-card
+device: <the "Nest Protect (Hallway)" device>   # auto-detected
+```
+
+* **Integration:** Google's own Nest integration can't see the Protect (Google's Device Access API has no smoke alarms). Use the [Nest Protect](https://github.com/iMicknl/ha-nest-protect) custom integration: it makes one device per Protect, named *Nest Protect (room)* with model *Topaz-2.x*, and the card finds its entities by the integration's keys. A Protect bridged by a Starling Home Hub through the HomeKit Device integration works too, with less: only smoke, CO and the battery come through that way, without Heads-Up warnings or tests.
+* **The drawing:** traced from Google's straight-on photo, as you see the Protect from below on the ceiling. The face is a 134.6 mm square with 34 mm corners. Its grille of 1,683 holes is in rings of 80, every other ring half a step round, the holes widening outward and shrinking along the rim; laid over the photo, all but one sit on a hole there. Then the 54 mm button with its raised wordmark, the light ring's lens with the two-language warning printed round it, and on wired Protects the green power light at 12 o'clock: steady on line power, one blink a minute on the backup batteries. A 1st-generation Protect (Topaz-1.x) works too, drawn as the 2nd.
+* **The light ring** does what Google's help and the Protect's back label describe. It pulses red in an emergency (and keeps pulsing red when hushed), yellow for a Heads-Up, blue during a manual test, and green for a while after an alarm ends ("The smoke alarm is over in the hallway"). The rest of the time it's dark, as on the Protect. Its other glows need a dark room or a press of the button, which Home Assistant can't see, so the card doesn't draw them: the Nightly Promise, the Pathlight, and the yellow glow for a problem. The card shows problems as alerts instead. Google gives no pulse speed; the card pulses about every two seconds.
+* **Alarms:** in a Heads-Up a light haze of smoke drifts along the ceiling, in a smoke emergency a thick one; carbon monoxide is invisible, so a CO alarm has none. The card shows what the Protect says ("Heads-Up. There's smoke in the hallway. The alarm may sound.", "Emergency. There's carbon monoxide in the hallway. Move to fresh air.") and its horn: three long beeps for smoke, four short for CO. The Protect names the room only if it has one of Nest's standard room names, and the card does the same. The integration's *Smoke alarm state* and *CO alarm state* sensors tell a Heads-Up from an emergency; with only the on/off sensors (a HomeKit bridge), every alarm shows as an emergency.
+* **Hushing:** press the Protect's button. A Heads-Up can always be hushed; a smoke emergency only while the smoke isn't too thick. The integration has no hush or test button, so the card can't hush or test the Protect itself.
+* **Testing:** the back label says to test weekly: press the button once ("Ready in the hallway. Press to test."), then again for the Safety Checkup, when the ring pulses blue and the horn sounds. The card's **Test** chip waits up to 2 minutes for the test to reach Home Assistant and says whether it did.
+* **Settings:** chips turn the Pathlight (and, on wired Protects, *Always on*), the Nightly Promise, Heads-Up and Steam Check on and off, and set the Pathlight's brightness: the integration's configuration entities.
+* **Batteries and power:** battery Protects take 6 Energizer Ultimate Lithium AA (L91), wired ones 3 as backup. The card warns when the Protect reports its batteries low or loses line power.
+* **Replace by:** 10 years after it was made (on the back label, and the integration's *Replace by* sensor). The card warns from 3 months before, as Google's reminders do. After that the Protect chirps twice a minute.
+* **Roles:** `smoke`, `co`, `heat`, `smoke_state`, `co_state`, `hushed`, `online`, `battery`, `battery_health`, `line_power`, `replace_by`, `co_peak`, `manual_test`, `removed`, `pathlight`, `pathlight_always`, `nightly_promise`, `heads_up`, `steam_check`, `brightness`.
+
 ### Withings Body+ smart scale (WBS05)
 
 ```yaml
@@ -330,6 +356,142 @@ freeze_temp: 37   # optional: early freeze warning, in the temperature sensor's 
 * **Optional settings:** Home Assistant disables configuration entities by default. Enable *LED Brightness Level* to get an LED slider (0 turns the LED off). Enable *Invert Water Valve Report* and *Allow Valve Control - Water Leak Detected* if you want the card to read settings 17 and 51.
 * **Roles:** `valve`, `position`, `leak`, `temperature`, `freeze`, `overheat`, `jammed`, `mains`, `mains_lost`, `battery`, `battery_low`, `battery_missing`, `led`, `invert_report`, `leak_close`.
 
+### Door locks (Level Lock Pro, Schlage Encode Plus, any lock)
+
+![Door lock cards: Level Lock Pro and Schlage Encode Plus, dark theme](docs/screenshots/door-lock.png)
+
+```yaml
+# Level Lock Pro (via Matter). The battery sensor is found automatically.
+type: custom:door-lock-card
+entity: lock.front_door
+lock_type: level_lock_pro
+view: interior
+finish: matte_black
+```
+
+```yaml
+# Schlage Encode Plus, Century style, with buttons and confirm-before-unlock
+type: custom:door-lock-card
+entity: lock.back_door
+lock_type: schlage_encode_plus
+lock_style: century
+finish: satin_nickel
+show_buttons: true
+confirm: unlock
+last_changed_format: both
+```
+
+```yaml
+# Compact row for a dashboard sidebar
+type: custom:door-lock-card
+entity: lock.garage_entry
+lock_type: schlage_encode_plus
+lock_style: camelot
+finish: aged_bronze
+layout: compact
+```
+
+This card was the separate [Door Lock Card](https://github.com/kedube/ha-door-lock-card) and works with any `lock` entity. It keeps its own name (`custom:door-lock-card`), options and theme variables, so cards made with Door Lock Card work unchanged. It doesn't use the options shared by the other cards, except `device`, `demo` and `animations: false`.
+
+* **Models:** the **Level Lock Pro**, the **Schlage Encode Plus** (Century and Camelot styles) and a generic deadbolt (round or square), each from outside (exterior) or inside (interior). Without `lock_type` the card goes by the lock's device: Level → Level Lock Pro, Schlage → Encode Plus, anything else → the generic deadbolt.
+* **Rendered, not drawn:** each lock is modelled on the manufacturer's product photos (the Level's sloped bezel, glass face and grip-bar knob; the Schlage's bevelled plate, outlined keypad and tapered lever) and lit by a small studio rig. Brushed nickel, polished brass and matte black each reflect light the way the material does. Nothing is a picture file, so the lock stays sharp at any size.
+* **Made to be touched:** the thumbturn or key plug turns on a spring and lands with a small jolt, a ring of light and a glint. The lock gives a little under your finger, and on a computer the highlights follow your pointer. The Schlage keypad wakes when you reach for it and flashes when the lock confirms.
+* **Status:** a fine glowing ring, and the lock key on the Schlage keypad, take the state's colour. While a lock is locking or unlocking, a marching ring and a pulsing keypad show it's working; a jammed lock shakes. The state's name comes from Home Assistant's own translations.
+* **Instant feedback:** the lock starts turning the moment you tap, even for cloud locks that take a few seconds to report back. With `confirm`, the card asks "Tap again to unlock" (or lock) first.
+* **Battery:** found on the lock's device (or set `battery_entity`). It turns amber when the battery is getting low and red when it's low.
+* **Last changed:** relative time ("5 minutes ago"), clock time, or both, followed by `changed_by` (for example "keypad - Guest") when the integration reports it.
+* **Layouts:** vertical, horizontal and compact.
+* **Simulated lock:** with no lock in Home Assistant, the card picker shows a simulated one (`demo: true`).
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `entity` | **required** | A `lock.*` entity. Or use `device` (a device registry ID) and the card takes that device's lock. |
+| `name` | friendly name | Card title. |
+| `lock_type` | auto | `level_lock_pro`, `schlage_encode_plus` or `deadbolt`. |
+| `lock_style` | first style | Schlage: `century`, `camelot`. Deadbolt: `round`, `square`. Level: `round`. |
+| `view` | per model | `exterior` (outside of the door) or `interior` (inside, with the thumbturn). Level and deadbolt default to `interior`; Schlage defaults to `exterior` (keypad). |
+| `finish` | per model | `matte_black`, `satin_nickel`, `satin_chrome`, `bright_chrome`, `aged_bronze`, `polished_brass`, `satin_brass`, `black_stainless`, `white`, `custom`. |
+| `color` | | Custom finish color (`"#2060a0"`, `[32, 96, 160]` or any CSS color). Setting it implies `finish: custom`. |
+| `layout` | `vertical` | `vertical`, `horizontal` or `compact`. |
+| `art_size` | 190 / 150 / 60 | Lock height in px (vertical / horizontal / compact). |
+| `show_indicator` | `true` | Glowing status ring around the lock. |
+| `show_name` | `true` | Show the card title. |
+| `show_status` | `true` | Show the lock state ("Locked", "Unlocking…"). |
+| `show_battery` | `true` | Show the battery chip (hidden if no battery is found). |
+| `battery_entity` | auto | Battery `sensor` (percent) or `binary_sensor` (low/OK). |
+| `battery_low_threshold` | `20` | At or below this % the chip turns red. Up to twice this value it's amber. |
+| `show_last_changed` | `true` | Show when the state last changed. |
+| `last_changed_format` | `relative` | `relative` ("5 minutes ago"), `absolute` ("3:42 PM") or `both`. |
+| `show_changed_by` | `true` | Add the lock's `changed_by` attribute when it has one. |
+| `show_buttons` | `false` | Lock / Unlock buttons (plus Open if the lock supports it). |
+| `confirm` | `none` | `none`, `unlock`, `lock` or `both`. Requires a second tap within 4 s. |
+| `code` | | Code sent with lock/unlock calls, for locks that need one. |
+| `animation_duration` | `700` | How long the lock takes to turn, in ms. `0` turns the lock at once. |
+| `animations` | `true` | `false` draws a still picture: the lock turns at once and nothing pulses, marches or shakes. |
+| `tap_action` | `toggle` | Any [standard action](https://www.home-assistant.io/dashboards/actions/). `toggle` locks or unlocks. |
+| `hold_action` | `more-info` | Standard action. |
+| `double_tap_action` | `none` | Standard action. |
+| `locked_color` / `unlocked_color` / `pending_color` / `jammed_color` / `unavailable_color` | theme | Status colors. They default to Home Assistant's lock state colors. |
+| `images` | | Pictures for each state (see below). |
+| `image_transition` | `fade` | `fade`, `slide`, `zoom`, `flip` or `none`. |
+| `image_fit` | `contain` | `contain`, `cover`, `fill` or `scale-down`. |
+| `demo` | `false` | Show a simulated lock instead of a real one. |
+
+Door Lock Card's first version drew the door, frame and sliding bolt too. `show_door`, `door_side`, `door_color` and `frame_color` are no longer used; you can leave them in your YAML (they are ignored) or delete them.
+
+#### Your own pictures
+
+Put your files in `config/www/` (served as `/local/…`) and list one per state:
+
+```yaml
+type: custom:door-lock-card
+entity: lock.front_door
+images:
+  locked: /local/locks/front-locked.png
+  unlocked: /local/locks/front-unlocked.png
+  locking: /local/locks/front-locking.gif     # optional
+  unlocking: /local/locks/front-unlocking.mp4 # optional, videos work too
+  jammed: /local/locks/front-jammed.png       # optional
+image_transition: flip
+```
+
+* Only `locked` and `unlocked` are needed. A state without a picture uses the nearest one: `locking` uses `locked` (with a pulse), `unlocking` and `open` use `unlocked`, and `jammed` uses `unlocked` (with a shake). States that can have a picture: `locked`, `unlocked`, `locking`, `unlocking`, `jammed`, `open`, `opening`, `unavailable`.
+* **Videos** (`.mp4`, `.webm`, `.mov`) play muted. In the in-between states they loop; in the final states they play once and stop on the last frame. A short clip of your own lock turning works well.
+* **Animated GIFs** and animated SVGs play as normal.
+* Pictures replace the built-in lock. The name, status, battery and last changed still show as usual.
+
+#### Level and Schlage
+
+* **Level Lock Pro** joins Home Assistant through the **Matter** integration. Matter locks report `locking` and `unlocking`, which the card animates directly. The battery is a separate sensor on the same device, which the card finds on its own.
+* **Schlage Encode Plus** through the **Schlage** cloud integration reports the new state a few seconds after a command. The card shows "Locking…" or "Unlocking…" straight away and finishes the turn when Home Assistant confirms. If the lock never reports a change, the pending state clears after 30 s. Errors from the lock (a jam or a timeout, for example) appear on the card for a few seconds.
+* `last_changed` comes from Home Assistant, so it resets when Home Assistant restarts unless the integration restores the state.
+
+#### Theming
+
+Every color is a CSS custom property, so themes and [card-mod](https://github.com/thomasloven/lovelace-card-mod) can change them:
+
+```yaml
+card_mod:
+  style: |
+    :host {
+      --dlc-locked: #00bfa5;
+      --dlc-unlocked: #ff7043;
+      --dlc-duration: 500ms;
+    }
+```
+
+Available: `--dlc-locked`, `--dlc-unlocked`, `--dlc-pending`, `--dlc-jammed`, `--dlc-unavailable`, `--dlc-duration`. With the system's reduce-motion setting on, the card stops looping, pulsing and shaking but keeps the short transitions.
+
+#### Moving from Door Lock Card
+
+Door Lock Card is now part of Animated Appliances, and new versions come out here.
+
+1. Install Animated Appliances ([above](#install)).
+2. Remove Door Lock Card: in the Marketplace or HACS open **Door Lock Card** and select **Uninstall**, or, if you copied it by hand, delete its entry (`/local/door-lock-card.js`) under **Settings → Dashboards → ⋮ → Resources**.
+3. Reload your browser.
+
+Your cards keep working as they are. If both are still installed, the one that loads first is used and the browser console says that `custom:door-lock-card` is already defined.
+
 ---
 
 ## Reading your meters
@@ -383,10 +545,10 @@ The workflow builds and tests the cards with the new number, commits the version
 
 `node scripts/version.mjs next minor` previews the next number without changing anything. npm only accepts three-part versions, so `package.json` stores 1.00 as `1.0.0` and 1.07 as `1.7.0`; the build, tags and releases use the two-digit form.
 
-Layout: `src/shared/` holds the card base (entity discovery, optimistic updates, animation loop, particle engine, controls), and `src/cards/<device>/` holds each device's `render.ts` (SVG drawing), `card.ts` (logic) and `fixture.ts` (simulated device).
+Layout: `src/shared/` holds the card base (entity discovery, optimistic updates, animation loop, particle engine, controls), and `src/cards/<device>/` holds each device's `render.ts` (SVG drawing), `card.ts` (logic) and `fixture.ts` (simulated device). The door lock card in `src/cards/lock/` is its own element, carried over from Door Lock Card, with its own `editor.ts`; its `render.ts` renders each lock pixel by pixel into a canvas.
 
 ## Notes
 
 * **How the drawings were made:** they are hand-built from product photos, manuals, regulatory filings and spec sheets. No product images are included.
-* **Trademarks:** product names and marks belong to their owners. This project isn't affiliated with Levoit, Govee, Dyson, Landis+Gyr, Honeywell, Itron, Samsung, National Grid, Leviton, Kidde, Zooz, Withings or Aqara.
+* **Trademarks:** product names and marks belong to their owners. This project isn't affiliated with Levoit, Govee, Dyson, Landis+Gyr, Honeywell, Itron, Samsung, National Grid, Leviton, Kidde, Google (Nest), Zooz, Withings, Aqara, Level Home or Allegion (Schlage).
 * **License:** AGPL-3.0.

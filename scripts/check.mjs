@@ -22,11 +22,69 @@ async function run(theme) {
 
   const report = await page.evaluate(async () => {
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const until = async (test, ms) => {
+      const end = Date.now() + ms;
+      while (Date.now() < end) {
+        if (test()) return true;
+        await sleep(50);
+      }
+      return test();
+    };
+    // Share of a lock's canvas that is solid: an unpainted canvas scores 0.
+    const cover = (canvas) => {
+      const d = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+      let solid = 0;
+      for (let i = 3; i < d.length; i += 4) if (d[i] > 200) solid++;
+      return solid / (canvas.width * canvas.height);
+    };
+    const hass = window.demo.hass;
+
+    /**
+     * The door lock card is its own element (carried over from Door Lock Card): check that
+     * its lock paints, and that a tap shows the lock working at once and then settles,
+     * as Door Lock Card's own smoke test did.
+     */
+    async function checkLock(card, res) {
+      const root = card.shadowRoot;
+      const canvas = root.querySelector('canvas.lock');
+      res.canvas = !!canvas && (await until(() => canvas.classList.contains('ready'), 8000)) && cover(canvas) > 0.05;
+      res.svg = !!root.querySelector('.stage svg.fx');
+      res.found = !root.querySelector('.warning');
+      const id = hass.entities && Object.values(hass.entities).find((e) => e.device_id === card._config?.device && e.entity_id.startsWith('lock.'))?.entity_id;
+      if (!id) {
+        res.problem = 'no lock entity';
+        return;
+      }
+      const before = hass.states[id].state;
+      const expected = before === 'locked' ? 'unlocked' : 'locked';
+      const ha = () => root.querySelector('ha-card');
+      root.querySelector('.stage').click();
+      // A lock set to confirm first asks for a second tap.
+      if (root.querySelector('.stage.armed-stage')) root.querySelector('.stage').click();
+      res.clicked++;
+      if (!ha().classList.contains('pending')) res.problem = 'a tap did not show the lock working straight away';
+      const settled = await until(() => hass.states[id].state === expected && ha().classList.contains(`pose-${expected}`), 10000);
+      if (!settled) res.problem = `a tapped lock never settled as ${expected}`;
+      // Then the buttons, if shown: back again.
+      const btn = root.querySelector(`.btn[data-service="${before === 'locked' ? 'lock' : 'unlock'}"]:not([hidden])`);
+      if (btn && root.querySelector('.actions:not([hidden])')) {
+        btn.click();
+        if (btn.classList.contains('armed')) btn.click();
+        res.clicked++;
+        if (!(await until(() => hass.states[id].state === before, 10000))) res.problem = `the ${btn.dataset.service} button did not work`;
+      }
+    }
+
     const out = [];
     for (const card of document.querySelectorAll('#grid section > *')) {
       const root = card.shadowRoot;
       const name = card.localName;
       const res = { name, svg: !!root?.querySelector('.stage svg'), canvas: !!root?.querySelector('canvas.fx'), found: !root?.querySelector('.unavailable'), clicked: 0, gl: true };
+      if (name === 'door-lock-card') {
+        await checkLock(card, res);
+        out.push(res);
+        continue;
+      }
       // A WebGL stage must have drawn something.
       const gl = root?.querySelector('canvas.vz-obj');
       if (gl) {
@@ -71,13 +129,49 @@ async function run(theme) {
       }
       out.push(res);
     }
+
+    // Every lock model, style and view paints, off the page grid; and a lock with pictures shows them.
+    const info = window.DoorLockCardInfo;
+    const extra = [];
+    for (const [type, t] of Object.entries(info.lockTypes)) {
+      for (const style of Object.keys(t.styles)) {
+        for (const view of ['exterior', 'interior']) extra.push({ lock_type: type, lock_style: style, view, art_size: 120 });
+      }
+    }
+    const probe = document.createElement('div');
+    probe.style.cssText = 'position:absolute;left:0;top:0;width:300px';
+    document.body.appendChild(probe);
+    const gallery = { name: 'door-lock-card (every model, style and view)', svg: true, canvas: true, found: true, clicked: 0, gl: true };
+    const blank = [];
+    for (const cfg of extra) {
+      const el = document.createElement('door-lock-card');
+      el.setConfig({ type: 'custom:door-lock-card', entity: 'lock.front_door', ...cfg });
+      el.hass = hass.snapshot();
+      probe.appendChild(el);
+      const canvas = el.shadowRoot.querySelector('canvas.lock');
+      const ok = !!canvas && (await until(() => canvas.classList.contains('ready'), 8000)) && cover(canvas) > 0.05;
+      if (!ok) blank.push(`${cfg.lock_type}/${cfg.lock_style}/${cfg.view}`);
+      el.remove();
+    }
+    if (extra.length < 10) gallery.problem = `only ${extra.length} lock models`;
+    if (blank.length) gallery.problem = `blank: ${blank.join(', ')}`;
+    const pics = document.createElement('door-lock-card');
+    pics.setConfig({ type: 'custom:door-lock-card', entity: 'lock.front_door', images: { locked: window.demo.lockImages.locked, unlocked: window.demo.lockImages.unlocked } });
+    pics.hass = hass.snapshot();
+    probe.appendChild(pics);
+    const img = pics.shadowRoot.querySelector('.images img');
+    if (!img || !(await until(() => img.complete && img.naturalWidth > 0, 4000))) gallery.problem = (gallery.problem ? gallery.problem + '; ' : '') + 'a lock with pictures showed none';
+    probe.remove();
+    out.push(gallery);
     return out;
   });
   await page.waitForTimeout(1500);
   for (const r of report) {
-    const ok = r.svg && r.canvas && r.found && r.gl;
+    const ok = r.svg && r.canvas && r.found && r.gl && !r.problem;
     if (!ok) failures++;
-    console.log(`${ok ? 'ok  ' : 'FAIL'} [${theme}] ${r.name}: svg=${r.svg} canvas=${r.canvas} bound=${r.found}${r.gl ? '' : ' webgl=empty'} interactions=${r.clicked}`);
+    console.log(
+      `${ok ? 'ok  ' : 'FAIL'} [${theme}] ${r.name}: svg=${r.svg} canvas=${r.canvas} bound=${r.found}${r.gl ? '' : ' webgl=empty'} interactions=${r.clicked}${r.problem ? ` (${r.problem})` : ''}`,
+    );
   }
   // Every registered card type must appear on the demo page at least once.
   const types = await page.evaluate(() => (window.customCards ?? []).map((c) => c.type));

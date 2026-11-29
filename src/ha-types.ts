@@ -76,7 +76,7 @@ export interface HomeAssistant {
     time_zone: string;
     version?: string;
   };
-  locale?: { language: string; number_format?: string; time_format?: string };
+  locale?: { language: string; number_format?: string; time_format?: string; time_zone?: string };
   language?: string;
   themes?: { darkMode?: boolean; theme?: string };
   user?: { id: string; name: string; is_admin: boolean };
@@ -90,6 +90,8 @@ export interface HomeAssistant {
   callWS<T>(msg: Record<string, unknown>): Promise<T>;
   formatEntityState?(stateObj: HassEntity, state?: string): string;
   formatEntityAttributeValue?(stateObj: HassEntity, attribute: string, value?: unknown): string;
+  /** Home Assistant's own translations, e.g. localize('ui.card.lock.unlock'). */
+  localize?(key: string, ...args: unknown[]): string;
 }
 
 export interface LovelaceCardConfig {

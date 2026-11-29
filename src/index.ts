@@ -5,8 +5,20 @@ import { CARDS } from './registry';
 declare const __VERSION__: string;
 
 for (const card of CARDS) {
-  if (!customElements.get(card.type)) customElements.define(card.type, card.ctor);
-  defineEditor(`${card.type}-editor`, card.editor);
+  const existing = customElements.get(card.type);
+  if (!existing) customElements.define(card.type, card.ctor);
+  else if (existing !== card.ctor) {
+    // Another dashboard resource got there first (for door-lock-card, most likely the standalone Door Lock Card).
+    console.warn(
+      `[animated-appliances] custom:${card.type} is already defined by another dashboard resource, so that one is used. Remove it to use the card from Animated Appliances.`,
+    );
+  }
+  const editorTag = `${card.type}-editor`;
+  if (typeof card.editor === 'function') {
+    if (!customElements.get(editorTag)) customElements.define(editorTag, card.editor);
+  } else {
+    defineEditor(editorTag, card.editor);
+  }
   window.customCards = window.customCards || [];
   if (!window.customCards.some((c) => c.type === card.type)) {
     window.customCards.push({

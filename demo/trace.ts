@@ -8,6 +8,7 @@ import { renderGasMeter, GAS_REF } from '../src/cards/ac250/render';
 import { renderDyson, DYSON_REF, applyPose } from '../src/cards/dyson/render';
 import { renderTv, TV_REF } from '../src/cards/samsung/render';
 import { renderKidde, KIDDE_REF } from '../src/cards/kidde/render';
+import { renderNest, NEST_REF } from '../src/cards/nest/render';
 import { renderScale, applyLcd, WITHINGS_REF } from '../src/cards/withings/render';
 import { Frame, drawScreen, pathFor, type Screen } from '../src/cards/withings/lcd';
 import { renderAqara, AQARA_REFS } from '../src/cards/aqara/render';
@@ -87,6 +88,8 @@ const table: Record<string, () => [ReturnType<typeof renderLevoit>, { w: number;
   ],
   // Kidde's straight-on face photo (3000 × 3000, product image qJgWgyD5…): LEDs dark, no trim ring.
   kidde: () => [renderKidde({ ac: false, red: 'off', heat: 0, cueTest: false, period: 35, phase: 0, dark: false, trace: true, ...state }, 'tr'), KIDDE_REF],
+  // Google's straight-on Nest Protect image (2400 × 2400, Google Store): ring lit blue. state.ring = { color, pattern }.
+  nest: () => [renderNest({ ring: { color: 'blue', pattern: 'glow' }, smoke: 0, heat: 0, dark: false, trace: true, ...state }, 'tr'), NEST_REF],
   // The product sheet's top-down render shows the Weight Trend screen in white on black.
   withings: () => [renderScale({ finish: 'black', dark: false, lcdStyle: 'render', trace: true, ...state }, 'tr'), WITHINGS_REF],
 };

@@ -12,6 +12,9 @@ import { kiddeFixture, kiddeHomeSafeFixture } from '../src/cards/kidde/fixture';
 import { BATTERY_ID, WEATHER_ENTITY, WEIGHT_ID, WITHINGS_ACCOUNT, simulateWeighIn, withingsFixture } from '../src/cards/withings/fixture';
 import { aqaraMatterFixture, aqaraZ2mFixture, aqaraZhaFixture } from '../src/cards/aqara/fixture';
 import { zoozFixture } from '../src/cards/zooz/fixture';
+import { deadboltFixture, levelLockFixture, schlageLockFixture } from '../src/cards/lock/fixture';
+import { nestHomeKitFixture, nestIds, nestProtectFixture } from '../src/cards/nest/fixture';
+import { LOCK_IMAGES } from './lock-images';
 
 interface Scenario {
   name: string;
@@ -531,6 +534,125 @@ const DEVICES: Device[] = [
     ],
   },
   {
+    id: 'nest',
+    type: 'nest-protect-card',
+    title: 'Google Nest Protect (2nd gen)',
+    integration: 'Nest Protect (iMicknl/ha-nest-protect) · also HomeKit bridges such as the Starling Home Hub',
+    blurb:
+      'The face seen from below on the ceiling, traced from Google’s straight-on photo: a 134.6 mm square with 34 mm corners, the grille of 1,683 holes in rings of 80 (every other ring half a step round, the holes widening outward and shrinking along the rim, matched hole for hole to the photo), the 54 mm button with its raised wordmark, the light ring’s lens and the two-language warning printed round it, and on wired Protects the green power light at 12 o’clock. The ring pulses red in an emergency, yellow for a Heads-Up, blue for a test and green as an alarm clears; smoke drifts along the ceiling, and the Protect’s spoken message is shown.',
+    fixture: () => nestProtectFixture({ simulate: true }),
+    states: [
+      { name: 'All clear · wired', note: 'Ring dark, as it is most of the time; the green power light at 12 o’clock is steady on line power.', facts: ['smoke_alarm_state: ok', 'co_alarm_state: ok', 'line_power: on'] },
+      {
+        name: 'Heads-Up · smoke',
+        note: 'Pulsing yellow and a light haze of smoke along the ceiling; the Protect says what it found and that the alarm may sound.',
+        facts: ['smoke_alarm_state: warning', 'smoke_status: on'],
+        setup: (h) => {
+          h.set(nestIds().smokeState, 'warning');
+          h.set(nestIds().smoke, 'on');
+        },
+      },
+      {
+        name: 'Emergency · smoke',
+        note: 'Pulsing red, thick smoke along the ceiling, the horn in temporal-3 (three long beeps) between the spoken warnings.',
+        facts: ['smoke_alarm_state: emergency'],
+        setup: (h) => {
+          h.set(nestIds().smokeState, 'emergency');
+          h.set(nestIds().smoke, 'on');
+        },
+      },
+      {
+        name: 'Emergency · carbon monoxide',
+        note: 'Pulsing red with no smoke to see; the horn in temporal-4 (four short beeps), "Move to fresh air", and the peak it measured.',
+        facts: ['co_alarm_state: emergency', 'co_previous_peak: 128 ppm'],
+        setup: (h) => {
+          h.set(nestIds().coState, 'emergency');
+          h.set(nestIds().co, 'on');
+          h.set(nestIds().coPeak, '128');
+        },
+      },
+      {
+        name: 'Emergency · hushed',
+        note: 'Hushed from the button: the horn stops, the ring keeps pulsing red ("Smoke alarm has been hushed").',
+        facts: ['smoke_alarm_state: emergency', 'alarm_hushed: on'],
+        setup: (h) => {
+          h.set(nestIds().smokeState, 'emergency');
+          h.set(nestIds().smoke, 'on');
+          h.set(nestIds().hushed, 'on');
+        },
+      },
+      {
+        name: 'Alarm over',
+        note: 'When an alarm ends the ring pulses green for a while ("The smoke alarm is over in the hallway"). This tile sounds and clears the alarm every 12 s.',
+        facts: ['emergency ↔ ok every 12 s'],
+        pulse: [
+          12000,
+          (h, n) => {
+            const on = n % 2 === 1;
+            h.set(nestIds().smokeState, on ? 'emergency' : 'ok');
+            h.set(nestIds().smoke, on ? 'on' : 'off');
+          },
+        ],
+      },
+      {
+        name: 'Manual test (Safety Checkup)',
+        note: 'Button pressed twice: the ring pulses blue and the horn sounds.',
+        facts: ['smoke_alarm_state: testing', 'co_alarm_state: testing'],
+        setup: (h) => {
+          h.set(nestIds().smokeState, 'testing');
+          h.set(nestIds().coState, 'testing');
+          h.set(nestIds().smoke, 'on');
+          h.set(nestIds().co, 'on');
+        },
+      },
+      {
+        name: 'On backup batteries',
+        note: 'Wired Protect with no line power: the power light blinks once a minute and the card says it is on its 3 AA batteries.',
+        facts: ['line_power: off'],
+        setup: (h) => h.set(nestIds().linePower, 'off'),
+      },
+      {
+        name: 'Battery Protect · batteries low',
+        note: 'The battery model has no power light. Battery health asks for new batteries (6 × AA L91).',
+        facts: ['hw_version: Battery', 'battery_health: on', 'battery_level: 12 %'],
+        fixture: () => nestProtectFixture({ wired: false, room: 'Bedroom' }),
+        setup: (h) => {
+          h.set(nestIds('Bedroom').batteryHealth, 'on');
+          h.set(nestIds('Bedroom').battery, '12');
+        },
+      },
+      {
+        name: 'Expired',
+        note: 'Ten years after it was made: replace it (it chirps twice a minute).',
+        facts: ['replace_by: 2025-07-17'],
+        setup: (h) => h.set(nestIds().replaceBy, '2025-07-17'),
+      },
+      {
+        name: 'Offline',
+        note: 'Not reporting to Nest: the card can’t see it, though the Protect still works on its own.',
+        facts: ['online: off'],
+        setup: (h) => h.set(nestIds().online, 'off'),
+      },
+      {
+        name: 'HomeKit bridge (Starling)',
+        note: 'Only smoke, CO and battery come through, so an alarm shows as an emergency; no Heads-Up, settings or power light.',
+        facts: ['homekit_controller', 'smoke: on'],
+        fixture: nestHomeKitFixture,
+        setup: (h) => h.set('binary_sensor.bedroom_nest_protect_smoke', 'on'),
+      },
+      {
+        name: 'Still image · emergency',
+        note: 'animations: false (or reduced motion): the ring shown lit, the smoke still.',
+        facts: ['animations: false', 'smoke_alarm_state: emergency'],
+        config: { animations: false },
+        setup: (h) => {
+          h.set(nestIds().smokeState, 'emergency');
+          h.set(nestIds().smoke, 'on');
+        },
+      },
+    ],
+  },
+  {
     id: 'withings',
     type: 'withings-body-plus-card',
     title: 'Withings Body+ (WBS05)',
@@ -785,6 +907,112 @@ const DEVICES: Device[] = [
         setup: (h) => {
           for (const id of Object.keys(h.states)) if (id.includes(Z)) h.set(id, 'unavailable');
         },
+      },
+    ],
+  },
+  {
+    id: 'lock',
+    type: 'door-lock-card',
+    title: 'Door locks',
+    integration: 'Matter (Level Lock Pro) · Schlage (core) · any lock entity (generic deadbolt)',
+    blurb:
+      'Rendered, not drawn: every part is a signed-distance shape with an edge profile, lit by a small studio rig, so each finish reflects light the way the material does and stays sharp at any size. The Level Lock Pro’s sloped bezel and grip-bar knob (glass touch face and key outside), the Schlage Encode Plus keypad in its Century and Camelot plates (battery cover and tapered lever inside), and a generic deadbolt with a round or square rose. The thumbturn or key plug turns on a spring and lands with a small jolt and a glint; the status ring and the keypad’s lock key take the state colour; pending states march, a jam shakes.',
+    fixture: levelLockFixture,
+    states: [
+      { name: 'Level Lock Pro · locked', note: 'Inside view, matte black: the grip bar lies across, the ring and the dot under the knob glow green.', facts: ['lock.front_door: locked', 'matter'] },
+      {
+        name: 'Locking (Matter)',
+        note: 'Matter reports locking while the motor turns: marching amber ring, pulsing glow, the knob straining against the motor.',
+        facts: ['lock.front_door: locking'],
+        setup: (h) => h.set('lock.front_door', 'locking'),
+      },
+      {
+        name: 'Unlocked · open loop',
+        note: 'Bar upright, red ring. Every few seconds the lock is locked and unlocked again to show the turn landing with a jolt and a glint.',
+        facts: ['lock / unlock every 6 s'],
+        setup: (h) => h.set('lock.front_door', 'unlocked'),
+        pulse: [6000, (h, n) => void h.callService('lock', n % 2 ? 'lock' : 'unlock', { entity_id: 'lock.front_door' })],
+      },
+      {
+        name: 'Jammed',
+        note: 'The knob stops part-way, the lock shakes three times and the ring blinks red.',
+        facts: ['lock.front_door: jammed'],
+        setup: (h) => h.set('lock.front_door', 'jammed'),
+      },
+      {
+        name: 'Unavailable',
+        note: 'Greyed out, ring dimmed.',
+        facts: ['lock.front_door: unavailable'],
+        setup: (h) => h.set('lock.front_door', 'unavailable'),
+      },
+      {
+        name: 'Level Lock Pro · outside',
+        note: 'Glass touch face parted by a hairline, the key cylinder below the middle with a brass pin at the foot of the keyway.',
+        facts: ['view: exterior', 'finish: satin_nickel'],
+        config: { view: 'exterior', finish: 'satin_nickel' },
+      },
+      {
+        name: 'Schlage Encode Plus · Century',
+        note: 'Bevelled slab with the touchscreen legend; the lock key carries the state colour and its shackle lifts when unlocked. Changed by comes from the integration.',
+        facts: ['schlage', 'lock.back_door: unlocked', 'changed_by: keypad - Guest'],
+        fixture: schlageLockFixture,
+        config: { lock_style: 'century', finish: 'satin_nickel', show_buttons: true },
+      },
+      {
+        name: 'Schlage Encode Plus · Camelot',
+        note: 'Arched plate with a raised rim, aged bronze rubbing through to the metal on its edges.',
+        facts: ['lock_style: camelot', 'finish: aged_bronze', 'locked'],
+        fixture: schlageLockFixture,
+        config: { lock_style: 'camelot', finish: 'aged_bronze' },
+        setup: (h) => h.set('lock.back_door', 'locked'),
+      },
+      {
+        name: 'Schlage · inside',
+        note: 'Black battery cover above the tapered lever, whatever the finish.',
+        facts: ['view: interior', 'finish: bright_chrome'],
+        fixture: schlageLockFixture,
+        config: { view: 'interior', finish: 'bright_chrome' },
+      },
+      {
+        name: 'Generic deadbolt · round · polished brass',
+        note: 'Any other lock: a thumbturn on a round rose.',
+        facts: ['zwave_js', 'lock.side_door: locked', 'finish: polished_brass'],
+        fixture: deadboltFixture,
+        config: { finish: 'polished_brass' },
+      },
+      {
+        name: 'Generic deadbolt · square · custom colour',
+        note: 'Outside: the key cylinder on a square rose in a custom colour.',
+        facts: ['lock_style: square', 'view: exterior', 'color: [32, 96, 160]'],
+        fixture: deadboltFixture,
+        config: { lock_style: 'square', view: 'exterior', color: [32, 96, 160] },
+      },
+      {
+        name: 'Horizontal layout',
+        note: 'Lock beside the name, status and buttons.',
+        facts: ['layout: horizontal', 'show_buttons: true'],
+        fixture: schlageLockFixture,
+        config: { layout: 'horizontal', show_buttons: true, finish: 'black_stainless' },
+      },
+      {
+        name: 'Compact layout',
+        note: 'A row for a sidebar.',
+        facts: ['layout: compact'],
+        config: { layout: 'compact' },
+      },
+      {
+        name: 'Custom images',
+        note: 'Your own picture for each state, changing with a flip; videos and GIFs work too.',
+        facts: ['images: 5 states', 'image_transition: flip'],
+        config: { images: LOCK_IMAGES, image_transition: 'flip' },
+        pulse: [5000, (h, n) => void h.callService('lock', n % 2 ? 'unlock' : 'lock', { entity_id: 'lock.front_door' })],
+      },
+      {
+        name: 'Still image',
+        note: 'animations: false: the lock turns at once and nothing pulses or shakes.',
+        facts: ['animations: false', 'jammed'],
+        config: { animations: false },
+        setup: (h) => h.set('lock.front_door', 'jammed'),
       },
     ],
   },

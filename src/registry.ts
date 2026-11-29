@@ -9,13 +9,17 @@ import { KiddeHd135fCard } from './cards/kidde/card';
 import { WithingsBodyPlusCard } from './cards/withings/card';
 import { AqaraWaterLeakCard } from './cards/aqara/card';
 import { ZoozZac36Card } from './cards/zooz/card';
+import { NestProtectCard } from './cards/nest/card';
+import { DoorLockCard } from './cards/lock/card';
+import { DoorLockCardEditor } from './cards/lock/editor';
 
 export interface CardDef {
   type: string;
   ctor: CustomElementConstructor;
   name: string;
   description: string;
-  editor: EditorSpec;
+  /** The shared device editor's spec, or a card's own editor element. */
+  editor: EditorSpec | CustomElementConstructor;
 }
 
 export const CARDS: CardDef[] = [
@@ -413,5 +417,46 @@ export const CARDS: CardDef[] = [
           "Optional. Warn when the air temperature at the valve drops to this, in its own unit (e.g. 37 for °F), before the Titan's freeze alarm at 32 °F.",
       },
     },
+  },
+  {
+    type: 'nest-protect-card',
+    ctor: NestProtectCard,
+    name: 'Nest Protect',
+    description:
+      'Animated Google Nest Protect (2nd gen) smoke and CO alarm (Nest Protect integration): the light ring pulses red, yellow, blue or green as the Protect does, smoke drifts along the ceiling, and its spoken messages.',
+    editor: {
+      integrations: ['nest_protect', 'homekit_controller'],
+      roles: [
+        { name: 'smoke', label: 'Smoke status', domain: ['binary_sensor'] },
+        { name: 'co', label: 'CO status', domain: ['binary_sensor'] },
+        { name: 'heat', label: 'Heat status', domain: ['binary_sensor'] },
+        { name: 'smoke_state', label: 'Smoke alarm state (ok, testing, warning, emergency)', domain: ['sensor'] },
+        { name: 'co_state', label: 'CO alarm state (ok, testing, warning, emergency)', domain: ['sensor'] },
+        { name: 'hushed', label: 'Alarm hushed', domain: ['binary_sensor'] },
+        { name: 'online', label: 'Online', domain: ['binary_sensor'] },
+        { name: 'battery', label: 'Battery level', domain: ['sensor'] },
+        { name: 'battery_health', label: 'Battery health (on = replace)', domain: ['binary_sensor'] },
+        { name: 'line_power', label: 'Line power (wired Protects)', domain: ['binary_sensor'] },
+        { name: 'replace_by', label: 'Replace by', domain: ['sensor'] },
+        { name: 'co_peak', label: 'CO previous peak', domain: ['sensor'] },
+        { name: 'manual_test', label: 'Last manual test (disabled by default)', domain: ['sensor'] },
+        { name: 'removed', label: 'Removed from base (disabled by default)', domain: ['binary_sensor'] },
+        { name: 'pathlight', label: 'Pathlight switch', domain: ['switch'] },
+        { name: 'pathlight_always', label: 'Pathlight always on switch', domain: ['switch'] },
+        { name: 'nightly_promise', label: 'Nightly Promise switch', domain: ['switch'] },
+        { name: 'heads_up', label: 'Heads-Up switch', domain: ['switch'] },
+        { name: 'steam_check', label: 'Steam Check switch', domain: ['switch'] },
+        { name: 'brightness', label: 'Night light brightness', domain: ['select'] },
+      ],
+      labels: { device: 'Nest Protect' },
+    },
+  },
+  {
+    type: 'door-lock-card',
+    ctor: DoorLockCard,
+    name: 'Door Lock',
+    description:
+      'Animated smart lock: a Level Lock Pro, Schlage Encode Plus (Century or Camelot) or generic deadbolt rendered in any finish, outside or inside, or your own pictures for each state.',
+    editor: DoorLockCardEditor,
   },
 ];

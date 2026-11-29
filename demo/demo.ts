@@ -3,6 +3,7 @@ import '../src/index';
 import { CARDS } from '../src/registry';
 import { DemoHass } from '../src/shared/demo';
 import { DEMO_FIXTURES } from './fixtures';
+import { LOCK_IMAGES } from './lock-images';
 
 // Minimal stand-in for HA's <ha-card>.
 if (!customElements.get('ha-card')) {
@@ -60,5 +61,6 @@ document.getElementById('theme')?.addEventListener('click', () => {
   hass,
   set: (id: string, state?: string, attrs?: Record<string, unknown>) => hass.set(id, state, attrs),
   call: (d: string, s: string, data: Record<string, unknown>) => hass.callService(d, s, data),
+  lockImages: LOCK_IMAGES,
 };
 document.body.dataset.ready = '1';
