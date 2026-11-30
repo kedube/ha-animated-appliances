@@ -111,6 +111,16 @@ export class DemoHass {
     this.queueEmit();
   }
 
+  /** Make an entity's state look as if it has held for `ms` (an outage that began two days ago). */
+  backdate(entityId: string, ms: number): void {
+    const prev = this.states[entityId];
+    if (!prev) return;
+    const at = new Date(Date.now() - ms).toISOString();
+    this.states = { ...this.states, [entityId]: { ...prev, last_changed: at, last_updated: at } };
+    this.snap = undefined;
+    this.queueEmit();
+  }
+
   private emitQueued = false;
   private queueEmit(): void {
     if (this.emitQueued) return;

@@ -90,6 +90,8 @@ const COMPONENT_TESTS: Record<string, string> = {
 const CLEARED_MS = 20_000;
 /** Google reminds you 3 months, 1 month and 7 days before the replace-by date. */
 const REPLACE_WARN_DAYS = 92;
+/** After 48 hours without the internet the Protect's self-test reports it offline, and it glows yellow. */
+const OFFLINE_YELLOW_MS = 48 * 3_600_000;
 /**
  * The Protect says the room only when it was given one of Nest's standard
  * room names at setup; otherwise it leaves the room out.
@@ -252,6 +254,8 @@ export class NestProtectCard extends ApplianceCard<Role, NestConfig> {
   private lastTop?: { level: Level; hazard?: Hazard };
   /** The manual-test timestamp when a guided test started (a new one means the test ran). */
   private testMark?: string;
+  /** When an outage reaches 48 hours, so the card turns the ring yellow then. */
+  private offlineDue?: number;
   private timers = new Set<ReturnType<typeof setTimeout>>();
 
   static getConfigElement() {
@@ -315,6 +319,16 @@ export class NestProtectCard extends ApplianceCard<Role, NestConfig> {
     super.willUpdate(changed);
     this.trackGuidedTest();
     this.trackClearing();
+    this.trackOffline();
+  }
+
+  /** Re-render when an outage reaches 48 hours, the moment the ring turns yellow. */
+  private trackOffline(): void {
+    const since = this.offlineSince();
+    const due = since === undefined ? undefined : since + OFFLINE_YELLOW_MS;
+    if (due === this.offlineDue) return;
+    this.offlineDue = due;
+    if (due !== undefined && due > Date.now()) this.later(due - Date.now() + 100);
   }
 
   /** An emergency or Heads-Up that has just ended: the ring pulses green for a while. */
@@ -359,6 +373,13 @@ export class NestProtectCard extends ApplianceCard<Role, NestConfig> {
     return this.st('online') === 'off';
   }
 
+  /** When Nest last heard from the Protect, if it is offline but Home Assistant still has its last report. */
+  private offlineSince(): number | undefined {
+    if (!isAvailable(this.ent('smoke')) || this.st('online') !== 'off') return undefined;
+    const t = Date.parse(this.ent('online')?.last_changed ?? '');
+    return Number.isFinite(t) ? t : undefined;
+  }
+
   private mode(): Mode {
     if (!this.ent('smoke') || this.offline()) return 'offline';
     const top = Math.max(...Object.values(this.levels()).map((l) => RANK[l]));
@@ -400,6 +421,20 @@ export class NestProtectCard extends ApplianceCard<Role, NestConfig> {
   private failedTests(): string[] {
     const h = this.h;
     return this.componentTests.filter((t) => h?.states[t.id]?.state === 'on').map((t) => t.what);
+  }
+
+  /**
+   * Whether the Protect glows yellow for attention. Google: "When a problem is
+   * identified during Self Test, Protect uses its yellow light to communicate
+   * that it requires attention": low batteries, a failed self-test, expiring or
+   * expired, or offline.
+   */
+  private needsAttention(): boolean {
+    if (this.batteryLow() || this.failedTests().length) return true;
+    const rb = this.replaceBy();
+    if (rb && rb.getTime() - Date.now() < REPLACE_WARN_DAYS * 86_400_000) return true;
+    const since = this.offlineSince();
+    return since !== undefined && Date.now() - since >= OFFLINE_YELLOW_MS;
   }
 
   /** "Hallway" from "Nest Protect (Hallway)", else the area, else the device name. */
@@ -477,11 +512,11 @@ export class NestProtectCard extends ApplianceCard<Role, NestConfig> {
 
   /**
    * The light ring, as Google's help and the back label describe it: pulsing
-   * red in an emergency (hushed too), pulsing yellow for a Heads-Up, pulsing
-   * blue for a manual test, and pulsing green as an alarm clears. Otherwise it
-   * is dark: the yellow and green glows that report problems and the Nightly
-   * Promise come when the room lights go off or the button is pressed, and the
-   * white Pathlight only in the dark, none of which Home Assistant can see.
+   * red in an emergency and pulsing yellow for a Heads-Up (both keep pulsing
+   * when silenced), pulsing blue for a manual test, pulsing green as an alarm
+   * clears, and yellow while the Protect needs attention. Otherwise it is
+   * dark. The green Nightly Promise and the white Pathlight come only when the
+   * room goes dark, which Home Assistant can't see, so the card doesn't draw them.
    */
   private ring(): RingLook {
     const m = this.mode();
@@ -489,6 +524,10 @@ export class NestProtectCard extends ApplianceCard<Role, NestConfig> {
     if (m === 'heads_up') return { color: 'yellow', pattern: 'pulse', period: 2.4 };
     if (m === 'testing') return { color: 'blue', pattern: 'pulse', period: 2 };
     if (m === 'standby' && this.clearing()) return { color: 'green', pattern: 'pulse', period: 2.4 };
+    // Needs attention: slower and softer than a Heads-Up, so the two read apart. Google gives neither speed.
+    if ((m === 'standby' || this.offlineSince() !== undefined) && this.needsAttention()) {
+      return { color: 'yellow', pattern: 'pulse', period: 4, level: 0.85 };
+    }
     return { color: 'white', pattern: 'off' };
   }
 
@@ -510,7 +549,7 @@ export class NestProtectCard extends ApplianceCard<Role, NestConfig> {
         return 'Testing';
     }
     if (this.guidedRunning()) return 'Test · waiting for the Protect';
-    const parts = ['All clear'];
+    const parts = [this.needsAttention() ? 'Needs attention' : 'All clear'];
     if (this.ent('line_power')) parts.push(this.st('line_power') === 'off' ? 'on batteries' : 'wired');
     return parts.join(' · ');
   }
@@ -567,7 +606,7 @@ export class NestProtectCard extends ApplianceCard<Role, NestConfig> {
         text:
           m === 'emergency'
             ? 'Hushed: the horn is silenced and the ring keeps pulsing red. It sounds again if the smoke or CO gets worse.'
-            : 'Hushed: the Heads-Up is silenced. The alarm still sounds if levels reach an emergency.',
+            : 'Hushed: the Heads-Up is silenced and the ring keeps pulsing yellow. The alarm still sounds if levels reach an emergency.',
       });
     }
     const g = this.guided;
@@ -704,9 +743,20 @@ export class NestProtectCard extends ApplianceCard<Role, NestConfig> {
     const z = this.hazards();
     const lv = this.levels();
     const room = this.room();
+    const attention = m === 'standby' && this.needsAttention();
     const big =
-      m === 'emergency' ? 'Emergency' : m === 'heads_up' ? 'Heads-Up' : m === 'testing' ? 'Testing' : m === 'offline' ? 'Offline' : 'All clear';
-    const cls = m === 'emergency' ? 'alarm' : m === 'heads_up' ? 'warn' : m === 'offline' ? 'dim' : '';
+      m === 'emergency'
+        ? 'Emergency'
+        : m === 'heads_up'
+          ? 'Heads-Up'
+          : m === 'testing'
+            ? 'Testing'
+            : m === 'offline'
+              ? 'Offline'
+              : attention
+                ? 'Needs attention'
+                : 'All clear';
+    const cls = m === 'emergency' ? 'alarm' : m === 'heads_up' || attention ? 'warn' : m === 'offline' ? 'dim' : '';
     const word: Record<Level, string> = { ok: 'OK', testing: 'testing', warning: 'Heads-Up', emergency: 'alarm' };
     const cap2 = m === 'offline' ? 'No reports' : `Smoke ${word[lv.smoke]} · CO ${word[lv.co]}`;
     // What the Protect says, in its own words (back label and Google's help).
@@ -715,8 +765,9 @@ export class NestProtectCard extends ApplianceCard<Role, NestConfig> {
     const cleared = m === 'standby' ? this.clearing() : undefined;
     let voice: string | undefined;
     let note: string | undefined;
-    if (m === 'emergency' && this.hushed()) {
-      voice = `${z[0] === 'co' ? 'Carbon monoxide' : 'Smoke'} alarm has been hushed.`;
+    if ((m === 'emergency' || m === 'heads_up') && this.hushed()) {
+      // Google's wording for a silenced Heads-Up or Emergency: "(Smoke or carbon monoxide) alarm silenced."
+      voice = `${z[0] === 'co' ? 'Carbon monoxide' : 'Smoke'} alarm silenced.`;
     } else if (m === 'emergency') {
       voice = `Emergency. There's ${what(z[0])}${where}.${z[0] === 'co' ? ' Move to fresh air.' : ''}`;
     } else if (m === 'heads_up') {

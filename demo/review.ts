@@ -539,7 +539,7 @@ const DEVICES: Device[] = [
     title: 'Google Nest Protect (2nd gen)',
     integration: 'Nest Protect (iMicknl/ha-nest-protect) · also HomeKit bridges such as the Starling Home Hub',
     blurb:
-      'The face seen from below on the ceiling, traced from Google’s straight-on photo: a 134.6 mm square with 34 mm corners, the grille of 1,683 holes in rings of 80 (every other ring half a step round, the holes widening outward and shrinking along the rim, matched hole for hole to the photo), the 54 mm button with its raised wordmark, the light ring’s lens and the two-language warning printed round it, and on wired Protects the green power light at 12 o’clock. The ring pulses red in an emergency, yellow for a Heads-Up, blue for a test and green as an alarm clears; smoke drifts along the ceiling, and the Protect’s spoken message is shown.',
+      'The face seen from below on the ceiling, traced from Google’s straight-on photo: a 134.6 mm square with 34 mm corners, the grille of 1,683 holes in rings of 80 (every other ring half a step round, the holes widening outward and shrinking along the rim, matched hole for hole to the photo), the 54 mm button with its raised wordmark, the light ring’s lens and the two-language warning printed round it, and on wired Protects the green power light at 12 o’clock. The ring pulses red in an emergency, yellow for a Heads-Up or, more slowly, when the Protect needs attention, blue for a test and green as an alarm clears; smoke drifts along the ceiling, and the Protect’s spoken message is shown.',
     fixture: () => nestProtectFixture({ simulate: true }),
     states: [
       { name: 'All clear · wired', note: 'Ring dark, as it is most of the time; the green power light at 12 o’clock is steady on line power.', facts: ['smoke_alarm_state: ok', 'co_alarm_state: ok', 'line_power: on'] },
@@ -572,8 +572,18 @@ const DEVICES: Device[] = [
         },
       },
       {
+        name: 'Heads-Up · hushed',
+        note: 'Silenced from the button: the ring keeps pulsing yellow ("Smoke alarm silenced").',
+        facts: ['smoke_alarm_state: warning', 'alarm_hushed: on'],
+        setup: (h) => {
+          h.set(nestIds().smokeState, 'warning');
+          h.set(nestIds().smoke, 'on');
+          h.set(nestIds().hushed, 'on');
+        },
+      },
+      {
         name: 'Emergency · hushed',
-        note: 'Hushed from the button: the horn stops, the ring keeps pulsing red ("Smoke alarm has been hushed").',
+        note: 'Hushed from the button: the horn stops, the ring keeps pulsing red ("Smoke alarm silenced").',
         facts: ['smoke_alarm_state: emergency', 'alarm_hushed: on'],
         setup: (h) => {
           h.set(nestIds().smokeState, 'emergency');
@@ -613,7 +623,7 @@ const DEVICES: Device[] = [
       },
       {
         name: 'Battery Protect · batteries low',
-        note: 'The battery model has no power light. Battery health asks for new batteries (6 × AA L91).',
+        note: 'The battery model has no power light. The ring pulses yellow, slowly, as the Protect asks for new batteries (6 × AA L91).',
         facts: ['hw_version: Battery', 'battery_health: on', 'battery_level: 12 %'],
         fixture: () => nestProtectFixture({ wired: false, room: 'Bedroom' }),
         setup: (h) => {
@@ -623,15 +633,24 @@ const DEVICES: Device[] = [
       },
       {
         name: 'Expired',
-        note: 'Ten years after it was made: replace it (it chirps twice a minute).',
+        note: 'Ten years after it was made: the ring pulses yellow and the card says to replace it (it chirps twice a minute).',
         facts: ['replace_by: 2025-07-17'],
         setup: (h) => h.set(nestIds().replaceBy, '2025-07-17'),
       },
       {
         name: 'Offline',
-        note: 'Not reporting to Nest: the card can’t see it, though the Protect still works on its own.',
+        note: 'Not reporting to Nest: the card can’t see it, though the Protect still works on its own. The ring stays dark for the first 48 hours.',
         facts: ['online: off'],
         setup: (h) => h.set(nestIds().online, 'off'),
+      },
+      {
+        name: 'Offline for 2 days',
+        note: 'After 48 hours without the internet the Protect’s self-test reports it, and the ring pulses yellow.',
+        facts: ['online: off for 49 h'],
+        setup: (h) => {
+          h.set(nestIds().online, 'off');
+          h.backdate(nestIds().online, 49 * 3_600_000);
+        },
       },
       {
         name: 'HomeKit bridge (Starling)',
