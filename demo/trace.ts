@@ -15,6 +15,8 @@ import { renderAqara, AQARA_REFS } from '../src/cards/aqara/render';
 import { html } from 'lit';
 import { drawScene } from '../src/cards/zooz/gl';
 import { ZOOZ_REFS, STAGE_CAM, VB as ZVB, makeCamera } from '../src/cards/zooz/model';
+import { drawScene as drawWc } from '../src/cards/tesla/gl';
+import { WC_REFS, STAGE_CAM as WC_CAM, VB as WCVB } from '../src/cards/tesla/model';
 
 const params = new URLSearchParams(location.search);
 const device = params.get('device') ?? 'levoit';
@@ -112,6 +114,16 @@ table.zooz = () => {
   return [html`<canvas id="z3d" width=${ref.w} height=${ref.h} style="width:100%;height:100%;display:block"></canvas>`, ref];
 };
 
+// The Wall Connector is a 3D model too: state.trace names a reference in WC_REFS (or `stage`, the
+// card's own view, composited); state.cam (with state.w/state.h) is a free camera for close-ups.
+if (state.cam && device === 'tesla') WC_REFS.cam = { w: state.w ?? 1200, h: state.h ?? 900, cam: makeCamera(state.cam) };
+table.tesla = () => {
+  const k = state.trace ?? 'stage';
+  const dens = Number(state.density ?? 3);
+  const ref = k === 'stage' ? { w: WCVB[0] * dens, h: WCVB[1] * dens } : WC_REFS[k];
+  return [html`<canvas id="w3d" width=${ref.w} height=${ref.h} style="width:100%;height:100%;display:block"></canvas>`, ref];
+};
+
 const [tpl, ref] = table[device]();
 host.style.width = `${ref.w}px`;
 host.style.height = `${ref.h}px`;
@@ -141,6 +153,24 @@ if (device === 'zooz') {
   }
   document.body.dataset.ms = String(Math.round(performance.now() - t0));
 }
+if (device === 'tesla') {
+  const k = state.trace ?? 'stage';
+  const cv = host.querySelector('canvas') as HTMLCanvasElement;
+  const g = cv.getContext('2d')!;
+  const st = { plugged: false, dark: false, ...state };
+  const t0 = performance.now();
+  const full = { x: 0, y: 0, w: cv.width, h: cv.height };
+  if (k === 'stage') {
+    const dens = Number(state.density ?? 3);
+    drawWc(WC_CAM, st, 'backdrop', { x: 0, y: 0, w: WCVB[0], h: WCVB[1] }, dens, g, full);
+    drawWc(WC_CAM, st, 'objects', { x: 0, y: 0, w: WCVB[0], h: WCVB[1] }, dens * 2, g, full, false);
+  } else {
+    const r = WC_REFS[k];
+    if (state.backdrop) drawWc(r.cam, st, 'backdrop', { x: 0, y: 0, w: r.w, h: r.h }, 1, g, full);
+    drawWc(r.cam, st, 'objects', { x: 0, y: 0, w: r.w, h: r.h }, 1, g, full, !state.backdrop);
+  }
+  document.body.dataset.ms = String(Math.round(performance.now() - t0));
+}
 // Camera fitting hook: render the model's silhouette for a camera and return its alpha mask.
 (window as any).zoozMask = (k: string, o: Parameters<typeof makeCamera>[0], st: Record<string, unknown> = {}) => {
   const r = ZOOZ_REFS[k];
@@ -151,6 +181,18 @@ if (device === 'zooz') {
   drawScene(makeCamera(o), { angle: 0, frost: 0, wet: 0, dark: false, ...st }, 'objects', { x: 0, y: 0, w: r.w, h: r.h }, 0.5, g, { x: 0, y: 0, w: r.w, h: r.h });
   const d = g.getImageData(0, 0, r.w, r.h).data;
   const out = new Uint8Array(r.w * r.h);
+  for (let i = 0; i < out.length; i++) out[i] = d[i * 4 + 3] > 128 ? 1 : 0;
+  return Array.from(out);
+};
+// The same for the Wall Connector: its silhouette for a camera, as an alpha mask (camera fitting).
+(window as any).wcMask = (w: number, h: number, o: Parameters<typeof makeCamera>[0], st: Record<string, unknown> = {}) => {
+  const cv = document.createElement('canvas');
+  cv.width = w;
+  cv.height = h;
+  const g = cv.getContext('2d', { willReadFrequently: true })!;
+  drawWc(makeCamera(o), { plugged: false, dark: false, ...st }, 'objects', { x: 0, y: 0, w, h }, 0.5, g, { x: 0, y: 0, w, h });
+  const d = g.getImageData(0, 0, w, h).data;
+  const out = new Uint8Array(w * h);
   for (let i = 0; i < out.length; i++) out[i] = d[i * 4 + 3] > 128 ? 1 : 0;
   return Array.from(out);
 };

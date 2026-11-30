@@ -17,7 +17,9 @@
  *    unit (pipe, valve, lever and how the lever clears the right leg).
  */
 
-export type V3 = [number, number, number];
+import { makeCamera, type Camera, type V3 } from '../../shared/space';
+
+export type { V3 };
 
 /** ¾″ type L copper: 22.22 mm outside diameter. */
 export const PIPE_R = 11.11;
@@ -120,85 +122,7 @@ export const PUDDLE_C: [number, number] = [-8, 12];
 
 // ---- cameras -------------------------------------------------------------------------------------
 
-/**
- * A pinhole camera. Stage points are in the stage's own units (viewBox for
- * the card, pixels for a reference photo). `focal` 0 means orthographic,
- * with `scale` stage units per mm.
- */
-export interface Camera {
-  eye: V3;
-  right: V3;
-  up: V3;
-  back: V3;
-  focal: number;
-  scale: number;
-  cx: number;
-  cy: number;
-}
-
-const DEG = Math.PI / 180;
-const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-
-/**
- * Camera looking at `target` from `azimuth` degrees round from the front
- * (negative = from the left) and `elevation` degrees up, `distance` mm away
- * (Infinity = orthographic). `scale` is stage units per mm at the target;
- * `at` is where the target lands on stage. `roll` tilts the image (degrees).
- */
-export function makeCamera(o: {
-  target: V3;
-  azimuth: number;
-  elevation: number;
-  distance: number;
-  scale: number;
-  at: [number, number];
-  roll?: number;
-}): Camera {
-  const az = o.azimuth * DEG;
-  const el = o.elevation * DEG;
-  const back: V3 = [Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)];
-  let right: V3 = [Math.cos(az), 0, -Math.sin(az)];
-  let up = cross(back, right);
-  if (o.roll) {
-    const r = o.roll * DEG;
-    const c = Math.cos(r);
-    const s = Math.sin(r);
-    const r2: V3 = [right[0] * c + up[0] * s, right[1] * c + up[1] * s, right[2] * c + up[2] * s];
-    up = [up[0] * c - right[0] * s, up[1] * c - right[1] * s, up[2] * c - right[2] * s];
-    right = r2;
-  }
-  const ortho = !Number.isFinite(o.distance);
-  const d = ortho ? 1200 : o.distance;
-  return {
-    eye: [o.target[0] + back[0] * d, o.target[1] + back[1] * d, o.target[2] + back[2] * d],
-    right,
-    up,
-    back,
-    focal: ortho ? 0 : o.scale * o.distance,
-    scale: o.scale,
-    cx: o.at[0],
-    cy: o.at[1],
-  };
-}
-
-/** Stage position of a model point, and its depth along the view (mm). */
-export function project(cam: Camera, p: V3): [number, number, number] {
-  const v = sub(p, cam.eye);
-  const xc = dot(v, cam.right);
-  const yc = dot(v, cam.up);
-  const zc = -dot(v, cam.back);
-  if (cam.focal > 0) return [cam.cx + (cam.focal * xc) / zc, cam.cy - (cam.focal * yc) / zc, zc];
-  return [cam.cx + cam.scale * xc, cam.cy - cam.scale * yc, zc];
-}
-
-/** Stage units per mm at a model point (perspective shrinks with distance). */
-export function scaleAt(cam: Camera, p: V3): number {
-  if (cam.focal <= 0) return cam.scale;
-  const zc = -dot(sub(p, cam.eye), cam.back);
-  return cam.focal / zc;
-}
+export { makeCamera, project, scaleAt, type Camera } from '../../shared/space';
 
 /** Stage viewBox of the card. */
 export const VB: [number, number] = [400, 360];

@@ -10,6 +10,7 @@ import { aqaraZ2mFixture, aqaraZhaFixture } from '../src/cards/aqara/fixture';
 import { zoozFixture } from '../src/cards/zooz/fixture';
 import { levelLockFixture, schlageLockFixture } from '../src/cards/lock/fixture';
 import { nestProtectFixture } from '../src/cards/nest/fixture';
+import { wallConnectorFixture } from '../src/cards/tesla/fixture';
 
 export interface DemoEntry {
   type: string;
@@ -44,6 +45,7 @@ export const DEMO_FIXTURES: DemoEntry[] = [
   { type: 'aqara-water-leak-card', fixture: aqaraZhaFixture() },
   { type: 'aqara-water-leak-card', fixture: aqaraZ2mFixture() },
   { type: 'zooz-zac36-card', fixture: zoozFixture() },
+  { type: 'tesla-wall-connector-card', fixture: wallConnectorFixture({ simulate: true }) },
   { type: 'door-lock-card', fixture: levelLockFixture() },
   {
     type: 'door-lock-card',

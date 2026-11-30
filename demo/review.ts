@@ -13,7 +13,8 @@ import { BATTERY_ID, WEATHER_ENTITY, WEIGHT_ID, WITHINGS_ACCOUNT, simulateWeighI
 import { aqaraMatterFixture, aqaraZ2mFixture, aqaraZhaFixture } from '../src/cards/aqara/fixture';
 import { zoozFixture } from '../src/cards/zooz/fixture';
 import { deadboltFixture, levelLockFixture, schlageLockFixture } from '../src/cards/lock/fixture';
-import { nestHomeKitFixture, nestIds, nestProtectFixture } from '../src/cards/nest/fixture';
+import { nestHomeKitFixture, nestIds, nestProtectFixture, nestStarlingFixture, starlingIds } from '../src/cards/nest/fixture';
+import { wallConnectorFixture, wcIds } from '../src/cards/tesla/fixture';
 import { LOCK_IMAGES } from './lock-images';
 
 interface Scenario {
@@ -57,6 +58,24 @@ const weighIns = (ms: number, every = 1): [number, (h: DemoHass, n: number) => v
 const A = 'kitchen_sink_leak_sensor';
 const Z = 'main_water_valve';
 /** Report a Titan position the way Z-Wave JS does: the switch (setting 17 off) and the "On / Open" sensor. */
+/** Put the Wall Connector in a state, with the plug, contactor, current and power that go with it. */
+const wcAt = (h: DemoHass, status: string, amps = 0, session?: string) => {
+  const W = wcIds();
+  const plugged = !['not_connected', 'booting'].includes(status);
+  h.set(W.status, status);
+  h.set(W.connected, plugged ? 'on' : 'off');
+  h.set(W.contactor, amps > 0 ? 'on' : 'off');
+  h.set(W.current, amps.toFixed(1));
+  h.set(W.ia, amps.toFixed(1));
+  h.set(W.ib, amps.toFixed(1));
+  h.set(W.power, ((241.2 * amps) / 1000).toFixed(2));
+  if (session !== undefined) h.set(W.session, session);
+  if (amps > 30) {
+    h.set(W.handleT, '96.8');
+    h.set(W.pcbT, '104.5');
+  }
+};
+
 const zoozAt = (h: DemoHass, open: boolean) => {
   h.set(`switch.${Z}`, open ? 'on' : 'off');
   h.set(`binary_sensor.${Z}_on_open`, open ? 'on' : 'off');
@@ -653,6 +672,25 @@ const DEVICES: Device[] = [
         },
       },
       {
+        name: 'Starling Home Hub (its own integration)',
+        note: 'Named “Hallway(Front Hallway)”: the Protect speaks Nest’s room, the hallway, and the card shows your label. Smoke is on or off, so an alarm shows as an emergency.',
+        facts: ['starling_home_hub', 'smoke_detected: on'],
+        fixture: () => nestStarlingFixture(),
+        setup: (h) => h.set(starlingIds().smoke, 'on'),
+      },
+      {
+        name: 'Starling · CO, silenced',
+        note: 'The CO tile and alert give the level now (85 ppm), not a peak; the silenced alarm shows as hushed.',
+        facts: ['co_concentration: 85 ppm', 'alarm_silenced: on'],
+        fixture: () => nestStarlingFixture(),
+        setup: (h) => {
+          const s = starlingIds();
+          h.set(s.co, 'on');
+          h.set(s.coLevel, '85');
+          h.set(s.silenced, 'on');
+        },
+      },
+      {
         name: 'HomeKit bridge (Starling)',
         note: 'Only smoke, CO and battery come through, so an alarm shows as an emergency; no Heads-Up, settings or power light.',
         facts: ['homekit_controller', 'smoke: on'],
@@ -926,6 +964,111 @@ const DEVICES: Device[] = [
         setup: (h) => {
           for (const id of Object.keys(h.states)) if (id.includes(Z)) h.set(id, 'unavailable');
         },
+      },
+    ],
+  },
+  {
+    id: 'tesla',
+    type: 'tesla-wall-connector-card',
+    title: 'Tesla Universal Wall Connector',
+    integration: 'Tesla Wall Connector (core, local API)',
+    blurb:
+      'A 3D model drawn with WebGL from Tesla’s datasheet (13.6 × 6.1 × 5.9 in) and installation manual, checked against the manual’s renders: it covers 98.9 % of the straight-on render’s pixels, and through a camera fitted to the cover render’s wordmark and light-bar slot (0.6 px), the unit and handle cover 95 %. The glossy white faceplate (bowed out to 150 mm, rolling back at its edges, the soft crease down to the light bar, TESLA across the top), the near-black body with its scooped top and the egg-shaped dock in its right side, the handle with its J1772 adapter in the dock, one smooth curve, its cable hanging; seen straight on, as in Tesla’s product photos. Plugged in, the handle is out and the adapter stays in the dock showing its socket. The light bar follows Tesla’s light codes: top green in standby, every green streaming while charging, blue while connected, red on a fault, all seven at start-up. A garage wall by day, a lamp at night.',
+    fixture: () => wallConnectorFixture(),
+    states: [
+      { name: 'Ready · not plugged in', note: 'The handle in its dock, the cable hanging below.', facts: ['status: not_connected', 'vehicle_connected: off'] },
+      {
+        name: 'Plugged in',
+        note: 'The handle is out of the dock and the cable runs down to the car.',
+        facts: ['status: connected', 'vehicle_connected: on'],
+        setup: (h) => wcAt(h, 'connected', 0, '0.00'),
+      },
+      {
+        name: 'Charging · 48 A',
+        note: 'Full power on a 60 A circuit: 48 A at 240 V, 11.5 kW.',
+        facts: ['status: charging', 'contactor_closed: on', 'vehicle_current: 47.6 A'],
+        setup: (h) => wcAt(h, 'charging', 47.6, '12.41'),
+      },
+      {
+        name: 'Charging · reduced',
+        note: 'The Wall Connector is limiting the current.',
+        facts: ['status: charging_reduced', 'vehicle_current: 24 A'],
+        setup: (h) => wcAt(h, 'charging_reduced', 24, '31.07'),
+      },
+      {
+        name: 'Waiting for the car',
+        note: 'Plugged in but the car isn’t asking for power, for example while it waits for its scheduled start.',
+        facts: ['status: waiting_car', 'contactor_closed: off'],
+        setup: (h) => wcAt(h, 'waiting_car', 0, '0.00'),
+      },
+      {
+        name: 'Charging finished',
+        note: 'The car is full; the session’s energy stays until the next plug-in.',
+        facts: ['status: charging_finished', 'session_energy: 38.2 kWh'],
+        setup: (h) => wcAt(h, 'charging_finished', 0, '38.20'),
+      },
+      {
+        name: 'A session',
+        note: 'Plugged in, charging, finished and unplugged every few seconds, to watch the handle and the light bar change.',
+        facts: ['status cycles every 4 s'],
+        pulse: [
+          4000,
+          (h, n) => {
+            const k = n % 4;
+            if (k === 0) wcAt(h, 'not_connected');
+            if (k === 1) wcAt(h, 'connected', 0, '0.00');
+            if (k === 2) wcAt(h, 'charging', 47.6, '6.12');
+            if (k === 3) wcAt(h, 'charging_finished', 0, '24.80');
+          },
+        ],
+      },
+      {
+        name: 'Fault',
+        note: 'The Wall Connector reports an error and stops charging.',
+        facts: ['status: error'],
+        setup: (h) => wcAt(h, 'error', 0),
+      },
+      { name: 'Starting up', note: 'Just after power-on.', facts: ['status: booting'], setup: (h) => wcAt(h, 'booting') },
+      {
+        name: 'Offline',
+        note: 'Home Assistant can’t reach it over Wi-Fi: the readings are unavailable.',
+        facts: ['all entities: unavailable'],
+        setup: (h) => {
+          for (const id of Object.values(wcIds())) h.set(id, 'unavailable');
+        },
+      },
+      {
+        name: 'Faceplate · Midnight Silver Metallic',
+        note: 'One of Tesla’s colour-matched glass faceplates: the paint under the glass, its metallic flake catching the light, the wordmark in polished silver.',
+        facts: ['faceplate: midnight_silver'],
+        config: { faceplate: 'midnight_silver' },
+      },
+      {
+        name: 'Faceplate · Deep Blue Metallic',
+        note: 'Charging, the greens streaming through the slot.',
+        facts: ['faceplate: deep_blue', 'status: charging'],
+        config: { faceplate: 'deep_blue' },
+        setup: (h) => wcAt(h, 'charging', 47.6, '12.41'),
+      },
+      {
+        name: 'Faceplate · Red Multi-Coat',
+        note: 'Tesla’s name works too: faceplate: Red Multi-Coat.',
+        facts: ['faceplate: Red Multi-Coat'],
+        config: { faceplate: 'Red Multi-Coat' },
+      },
+      {
+        name: 'Faceplate · Solid Black',
+        note: 'Waiting for the car: the blue LED through the slot.',
+        facts: ['faceplate: black', 'status: waiting_car'],
+        config: { faceplate: 'black' },
+        setup: (h) => wcAt(h, 'waiting_car', 0, '0.00'),
+      },
+      {
+        name: 'Still image · charging',
+        note: 'animations: false (or reduced motion): the light bar shown lit, nothing moves.',
+        facts: ['animations: false', 'status: charging'],
+        config: { animations: false },
+        setup: (h) => wcAt(h, 'charging', 47.6, '12.41'),
       },
     ],
   },

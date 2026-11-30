@@ -10,6 +10,7 @@ import { WithingsBodyPlusCard } from './cards/withings/card';
 import { AqaraWaterLeakCard } from './cards/aqara/card';
 import { ZoozZac36Card } from './cards/zooz/card';
 import { NestProtectCard } from './cards/nest/card';
+import { TeslaWallConnectorCard } from './cards/tesla/card';
 import { DoorLockCard } from './cards/lock/card';
 import { DoorLockCardEditor } from './cards/lock/editor';
 
@@ -425,7 +426,7 @@ export const CARDS: CardDef[] = [
     description:
       'Animated Google Nest Protect (2nd gen) smoke and CO alarm (Nest Protect integration): the light ring pulses red, yellow, blue or green as the Protect does, smoke drifts along the ceiling, and its spoken messages.',
     editor: {
-      integrations: ['nest_protect', 'homekit_controller'],
+      integrations: ['nest_protect', 'starling_home_hub', 'homekit_controller'],
       roles: [
         { name: 'smoke', label: 'Smoke status', domain: ['binary_sensor'] },
         { name: 'co', label: 'CO status', domain: ['binary_sensor'] },
@@ -439,6 +440,7 @@ export const CARDS: CardDef[] = [
         { name: 'line_power', label: 'Line power (wired Protects)', domain: ['binary_sensor'] },
         { name: 'replace_by', label: 'Replace by', domain: ['sensor'] },
         { name: 'co_peak', label: 'CO previous peak', domain: ['sensor'] },
+        { name: 'co_level', label: 'CO level now (ppm)', domain: ['sensor'] },
         { name: 'manual_test', label: 'Last manual test (disabled by default)', domain: ['sensor'] },
         { name: 'removed', label: 'Removed from base (disabled by default)', domain: ['binary_sensor'] },
         { name: 'pathlight', label: 'Pathlight switch', domain: ['switch'] },
@@ -449,6 +451,50 @@ export const CARDS: CardDef[] = [
         { name: 'brightness', label: 'Night light brightness', domain: ['select'] },
       ],
       labels: { device: 'Nest Protect' },
+    },
+  },
+  {
+    type: 'tesla-wall-connector-card',
+    ctor: TeslaWallConnectorCard,
+    name: 'Tesla Universal Wall Connector',
+    description:
+      'Animated Tesla Universal Wall Connector (Tesla Wall Connector integration): a ray-traced 3D model on the garage wall, its light bar, the handle in its dock or out to the car, live power and session energy.',
+    editor: {
+      integrations: ['tesla_wall_connector'],
+      roles: [
+        { name: 'status', label: 'Status', domain: ['sensor'] },
+        { name: 'connected', label: 'Vehicle connected', domain: ['binary_sensor'] },
+        { name: 'contactor', label: 'Contactor closed', domain: ['binary_sensor'] },
+        { name: 'power', label: 'Total power', domain: ['sensor'] },
+        { name: 'session', label: 'Session energy', domain: ['sensor'] },
+        { name: 'lifetime', label: 'Lifetime energy', domain: ['sensor'] },
+        { name: 'current', label: 'Vehicle current', domain: ['sensor'] },
+        { name: 'grid_v', label: 'Grid voltage', domain: ['sensor'] },
+        { name: 'grid_hz', label: 'Grid frequency', domain: ['sensor'] },
+        { name: 'handle_temp', label: 'Handle temperature', domain: ['sensor'] },
+        { name: 'pcb_temp', label: 'PCB temperature', domain: ['sensor'] },
+        { name: 'mcu_temp', label: 'MCU temperature', domain: ['sensor'] },
+        { name: 'rssi', label: 'Wi-Fi RSSI', domain: ['sensor'] },
+      ],
+      extra: [
+        {
+          name: 'faceplate',
+          selector: {
+            select: {
+              mode: 'dropdown',
+              options: [
+                { value: 'white', label: 'White glass (as it comes)' },
+                { value: 'midnight_silver', label: 'Midnight Silver Metallic' },
+                { value: 'deep_blue', label: 'Deep Blue Metallic' },
+                { value: 'red', label: 'Red Multi-Coat' },
+                { value: 'black', label: 'Solid Black' },
+              ],
+            },
+          },
+        },
+      ],
+      labels: { device: 'Wall Connector', faceplate: 'Faceplate' },
+      helpers: { faceplate: "Tesla's colour-matched glass faceplates, or the white one it comes with." },
     },
   },
   {

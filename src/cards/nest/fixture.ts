@@ -266,3 +266,65 @@ export function nestHomeKitFixture(): DemoFixture {
     ],
   };
 }
+
+/**
+ * A Nest Protect through the Starling Home Hub's own integration
+ * (ThomasLomas/ha-starlinghomehub, domain `starling_home_hub`), with the
+ * entities it makes for a smoke and CO detector: plain names, no translation
+ * keys. Starling names the device "Room(label)": the room Nest knows it by,
+ * then the label you gave it. It reports smoke and CO as on or off (no
+ * Heads-Up), the CO level now in ppm, a silenced alarm, the battery's status,
+ * whether the Protect is online and, on wired Protects, occupancy.
+ */
+export interface StarlingFixtureOptions {
+  /** Nest's room for it (spoken by the Protect). */
+  room?: string;
+  /** Your label for it. */
+  label?: string;
+  wired?: boolean;
+}
+
+export const starlingIds = (room = 'Hallway', label = 'Front Hallway') => {
+  const b = `${room}_${label}`.toLowerCase().replace(/[^a-z0-9]+/g, '_');
+  return {
+    smoke: `binary_sensor.${b}_smoke_detected`,
+    co: `binary_sensor.${b}_carbon_monoxide_detected`,
+    silenced: `binary_sensor.${b}_alarm_silenced`,
+    coLevel: `sensor.${b}_carbon_monoxide_concentration`,
+    battery: `binary_sensor.${b}_battery_status`,
+    online: `binary_sensor.${b}_is_online`,
+    occupancy: `binary_sensor.${b}_occupancy_detected`,
+  };
+};
+
+export function nestStarlingFixture(opts: StarlingFixtureOptions = {}): DemoFixture {
+  const room = opts.room ?? 'Hallway';
+  const label = opts.label ?? 'Front Hallway';
+  const ids = starlingIds(room, label);
+  const name = `${room}(${label})`;
+  const n = (s: string) => `${name} ${s}`;
+  const diag = { entity_category: 'diagnostic' as const };
+  const entities: DemoEntity[] = [
+    { entity_id: ids.smoke, state: 'off', attributes: { friendly_name: n('Smoke Detected'), device_class: 'smoke' } },
+    { entity_id: ids.co, state: 'off', attributes: { friendly_name: n('Carbon Monoxide Detected'), device_class: 'carbon_monoxide' } },
+    { entity_id: ids.silenced, state: 'off', attributes: { friendly_name: n('Alarm Silenced'), device_class: 'safety' } },
+    {
+      entity_id: ids.coLevel,
+      state: '0',
+      attributes: { friendly_name: n('Carbon Monoxide Concentration'), device_class: 'carbon_monoxide', unit_of_measurement: 'ppm', state_class: 'measurement' },
+    },
+    { entity_id: ids.battery, state: 'off', attributes: { friendly_name: n('Battery Status'), device_class: 'battery' }, reg: diag },
+    { entity_id: ids.online, state: 'on', attributes: { friendly_name: n('Is Online'), device_class: 'connectivity' }, reg: diag },
+  ];
+  if (opts.wired ?? true) {
+    entities.push({ entity_id: ids.occupancy, state: 'off', attributes: { friendly_name: n('Occupancy Detected'), device_class: 'occupancy' } });
+  }
+  return {
+    platform: 'starling_home_hub',
+    device: demoDevice(`demo_starling_${room}_${label}`.toLowerCase().replace(/[^a-z0-9]+/g, '_'), 'Google', 'Nest Protect', name, {
+      serial_number: '06AA01AC000000AB',
+      area_id: label.toLowerCase().replace(/[^a-z0-9]+/g, '_'),
+    }),
+    entities,
+  };
+}

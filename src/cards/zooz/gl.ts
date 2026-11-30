@@ -1,4 +1,5 @@
 import { DRIP_AT, FLOOR_Y, FORK_LIFT, HOUSING, LEVER, PIPE_R, PROBE, PROBE_AXES, VALVE, WALL_Z, BUTTON, probePoint, type Camera, type V3 } from './model';
+import { f, smoothPath, tube, v3 } from '../../shared/space';
 
 /**
  * The scene is ray-marched on the GPU: one signed-distance model of the
@@ -12,98 +13,6 @@ import { DRIP_AT, FLOOR_Y, FORK_LIFT, HOUSING, LEVER, PIPE_R, PROBE, PROBE_AXES,
  * there and copied into the card's own 2D canvas, so any number of cards stay
  * within the browser's context limit.
  */
-
-const f = (n: number): string => {
-  const s = n.toFixed(4).replace(/0+$/, '');
-  return s.endsWith('.') ? `${s}0` : s;
-};
-const v3 = (p: readonly number[]) => `vec3(${f(p[0])}, ${f(p[1])}, ${f(p[2])})`;
-
-/**
- * Smooth path through control points, as straight pieces for the tube below. The curve is a
- * centripetal Catmull-Rom spline, which neither overshoots nor kinks where the points are unevenly
- * spaced. It is sampled finely (never below minY, so a cable easing onto the floor rests on it),
- * then a corner is kept only once the curve has turned maxTurn degrees since the last one: many
- * short pieces round a bend, one long piece along a straight run.
- */
-function smoothPath(ctrl: V3[], minY = -Infinity, maxTurn = 3): V3[] {
-  const n = ctrl.length;
-  const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-  const lerp = (a: V3, b: V3, ta: number, tb: number, t: number): V3 => {
-    const k = (t - ta) / (tb - ta);
-    return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
-  };
-  const len = (a: V3) => Math.hypot(a[0], a[1], a[2]);
-  // beyond each end, a point mirrored through it, so the ends leave along their first span
-  const at = (i: number): V3 => {
-    if (i < 0) return sub(ctrl[0], sub(ctrl[1], ctrl[0]));
-    if (i >= n) return sub(ctrl[n - 1], sub(ctrl[n - 2], ctrl[n - 1]));
-    return ctrl[i];
-  };
-  const dense: V3[] = [];
-  for (let i = 0; i < n - 1; i++) {
-    const [p0, p1, p2, p3] = [at(i - 1), at(i), at(i + 1), at(i + 2)];
-    const t0 = 0;
-    const t1 = t0 + Math.sqrt(len(sub(p1, p0)));
-    const t2 = t1 + Math.sqrt(len(sub(p2, p1)));
-    const t3 = t2 + Math.sqrt(len(sub(p3, p2)));
-    const steps = Math.max(8, Math.ceil(len(sub(p2, p1)) / 0.4));
-    for (let k = 0; k < steps; k++) {
-      const t = t1 + ((t2 - t1) * k) / steps;
-      const a1 = lerp(p0, p1, t0, t1, t);
-      const a2 = lerp(p1, p2, t1, t2, t);
-      const a3 = lerp(p2, p3, t2, t3, t);
-      const q = lerp(lerp(a1, a2, t0, t2, t), lerp(a2, a3, t1, t3, t), t1, t2, t);
-      dense.push([q[0], Math.max(q[1], minY), q[2]]);
-    }
-  }
-  dense.push(ctrl[n - 1]);
-  const dir = (a: V3, b: V3): V3 => {
-    const d = sub(b, a);
-    const l = len(d) || 1;
-    return [d[0] / l, d[1] / l, d[2] / l];
-  };
-  const cosMax = Math.cos((maxTurn * Math.PI) / 180);
-  const out: V3[] = [dense[0]];
-  let ref = dir(dense[0], dense[1]);
-  for (let i = 1; i < dense.length - 1; i++) {
-    const d = dir(dense[i], dense[i + 1]);
-    if (d[0] * ref[0] + d[1] * ref[1] + d[2] * ref[2] < cosMax) {
-      out.push(dense[i]);
-      ref = d;
-    }
-  }
-  out.push(dense[dense.length - 1]);
-  return out;
-}
-
-/**
- * GLSL for a tube along a path: distance to the nearest piece minus the radius, inside a bounding
- * box. The pieces are tested in short runs, each skipped when its own box is farther than the
- * nearest piece found so far, so a finely curved cable costs little more than a coarse one.
- */
-function tube(name: string, pts: V3[], r: number): string {
-  const box = (list: V3[]) => {
-    const lo = [Infinity, Infinity, Infinity];
-    const hi = [-Infinity, -Infinity, -Infinity];
-    for (const p of list) for (let i = 0; i < 3; i++) (lo[i] = Math.min(lo[i], p[i])), (hi[i] = Math.max(hi[i], p[i]));
-    return { c: lo.map((l, i) => (l + hi[i]) / 2), h: lo.map((l, i) => (hi[i] - l) / 2) };
-  };
-  const all = box(pts);
-  const runs: string[] = [];
-  for (let i = 0; i < pts.length - 1; i += 8) {
-    const run = pts.slice(i, Math.min(pts.length, i + 9));
-    const b = box(run);
-    const segs = run.slice(1).map((p, k) => `    d = min(d, sdSeg(p, ${v3(run[k])}, ${v3(p)}));`).join('\n');
-    runs.push(`  if (sdBox(p - ${v3(b.c)}, ${v3(b.h)}) < d) {\n${segs}\n  }`);
-  }
-  return `float ${name}Box(vec3 p) { return sdBox(p - ${v3(all.c)}, ${v3(all.h.map((h) => h + r + 1))}); }
-float ${name}(vec3 p) {
-  float d = 1e5;
-${runs.join('\n')}
-  return d - ${f(r)};
-}`;
-}
 
 // The Titan's lead leaves the back of the left leg, runs back and left behind the left clamp, sags
 // onto the floor beside it and runs off along the floor.

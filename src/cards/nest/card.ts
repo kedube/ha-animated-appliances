@@ -43,6 +43,7 @@ type Role =
   | 'line_power'
   | 'replace_by'
   | 'co_peak'
+  | 'co_level'
   | 'manual_test'
   | 'removed'
   | 'pathlight'
@@ -63,8 +64,11 @@ type Hazard = 'smoke' | 'co' | 'heat';
 const LEVELS: Level[] = ['ok', 'testing', 'warning', 'emergency'];
 const RANK: Record<Level, number> = { ok: 0, testing: 1, warning: 2, emergency: 3 };
 
-/** The Protect platforms: the Nest Protect custom integration, or a HomeKit bridge (Starling Home Hub). */
-const PLATFORMS = ['nest_protect', 'homekit_controller'];
+/**
+ * The Protect platforms: the Nest Protect custom integration, the Starling Home
+ * Hub's own integration, or a Starling hub bridged through HomeKit.
+ */
+const PLATFORMS = ['nest_protect', 'starling_home_hub', 'homekit_controller'];
 /** Nest's model codes are Topaz-1.x (1st gen, 2013) and Topaz-2.x (2nd gen, 2015). */
 const PROTECT = /topaz|nest protect/;
 
@@ -223,7 +227,8 @@ export class NestProtectCard extends ApplianceCard<Role, NestConfig> {
     heat: { domains: ['binary_sensor'], keys: ['heat_status'], deviceClasses: ['heat'], patterns: [/heat_status$/] },
     smoke_state: { domains: ['sensor'], keys: ['smoke_status_sensor'], patterns: [/smoke_alarm_state$/] },
     co_state: { domains: ['sensor'], keys: ['co_status_sensor'], patterns: [/co_alarm_state$/] },
-    hushed: { domains: ['binary_sensor'], keys: ['hushed_state'], patterns: [/alarm_hushed$/, /hushed/], names: [/hush/i] },
+    // Nest Protect's "Alarm hushed"; Starling's "Alarm Silenced"
+    hushed: { domains: ['binary_sensor'], keys: ['hushed_state'], patterns: [/alarm_hushed$/, /hushed/, /alarm_silenced$/], names: [/hush/i, /silenced/i] },
     online: { domains: ['binary_sensor'], keys: ['is_online'], deviceClasses: ['connectivity'], patterns: [/_online$/] },
     battery: { domains: ['sensor'], keys: ['battery_level'], deviceClasses: ['battery'], units: ['%'], patterns: [/battery(_level)?$/] },
     battery_health: {
@@ -234,7 +239,15 @@ export class NestProtectCard extends ApplianceCard<Role, NestConfig> {
     },
     line_power: { domains: ['binary_sensor'], keys: ['line_power_present'], deviceClasses: ['power', 'plug'], patterns: [/line_power$/] },
     replace_by: { domains: ['sensor'], keys: ['replace_by_date_utc_secs'], deviceClasses: ['date'], patterns: [/replace_by$/] },
-    co_peak: { domains: ['sensor'], keys: ['co_previous_peak'], deviceClasses: ['carbon_monoxide'], units: ['ppm'], patterns: [/co_previous_peak$/] },
+    // Only a real previous-peak sensor: Starling's CO sensor is the level now (co_level, below).
+    co_peak: { domains: ['sensor'], keys: ['co_previous_peak'], units: ['ppm'], patterns: [/co_previous_peak$/, /_peak$/], names: [/peak/i] },
+    co_level: {
+      domains: ['sensor'],
+      deviceClasses: ['carbon_monoxide'],
+      units: ['ppm'],
+      patterns: [/carbon_monoxide_concentration$/, /co_level$/],
+      filter: (c) => !/peak/.test(c.objectId) && c.reg?.translation_key !== 'co_previous_peak',
+    },
     manual_test: { domains: ['sensor'], keys: ['latest_manual_test_end_utc_secs'], patterns: [/last_manual_test$/] },
     removed: { domains: ['binary_sensor'], keys: ['removed_from_base'], patterns: [/removed_from_base$/] },
     pathlight: { domains: ['switch'], keys: ['night_light_enable'], patterns: [/_pathlight$/] },
@@ -437,15 +450,34 @@ export class NestProtectCard extends ApplianceCard<Role, NestConfig> {
     return since !== undefined && Date.now() - since >= OFFLINE_YELLOW_MS;
   }
 
-  /** "Hallway" from "Nest Protect (Hallway)", else the area, else the device name. */
-  private room(): string {
+  /**
+   * The room, as the integrations name the device: "Nest Protect (Hallway)"
+   * (Nest Protect), or "Hallway(Downstairs Hallway)" (Starling: Nest's room,
+   * then your own label). Without brackets, the area, else the device name.
+   */
+  private deviceNames(): { label: string; before?: string } {
     const h = this.h;
     const dev = this.deviceId ? h?.devices?.[this.deviceId] : undefined;
     const name = dev?.name_by_user || dev?.name || '';
-    const m = /\(([^)]+)\)\s*$/.exec(name);
-    if (m) return m[1];
+    const m = /^(.*?)\s*\(([^)]+)\)\s*$/.exec(name);
+    if (m) return { label: m[2].trim(), before: m[1].trim() };
     const area = dev?.area_id ? h?.areas?.[dev.area_id]?.name : undefined;
-    return area || name.replace(/nest protect/i, '').trim() || 'here';
+    return { label: area || name.replace(/nest protect/i, '').trim() || 'here' };
+  }
+
+  /** The room to show: the label in brackets ("Downstairs Hallway", or "Hallway" from "Nest Protect (Hallway)"). */
+  private room(): string {
+    return this.deviceNames().label;
+  }
+
+  /**
+   * The room the Protect speaks: the one Nest knows it by. That is the name
+   * before the brackets in Starling's "Hallway(Downstairs Hallway)", or the
+   * one in the brackets in "Nest Protect (Hallway)".
+   */
+  private spokenRoom(): string {
+    const n = this.deviceNames();
+    return n.before && !/nest protect/i.test(n.before) ? n.before : n.label;
   }
 
   private hazardName(z: Hazard, long = false): string {
@@ -561,12 +593,14 @@ export class NestProtectCard extends ApplianceCard<Role, NestConfig> {
     const room = this.room();
     const z = this.hazards();
     const peak = this.num('co_peak');
+    const level = this.num('co_level');
+    const coNow = peak ? ` (peak ${this.fmt(peak)} ppm)` : level ? ` (${this.fmt(level)} ppm now)` : '';
     if (m === 'emergency') {
       if (z.includes('co')) {
         out.push({
           icon: mdiMoleculeCo,
           tone: 'error',
-          text: `Emergency: carbon monoxide in the ${room}${peak ? ` (peak ${this.fmt(peak)} ppm)` : ''}. Get everyone into fresh air and call the fire department; don't go back in until it's checked.`,
+          text: `Emergency: carbon monoxide in the ${room}${coNow}. Get everyone into fresh air and call the fire department; don't go back in until it's checked.`,
         });
       }
       if (z.includes('smoke') || z.includes('heat')) {
@@ -670,12 +704,14 @@ export class NestProtectCard extends ApplianceCard<Role, NestConfig> {
     });
     if (this.ent('co')) {
       const peak = this.num('co_peak');
+      const level = this.num('co_level');
+      const subs = [level !== undefined ? `${this.fmt(level)} ppm now` : '', peak !== undefined ? `Peak ${this.fmt(peak)} ppm` : ''].filter(Boolean);
       out.push({
         key: 'co',
         icon: mdiMoleculeCo,
         label: 'CO',
         value: off ? '—' : word[lv.co],
-        sub: peak !== undefined ? `Peak ${this.fmt(peak)} ppm` : undefined,
+        sub: subs.length ? subs.join(' · ') : undefined,
         tone: off ? undefined : tone(lv.co),
         entity: this.eid('co_state') ?? this.eid('co'),
       });
@@ -760,7 +796,8 @@ export class NestProtectCard extends ApplianceCard<Role, NestConfig> {
     const word: Record<Level, string> = { ok: 'OK', testing: 'testing', warning: 'Heads-Up', emergency: 'alarm' };
     const cap2 = m === 'offline' ? 'No reports' : `Smoke ${word[lv.smoke]} · CO ${word[lv.co]}`;
     // What the Protect says, in its own words (back label and Google's help).
-    const where = SPOKEN_ROOMS.has(room.toLowerCase()) ? ` in the ${room.toLowerCase()}` : '';
+    const spoken = this.spokenRoom().toLowerCase();
+    const where = SPOKEN_ROOMS.has(spoken) ? ` in the ${spoken}` : '';
     const what = (h: Hazard) => (h === 'co' ? 'carbon monoxide' : h === 'smoke' ? 'smoke' : 'heat');
     const cleared = m === 'standby' ? this.clearing() : undefined;
     let voice: string | undefined;

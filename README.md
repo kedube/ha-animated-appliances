@@ -1,6 +1,6 @@
 # Animated Appliances for Home Assistant
 
-True-to-life, animated dashboard cards for specific devices. Each card draws the real product: its shape, materials, display and indicator lights. The drawing moves with the device's live state: mist rising from the humidifier, warm air leaving the dehumidifier, the Dyson loop turning as it oscillates, the meter's test LED pulsing at the actual load, the TV screen powering on, the heat alarm's LED flashing, the Nest Protect's light ring pulsing as it warns, the water valve's lever turning, the scale's display playing each weigh-in, a puddle spreading round the leak sensor, and a lock's thumbturn turning as it locks.
+True-to-life, animated dashboard cards for specific devices. Each card draws the real product: its shape, materials, display and indicator lights. The drawing moves with the device's live state: mist rising from the humidifier, warm air leaving the dehumidifier, the Dyson loop turning as it oscillates, the meter's test LED pulsing at the actual load, the TV screen powering on, the heat alarm's LED flashing, the Nest Protect's light ring pulsing as it warns, the water valve's lever turning, the Wall Connector's light bar streaming as the car charges, the scale's display playing each weigh-in, a puddle spreading round the leak sensor, and a lock's thumbturn turning as it locks.
 
 ![All cards, dark theme](docs/screenshots/showcase-dark.png)
 
@@ -13,10 +13,11 @@ True-to-life, animated dashboard cards for specific devices. Each card draws the
 | `custom:ac250-gas-meter-card` | Honeywell / American Meter AC-250 (optional Itron ERT) | National Grid US + Viessmann **ViCare** (core) | Pointer index calibrated to your meter that turns as gas burns and replays the day's use, ½-ft³ and 2-ft³ test dials spin with live burner modulation, daily therms history |
 | `custom:samsung-s95b-card` | Samsung S95BA / S95BD QD-OLED | `samsungtv`, `smartthings` or [`samsungtv_smart`](https://github.com/ollo69/ha-samsungtv-smart) | Power-on bloom, app splash or live-TV banner, animated QD-OLED wallpaper whose colours spill onto the wall around the TV, volume and input on-screen displays |
 | `custom:kidde-hd135f-card` | Kidde HD135F heat alarm (135 °F, 120 V with 9 V backup) | Whatever reports it: a Zooz ZEN17 input on a Kidde SM120X relay (Z-Wave JS), a Zooz ZEN55 signal sensor, a sound listener, or a [Kidde HomeSafe](https://github.com/tache/homeassistant-kidde) alarm on the same interconnect | Green AC LED, red LED at its real standby and alarm cadence, horn indicator, faint hot air drifting along the ceiling with the temperature, guided weekly test |
-| `custom:nest-protect-card` | Google Nest Protect (2nd gen) smoke and CO alarm, wired or battery | [Nest Protect](https://github.com/iMicknl/ha-nest-protect) (`nest_protect`), or a HomeKit bridge such as the Starling Home Hub | The light ring pulses red, yellow, blue or green as the Protect's does, smoke drifts along the ceiling, the Protect's spoken message and horn pattern, the wired power light, guided test |
+| `custom:nest-protect-card` | Google Nest Protect (2nd gen) smoke and CO alarm, wired or battery | [Nest Protect](https://github.com/iMicknl/ha-nest-protect) (`nest_protect`), or a Starling Home Hub through [its own integration](https://github.com/ThomasLomas/ha-starlinghomehub) (`starling_home_hub`) or HomeKit | The light ring pulses red, yellow, blue or green as the Protect's does, smoke drifts along the ceiling, the Protect's spoken message and horn pattern, the wired power light, guided test |
 | `custom:withings-body-plus-card` | Withings Body+ (WBS05) smart scale, black or white | Home Assistant **Withings** (core) | The dot-matrix display plays each new weigh-in: backlight up, the weight settling and locking with a blink, your name, then body composition, weight trend, weather and steps screens, and a fade to dark |
 | `custom:aqara-water-leak-card` | Aqara Water Leak Sensor (SJCGQ11LM, T1 SJCGQ12LM, E1 SJCGQ13LM) | **ZHA** (core), Zigbee2MQTT, or an Aqara hub through HomeKit or Matter | Drops falling from above, a puddle that spreads from where they land until it surrounds the sensor, ripples, the room and the sensor mirrored in the water, the water receding when it reports dry, the blue LED blinking on Identify |
 | `custom:zooz-zac36-card` | Zooz Titan ZAC36 water valve actuator (also the ZAC36 LR) | Home Assistant **Z-Wave JS** (core) | A 3D model of the Titan on its valve: the handle, fork and drive sleeve turn their quarter turn over the real ~6 s with their shadows, the status LED breathes green or yellow while it moves and blinks red on a leak, water drips from the valve's joint into a puddle that mirrors the valve, frost forms on the pipe in a freeze alarm |
+| `custom:tesla-wall-connector-card` | Tesla Universal Wall Connector (a Gen 3 works too) | Home Assistant **Tesla Wall Connector** (core) | A 3D model of the unit on a garage wall, with the white faceplate or one of Tesla's colour-matched ones: seen straight on as in Tesla's product photos, the handle in its dock with its cable hanging, or out to the car with the J1772 adapter left in the dock; the light bar in Tesla's codes (green standby, greens streaming while charging, blue while connected, red on a fault); live power and session energy |
 | `custom:door-lock-card` | Level Lock Pro, Schlage Encode Plus (Century or Camelot), or any lock as a generic deadbolt | Any `lock` entity: **Matter**, **Schlage** (core), Z-Wave JS… | The thumbturn or key plug turns on a spring and lands with a jolt and a glint, the status ring and the keypad's lock key change colour, a jam shakes; or your own pictures for each state |
 
 Every card adapts to light and dark themes and honours the system's reduce-motion setting. The appliance cards switch to a side-by-side layout when they are wide, and stop animating while they are off screen or the tab is hidden; the door lock card has layouts of its own (vertical, horizontal, compact).
@@ -282,7 +283,10 @@ type: custom:nest-protect-card
 device: <the "Nest Protect (Hallway)" device>   # auto-detected
 ```
 
-* **Integration:** Google's own Nest integration can't see the Protect (Google's Device Access API has no smoke alarms). Use the [Nest Protect](https://github.com/iMicknl/ha-nest-protect) custom integration: it makes one device per Protect, named *Nest Protect (room)* with model *Topaz-2.x*, and the card finds its entities by the integration's keys. A Protect bridged by a Starling Home Hub through the HomeKit Device integration works too, with less: only smoke, CO and the battery come through that way, without Heads-Up warnings or tests.
+* **Integration:** Google's own Nest integration can't see the Protect (Google's Device Access API has no smoke alarms). Use one of these:
+  * The [Nest Protect](https://github.com/iMicknl/ha-nest-protect) custom integration (`nest_protect`). It makes one device per Protect, named *Nest Protect (room)* with model *Topaz-2.x*, and the card finds its entities by the integration's keys.
+  * A Starling Home Hub through [its own integration](https://github.com/ThomasLomas/ha-starlinghomehub) (`starling_home_hub`). It names each Protect *Room(your label)*, as in *Hallway(Downstairs Hallway)*. Smoke and CO come through as on or off, so there are no Heads-Up warnings or tests. The card also gets a silenced alarm, the CO level now (shown on the CO tile), the battery's status and whether the Protect is online.
+  * A Starling Home Hub through the HomeKit Device integration. This gives only smoke, CO and the battery.
 * **The drawing:** traced from Google's straight-on photo, as you see the Protect from below on the ceiling. The face is a 134.6 mm square with 34 mm corners. Its grille of 1,683 holes is in rings of 80, every other ring half a step round, the holes widening outward and shrinking along the rim; laid over the photo, all but one sit on a hole there. Then the 54 mm button with its raised wordmark, the light ring's lens with the two-language warning printed round it, and on wired Protects the green power light at 12 o'clock: steady on line power, one blink a minute on the backup batteries. A 1st-generation Protect (Topaz-1.x) works too, drawn as the 2nd.
 * **The light ring** uses the Protect's colours as Google's help and its back label describe them:
 
@@ -296,13 +300,13 @@ device: <the "Nest Protect (Hallway)" device>   # auto-detected
   | Dark | The rest of the time, as on the Protect |
 
   Two of the Protect's glows need the room to go dark, which Home Assistant can't see, so the card doesn't draw them: the green Nightly Promise when you turn the lights off, and the white Pathlight when you walk under it in the dark. Google gives no pulse speeds; the card pulses about every two seconds, and every four for attention.
-* **Alarms:** in a Heads-Up a light haze of smoke drifts along the ceiling, in a smoke emergency a thick one; carbon monoxide is invisible, so a CO alarm has none. The card shows what the Protect says ("Heads-Up. There's smoke in the hallway. The alarm may sound.", "Emergency. There's carbon monoxide in the hallway. Move to fresh air.") and its horn: three long beeps for smoke, four short for CO. The Protect names the room only if it has one of Nest's standard room names, and the card does the same. The integration's *Smoke alarm state* and *CO alarm state* sensors tell a Heads-Up from an emergency; with only the on/off sensors (a HomeKit bridge), every alarm shows as an emergency.
+* **Alarms:** in a Heads-Up a light haze of smoke drifts along the ceiling, in a smoke emergency a thick one; carbon monoxide is invisible, so a CO alarm has none. The card shows what the Protect says ("Heads-Up. There's smoke in the hallway. The alarm may sound.", "Emergency. There's carbon monoxide in the hallway. Move to fresh air.") and its horn: three long beeps for smoke, four short for CO. The Protect names the room only if it has one of Nest's standard room names, and the card does the same. With Starling's *Room(your label)* names, it speaks the room before the brackets, the one Nest knows, and shows your label. The integration's *Smoke alarm state* and *CO alarm state* sensors tell a Heads-Up from an emergency; with only the on/off sensors (a Starling hub), every alarm shows as an emergency.
 * **Hushing:** press the Protect's button ("Smoke alarm silenced."). A Heads-Up can always be hushed; a smoke emergency only while the smoke isn't too thick. The integration has no hush or test button, so the card can't hush or test the Protect itself.
 * **Testing:** the back label says to test weekly: press the button once ("Ready in the hallway. Press to test."), then again for the Safety Checkup, when the ring pulses blue and the horn sounds. The card's **Test** chip waits up to 2 minutes for the test to reach Home Assistant and says whether it did.
 * **Settings:** chips turn the Pathlight (and, on wired Protects, *Always on*), the Nightly Promise, Heads-Up and Steam Check on and off, and set the Pathlight's brightness: the integration's configuration entities.
 * **Batteries and power:** battery Protects take 6 Energizer Ultimate Lithium AA (L91), wired ones 3 as backup. The card warns when the Protect reports its batteries low or loses line power.
 * **Replace by:** 10 years after it was made (on the back label, and the integration's *Replace by* sensor). The card warns from 3 months before, as Google's reminders do. After that the Protect chirps twice a minute.
-* **Roles:** `smoke`, `co`, `heat`, `smoke_state`, `co_state`, `hushed`, `online`, `battery`, `battery_health`, `line_power`, `replace_by`, `co_peak`, `manual_test`, `removed`, `pathlight`, `pathlight_always`, `nightly_promise`, `heads_up`, `steam_check`, `brightness`.
+* **Roles:** `smoke`, `co`, `heat`, `smoke_state`, `co_state`, `hushed`, `online`, `battery`, `battery_health`, `line_power`, `replace_by`, `co_peak` (the Nest Protect integration's previous peak), `co_level` (CO now, from Starling), `manual_test`, `removed`, `pathlight`, `pathlight_always`, `nightly_promise`, `heads_up`, `steam_check`, `brightness`.
 
 ### Withings Body+ smart scale (WBS05)
 
@@ -366,6 +370,41 @@ freeze_temp: 37   # optional: early freeze warning, in the temperature sensor's 
 * **Backup battery:** without the optional ZAC92 battery the level reads 0 %, so the card shows *No backup* rather than an alarm.
 * **Optional settings:** Home Assistant disables configuration entities by default. Enable *LED Brightness Level* to get an LED slider (0 turns the LED off). Enable *Invert Water Valve Report* and *Allow Valve Control - Water Leak Detected* if you want the card to read settings 17 and 51.
 * **Roles:** `valve`, `position`, `leak`, `temperature`, `freeze`, `overheat`, `jammed`, `mains`, `mains_lost`, `battery`, `battery_low`, `battery_missing`, `led`, `invert_report`, `leak_close`.
+
+### Tesla Universal Wall Connector
+
+![Tesla Universal Wall Connector card in standby, handle docked, dark theme](docs/screenshots/tesla-wall-connector.png)
+
+```yaml
+type: custom:tesla-wall-connector-card
+device: <the "Tesla Wall Connector" device>   # auto-detected
+faceplate: deep_blue   # optional: white (as it comes), midnight_silver, deep_blue, red or black
+```
+
+* **Integration:** Home Assistant's own **Tesla Wall Connector** integration, which reads the unit's local API over Wi-Fi every 30 seconds. Its documentation names the Gen 3, but the Universal Wall Connector answers the same API (captures from one, part 1734412, carry the same fields). The card finds the device by the integration and its entities by their keys. A Gen 3 works too; it has the same face and light bar, and the card draws it as the Universal.
+* **The picture:** a 3D model drawn with WebGL in your browser (one GPU context shared by every card on the page), seen straight on as in Tesla's product photos, on a garage wall by day or under a lamp at night. It comes from Tesla's datasheet (13.6 × 6.1 × 5.9 in) and installation manual:
+  * The faceplate's outline is fitted to the manual's straight-on render, edge within 0.4 mm on average.
+  * The depth comes from the datasheet's side view: the face bowed out to 150 mm, the dark body's scooped top that the cable wraps over, and its sloping underside.
+  * The egg-shaped dock, the handle and the J1772 adapter come from the manual's renders and Tesla's studio photos.
+
+  Checked against the manual: the model covers 98.9 % of the straight-on render's pixels. Through a camera fitted to the cover render's wordmark and light-bar slot, the unit and handle cover 95 % of its pixels. Without WebGL the card still works but shows no picture.
+* **Faceplate:** `faceplate:` picks one of Tesla's colour-matched glass faceplates, or the white one the Wall Connector comes with (the default). The colours are Midnight Silver Metallic, Deep Blue Metallic, Red Multi-Coat and Solid Black, and Tesla's names for them work too. The paint shows under the glass and the metallic ones catch the light. The TESLA wordmark is printed in mid grey on the white glass and is polished silver on the coloured faceplates, as in Tesla's photos. Tesla lists these faceplates for the Gen 3 Wall Connector, whose faceplate has the same outline.
+* **The handle:** in its dock, its cable hanging as in Tesla's product renders, until a car is connected. The handle is rigid, like the real one: it runs straight out of the dock and bends down near its tail, 40 mm deep at the dock and slimming to 34 mm, then rounds over into a short boot (the strain relief) a little wider than the cable. Its glossy top panel carries the button and the wordmark, and it comes out of the J1772 adapter's collar, with the adapter's release button above it in the dock. Its shape and pose are fitted to two of the manual's renders at once, each through a camera fitted to the unit's wordmark and light-bar slot; its outline is within 3 to 4 px of theirs (the median). When a car is connected, the handle is out, the cable runs down to the car, and the J1772 adapter stays latched in the dock, showing its socket, as it does when a Tesla takes the handle. The API doesn't say which plug is in use, so the card always shows the adapter in the dock.
+* **The light bar** uses the codes in Tesla's manual. Seven LEDs sit behind the slot: five greens, with red at the top and blue in the middle.
+
+  | Light bar | Tesla's manual | The integration's status |
+  |---|---|---|
+  | Top green | "Standby, waiting to plug in" | Vehicle not connected |
+  | Every green, streaming | "Charging in progress" | Charging, Charging (reduced) |
+  | Blue, breathing | "Establishing communications with vehicle" | Vehicle connected, Negotiating connection |
+  | Blue | Connected, ready, "but vehicle not requesting charge" | Ready to charge, Waiting for car, Charging finished |
+  | Red | A fault | Error |
+  | All seven | Start-up | Booting |
+
+  Tesla gives no timings and doesn't say which way the greens stream, so the card streams them upward. On a fault the unit shows solid red or a count of red blinks. The integration doesn't say which, so the card shows red and lists the codes.
+* **Readouts:** power with current and voltage, the session's energy, the handle's temperature and lifetime energy. Tap one for its history. While charging, the big figure is the power.
+* **Alerts:** a fault, with Tesla's blink codes; charging at reduced current; a car that's plugged in but not asking for power (waiting for a scheduled charge, for example); starting up; and the unit dropping off the network.
+* **Roles:** `status`, `connected`, `contactor`, `power`, `session`, `lifetime`, `current`, `grid_v`, `grid_hz`, `handle_temp`, `pcb_temp`, `mcu_temp`, `rssi`.
 
 ### Door locks (Level Lock Pro, Schlage Encode Plus, any lock)
 
@@ -556,10 +595,10 @@ The workflow builds and tests the cards with the new number, commits the version
 
 `node scripts/version.mjs next minor` previews the next number without changing anything. npm only accepts three-part versions, so `package.json` stores 1.00 as `1.0.0` and 1.07 as `1.7.0`; the build, tags and releases use the two-digit form.
 
-Layout: `src/shared/` holds the card base (entity discovery, optimistic updates, animation loop, particle engine, controls), and `src/cards/<device>/` holds each device's `render.ts` (SVG drawing), `card.ts` (logic) and `fixture.ts` (simulated device). The door lock card in `src/cards/lock/` is its own element, carried over from Door Lock Card, with its own `editor.ts`; its `render.ts` renders each lock pixel by pixel into a canvas.
+Layout: `src/shared/` holds the card base (entity discovery, optimistic updates, animation loop, particle engine, controls), and `src/cards/<device>/` holds each device's `render.ts` (SVG drawing), `card.ts` (logic) and `fixture.ts` (simulated device). The door lock card in `src/cards/lock/` is its own element, carried over from Door Lock Card, with its own `editor.ts`; its `render.ts` renders each lock pixel by pixel into a canvas. The Zooz valve and the Tesla Wall Connector are 3D models ray-marched on the GPU (`gl.ts`, sharing `src/shared/space.ts` and `src/shared/gl-scene.ts`), with a `model.ts` of their measurements.
 
 ## Notes
 
 * **How the drawings were made:** they are hand-built from product photos, manuals, regulatory filings and spec sheets. No product images are included.
-* **Trademarks:** product names and marks belong to their owners. This project isn't affiliated with Levoit, Govee, Dyson, Landis+Gyr, Honeywell, Itron, Samsung, National Grid, Leviton, Kidde, Google (Nest), Zooz, Withings, Aqara, Level Home or Allegion (Schlage).
+* **Trademarks:** product names and marks belong to their owners. This project isn't affiliated with Levoit, Govee, Dyson, Landis+Gyr, Honeywell, Itron, Samsung, National Grid, Leviton, Kidde, Google (Nest), Zooz, Withings, Aqara, Tesla, Level Home or Allegion (Schlage).
 * **License:** AGPL-3.0.
