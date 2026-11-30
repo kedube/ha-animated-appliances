@@ -18,7 +18,7 @@ True-to-life, animated dashboard cards for specific devices. Each card draws the
 | `custom:aqara-water-leak-card` | Aqara Water Leak Sensor (SJCGQ11LM, T1 SJCGQ12LM, E1 SJCGQ13LM) | **ZHA** (core), Zigbee2MQTT, or an Aqara hub through HomeKit or Matter | Drops falling from above, a puddle that spreads from where they land until it surrounds the sensor, ripples, the room and the sensor mirrored in the water, the water receding when it reports dry, the blue LED blinking on Identify |
 | `custom:zooz-zac36-card` | Zooz Titan ZAC36 water valve actuator (also the ZAC36 LR) | Home Assistant **Z-Wave JS** (core) | A 3D model of the Titan on its valve: the handle, fork and drive sleeve turn their quarter turn over the real ~6 s with their shadows, the status LED breathes green or yellow while it moves and blinks red on a leak, water drips from the valve's joint into a puddle that mirrors the valve, frost forms on the pipe in a freeze alarm |
 | `custom:tesla-wall-connector-card` | Tesla Universal Wall Connector (a Gen 3 works too) | Home Assistant **Tesla Wall Connector** (core) | A 3D model of the unit on a garage wall, with the white faceplate or one of Tesla's colour-matched ones: seen straight on as in Tesla's product photos, the handle in its dock with its cable hanging, or out to the car with the J1772 adapter left in the dock; the light bar in Tesla's codes (green standby, greens streaming while charging, blue while connected, red on a fault); live power and session energy |
-| `custom:door-lock-card` | Level Lock Pro, Schlage Encode Plus (Century or Camelot), or any lock as a generic deadbolt | Any `lock` entity: **Matter**, **Schlage** (core), Z-Wave JS… | The thumbturn or key plug turns on a spring and lands with a jolt and a glint, the status ring and the keypad's lock key change colour, a jam shakes; or your own pictures for each state |
+| `custom:door-lock-card` | Level Lock Pro or Lock+, Schlage Encode Plus (Century or Camelot), or any lock as a generic deadbolt | Any `lock` entity: **Matter**, **Schlage** (core), Z-Wave JS… | The thumbturn or key plug turns on a spring and lands with a jolt and a glint, the status ring and the keypad's lock key change colour, a jam shakes; or your own pictures for each state |
 
 Every card adapts to light and dark themes and honours the system's reduce-motion setting. The appliance cards switch to a side-by-side layout when they are wide, and stop animating while they are off screen or the tab is hidden; the door lock card has layouts of its own (vertical, horizontal, compact).
 
@@ -402,8 +402,9 @@ faceplate: deep_blue   # optional: white (as it comes), midnight_silver, deep_bl
   | All seven | Start-up | Booting |
 
   Tesla gives no timings and doesn't say which way the greens stream, so the card streams them upward. On a fault the unit shows solid red or a count of red blinks. The integration doesn't say which, so the card shows red and lists the codes.
-* **Readouts:** power with current and voltage, the session's energy, the handle's temperature and lifetime energy. Tap one for its history. While charging, the big figure is the power.
-* **Alerts:** a fault, with Tesla's blink codes; charging at reduced current; a car that's plugged in but not asking for power (waiting for a scheduled charge, for example); starting up; and the unit dropping off the network.
+* **Readouts:** two rows. The charging: power with the car's current, the session's energy, and lifetime energy. The unit's health: the handle's temperature with the PCB's and the MCU's under it, the grid's voltage and frequency, and the Wi-Fi signal. Tap one for its history. While charging, the big figure is the power.
+* **Temperatures:** Tesla's manual says only that the Wall Connector cuts the current when it runs warm and stops charging (three red blinks) if the heat keeps rising. The card goes by the thresholds in [Tessie's catalogue](https://stats.tessie.com/alerts/CC_f013_vehConnOT) of the car's charge-port alerts: the handle backs off above 78 °C until it's under 58 °C, the PCB above 100 °C until it's under 80 °C, and the MCU stops charging above 85 °C until it's under 65 °C. Tessie lists these for the 2012–2020 Model S and X, and Tesla hasn't confirmed them. The temperature tile shows the handle until a sensor is between those two levels (it then leads with that sensor, in amber) or past the upper one (in red).
+* **Alerts:** a fault, with Tesla's blink codes, and the temperature that points to "too hot" when one does; charging at reduced current, saying whether heat is the reason (and which sensor, and what it has to cool to) or, when everything is cool, that it's more likely sharing the circuit; a car that's plugged in but not asking for power (waiting for a scheduled charge, for example); starting up; and the unit dropping off the network.
 * **Roles:** `status`, `connected`, `contactor`, `power`, `session`, `lifetime`, `current`, `grid_v`, `grid_hz`, `handle_temp`, `pcb_temp`, `mcu_temp`, `rssi`.
 
 ### Door locks (Level Lock Pro, Schlage Encode Plus, any lock)
@@ -443,7 +444,7 @@ layout: compact
 
 This card was the separate [Door Lock Card](https://github.com/kedube/ha-door-lock-card) and works with any `lock` entity. It keeps its own name (`custom:door-lock-card`), options and theme variables, so cards made with Door Lock Card work unchanged. It doesn't use the options shared by the other cards, except `device`, `demo` and `animations: false`.
 
-* **Models:** the **Level Lock Pro**, the **Schlage Encode Plus** (Century and Camelot styles) and a generic deadbolt (round or square), each from outside (exterior) or inside (interior). Without `lock_type` the card goes by the lock's device: Level → Level Lock Pro, Schlage → Encode Plus, anything else → the generic deadbolt.
+* **Models:** the **Level Lock Pro** and **Level Lock+**, the **Schlage Encode Plus** (Century and Camelot styles) and a generic deadbolt (round or square), each from outside (exterior) or inside (interior). The Lock Pro and Lock+ look the same, so the card draws them the same; `lock_type` only changes the name the editor shows. Without `lock_type` the card goes by the lock's device: Level → Level Lock Pro (Lock+ when the device's model says Lock+), Schlage → Encode Plus, anything else → the generic deadbolt.
 * **Rendered, not drawn:** each lock is modelled on the manufacturer's product photos (the Level's sloped bezel, glass face and grip-bar knob; the Schlage's bevelled plate, outlined keypad and tapered lever) and lit by a small studio rig. Brushed nickel, polished brass and matte black each reflect light the way the material does. Nothing is a picture file, so the lock stays sharp at any size.
 * **Made to be touched:** the thumbturn or key plug turns on a spring and lands with a small jolt, a ring of light and a glint. The lock gives a little under your finger, and on a computer the highlights follow your pointer. The Schlage keypad wakes when you reach for it and flashes when the lock confirms.
 * **Status:** a fine glowing ring, and the lock key on the Schlage keypad, take the state's colour. While a lock is locking or unlocking, a marching ring and a pulsing keypad show it's working; a jammed lock shakes. The state's name comes from Home Assistant's own translations.
@@ -457,7 +458,7 @@ This card was the separate [Door Lock Card](https://github.com/kedube/ha-door-lo
 | --- | --- | --- |
 | `entity` | **required** | A `lock.*` entity. Or use `device` (a device registry ID) and the card takes that device's lock. |
 | `name` | friendly name | Card title. |
-| `lock_type` | auto | `level_lock_pro`, `schlage_encode_plus` or `deadbolt`. |
+| `lock_type` | auto | `level_lock_pro`, `level_lock_plus`, `schlage_encode_plus` or `deadbolt`. |
 | `lock_style` | first style | Schlage: `century`, `camelot`. Deadbolt: `round`, `square`. Level: `round`. |
 | `view` | per model | `exterior` (outside of the door) or `interior` (inside, with the thumbturn). Level and deadbolt default to `interior`; Schlage defaults to `exterior` (keypad). |
 | `finish` | per model | `matte_black`, `satin_nickel`, `satin_chrome`, `bright_chrome`, `aged_bronze`, `polished_brass`, `satin_brass`, `black_stainless`, `white`, `custom`. |
@@ -512,7 +513,7 @@ image_transition: flip
 
 #### Level and Schlage
 
-* **Level Lock Pro** joins Home Assistant through the **Matter** integration. Matter locks report `locking` and `unlocking`, which the card animates directly. The battery is a separate sensor on the same device, which the card finds on its own.
+* **Level Lock Pro** and **Level Lock+** on the **Matter** integration: Matter locks report `locking` and `unlocking`, which the card animates directly. The battery is a separate sensor on the same device, which the card finds on its own.
 * **Schlage Encode Plus** through the **Schlage** cloud integration reports the new state a few seconds after a command. The card shows "Locking…" or "Unlocking…" straight away and finishes the turn when Home Assistant confirms. If the lock never reports a change, the pending state clears after 30 s. Errors from the lock (a jam or a timeout, for example) appear on the card for a few seconds.
 * `last_changed` comes from Home Assistant, so it resets when Home Assistant restarts unless the integration restores the state.
 

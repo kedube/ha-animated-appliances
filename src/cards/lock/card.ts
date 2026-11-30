@@ -16,6 +16,7 @@ import {
   applyTorch,
   artMarkup,
   customFinish,
+  drawnAs,
   lockBase,
   lockModel,
   materialsFor,
@@ -198,13 +199,17 @@ const ICONS = {
 const REDUCED_MOTION: { matches: boolean } =
   typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
 
-/** Guess the lock model from its device: Level → Level Lock Pro, Schlage → Encode Plus, anything else → deadbolt. */
+/**
+ * Guess the lock model from its device: Level → Level Lock Pro (or Lock+ when
+ * the device says so; the two look the same), Schlage → Encode Plus, anything
+ * else → deadbolt.
+ */
 export function detectLockType(hass: HomeAssistant | undefined, entityId: string | undefined): LockType {
   try {
     const reg = entityId ? hass?.entities?.[entityId] : undefined;
     const dev = reg?.device_id ? hass?.devices?.[reg.device_id] : undefined;
     const text = [dev?.manufacturer, dev?.model, dev?.name, reg?.platform].filter(Boolean).join(' ').toLowerCase();
-    if (/\blevel\b/.test(text)) return 'level_lock_pro';
+    if (/\blevel\b/.test(text)) return /\+|\bplus\b/.test(text) && !/\bpro\b/.test(text) ? 'level_lock_plus' : 'level_lock_pro';
     if (/schlage|allegion|encode/.test(text)) return 'schlage_encode_plus';
   } catch {
     /* ignore */
@@ -1019,7 +1024,7 @@ export class DoorLockCard extends HTMLElement {
     if (!size) return; // not laid out yet; the resize observer calls back
     const px = Math.max(48, Math.min(640, Math.round(size * Math.min(window.devicePixelRatio || 1, 2.5))));
     const finish = this._finish(r);
-    const key = [r.type, r.style, r.view, finish.key, px].join('|');
+    const key = [drawnAs(r.type), r.style, r.view, finish.key, px].join('|');
     if (key === this._baseKey) return;
     this._baseKey = key;
     const mats = materialsFor(finish.spec);
@@ -1426,9 +1431,11 @@ export class DoorLockCard extends HTMLElement {
     const parts: string[] = [];
     if (r.changedFormat !== 'absolute') parts.push(this._relative(when));
     if (r.changedFormat !== 'relative') parts.push(this._absolute(when));
-    const by = r.showChangedBy ? stateObj.attributes.changed_by : null;
+    // Integrations that can't tell who did it report a placeholder ("unknown", "None") rather than
+    // leaving changed_by empty: show nothing for those.
+    const by = r.showChangedBy ? String(stateObj.attributes.changed_by ?? '').trim() : '';
     let text = parts.join(' · ');
-    if (by && String(by).trim()) text += ` · ${by}`;
+    if (by && !/^(unknown|unavailable|none|null|undefined|n\/a)$/i.test(by)) text += ` · ${by}`;
     el.changed.hidden = false;
     el.changedText.textContent = text;
     el.changed.title = this._absolute(when, true);

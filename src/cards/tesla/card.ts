@@ -4,8 +4,13 @@ import {
   mdiCarElectric,
   mdiFlash,
   mdiLightningBolt,
+  mdiSineWave,
   mdiThermometer,
   mdiWifiOff,
+  mdiWifiStrength1,
+  mdiWifiStrength2,
+  mdiWifiStrength3,
+  mdiWifiStrength4,
 } from '@mdi/js';
 import { ApplianceCard, ICON_INFO, ICON_WARN, type AlertItem, type BaseConfig, type StatItem } from '../../shared/base-card';
 import { findDevices, type RoleSpecs } from '../../shared/discovery';
@@ -71,6 +76,43 @@ const STATE_NAMES: Record<string, string> = {
 
 /** The core Tesla Wall Connector integration (local API, polled every 30 s). */
 const PLATFORMS = ['tesla_wall_connector'];
+
+/** The temperature sensors: Tesla's manual puts them at the relays (on the PCB), the microcontroller and the charge handle. */
+type TempRole = 'handle_temp' | 'pcb_temp' | 'mcu_temp';
+const TEMP_ROLES: TempRole[] = ['handle_temp', 'pcb_temp', 'mcu_temp'];
+
+/**
+ * Where each sensor makes the Wall Connector back off, in °C. Tesla publishes
+ * none of these: its manual says only that it cuts the current when it runs
+ * warm and stops charging if the heat keeps rising (three red blinks). These
+ * are from Tessie's catalogue of the car's charge-port alerts, which names the
+ * thresholds for the 2012–2020 Model S and X: over `hot` the handle and the
+ * PCB cut the current in 25 % steps and the processor stops charging, and each
+ * recovers once it is back under `clear`.
+ */
+const HEAT: Record<TempRole, { hot: number; clear: number; name: string }> = {
+  handle_temp: { hot: 78, clear: 58, name: 'handle' },
+  pcb_temp: { hot: 100, clear: 80, name: 'PCB' },
+  mcu_temp: { hot: 85, clear: 65, name: 'MCU' },
+};
+
+type Heat = 'cool' | 'warm' | 'hot';
+interface Reading {
+  role: TempRole;
+  heat: Heat;
+  /** °C left before it backs off (negative once past it). */
+  margin: number;
+}
+
+/** Wi-Fi signal in dBm, in words, with the icon to match. */
+function wifiLevel(dbm: number): { word: string; icon: string; weak: boolean } {
+  if (dbm >= -60) return { word: 'strong', icon: mdiWifiStrength4, weak: false };
+  if (dbm >= -70) return { word: 'good', icon: mdiWifiStrength3, weak: false };
+  if (dbm >= -80) return { word: 'fair', icon: mdiWifiStrength2, weak: false };
+  return { word: 'weak', icon: mdiWifiStrength1, weak: true };
+}
+
+const cap1 = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /**
  * A device of the integration. Home Assistant 2026.8 and newer report the model
@@ -203,8 +245,41 @@ export class TeslaWallConnectorCard extends ApplianceCard<Role, WallConnectorCon
     return u === 'Wh' ? e / 1000 : u === 'MWh' ? e * 1000 : e;
   }
 
-  private tempUnit(role: 'handle_temp' | 'pcb_temp'): string {
+  private tempUnit(role: TempRole): string {
     return (this.ent(role)?.attributes.unit_of_measurement as string) ?? '°C';
+  }
+
+  /** A temperature in °C, whatever unit Home Assistant shows it in (°F on a US-customary system). */
+  private toC(v: number, unit: string): number {
+    return /F/.test(unit) ? ((v - 32) * 5) / 9 : unit === 'K' ? v - 273.15 : v;
+  }
+
+  private fromC(c: number, unit: string): number {
+    return /F/.test(unit) ? (c * 9) / 5 + 32 : unit === 'K' ? c + 273.15 : c;
+  }
+
+  /** The sensors that report, the one nearest to where it backs off first. */
+  private readings(): Reading[] {
+    const out: Reading[] = [];
+    for (const role of TEMP_ROLES) {
+      const v = this.num(role);
+      if (v === undefined) continue;
+      const c = this.toC(v, this.tempUnit(role));
+      const { hot, clear } = HEAT[role];
+      out.push({ role, heat: c >= hot ? 'hot' : c >= clear ? 'warm' : 'cool', margin: hot - c });
+    }
+    return out.sort((a, b) => a.margin - b.margin);
+  }
+
+  /** "150 °F": a sensor's reading in its own unit. */
+  private tempText(role: TempRole): string {
+    return `${this.fmt(this.num(role), 0)} ${this.tempUnit(role)}`;
+  }
+
+  /** Where a sensor has to cool to before the Wall Connector recovers, in that sensor's unit. */
+  private clearText(role: TempRole): string {
+    const u = this.tempUnit(role);
+    return `${this.fmt(this.fromC(HEAT[role].clear, u), 0)} ${u}`;
   }
 
   // ---- the light bar -------------------------------------------------------------------------------
@@ -253,20 +328,42 @@ export class TeslaWallConnectorCard extends ApplianceCard<Role, WallConnectorCon
       case 'offline':
         out.push({ icon: mdiWifiOff, tone: 'warn', text: "Home Assistant can't reach the Wall Connector over Wi-Fi. It still charges on its own." });
         break;
-      case 'fault':
-        out.push({
-          icon: ICON_WARN,
-          tone: 'error',
-          text: 'Fault: charging has stopped. The light bar on the unit says why: solid red is an internal fault (turn the breaker off for 5 s); red blinks count the fault: 1 ground fault, 2 poor ground, 3 too hot, 6 overvoltage, 7 car overcurrent.',
-        });
+      case 'fault': {
+        let text =
+          'Fault: charging has stopped. The light bar on the unit says why: solid red is an internal fault (turn the breaker off for 5 s); red blinks count the fault: 1 ground fault, 2 poor ground, 3 too hot, 6 overvoltage, 7 car overcurrent.';
+        const worst = this.readings()[0];
+        if (worst && worst.heat !== 'cool') {
+          const { name } = HEAT[worst.role];
+          text +=
+            worst.heat === 'hot'
+              ? ` The ${name} is at ${this.tempText(worst.role)}, so it's most likely 3 blinks, too hot. It starts again once the ${name} is below ${this.clearText(worst.role)}.`
+              : ` The ${name} is still warm (${this.tempText(worst.role)}), so it may be 3 blinks, too hot. If so, it starts again once the ${name} is below ${this.clearText(worst.role)}.`;
+        }
+        out.push({ icon: ICON_WARN, tone: 'error', text });
         break;
-      case 'reduced':
-        out.push({
-          icon: ICON_INFO,
-          tone: 'info',
-          text: 'Charging at reduced current: the Wall Connector is holding the current down, for example because it or the handle is hot, or it is sharing the circuit with another Wall Connector.',
-        });
+      }
+      case 'reduced': {
+        const r = this.readings();
+        const worst = r[0];
+        let text: string;
+        if (!worst) {
+          text = 'Charging at reduced current: the Wall Connector is holding the current down, for example because it or the handle is hot, or it is sharing the circuit with another Wall Connector.';
+        } else if (worst.heat === 'hot') {
+          const { name } = HEAT[worst.role];
+          text = `Charging at reduced current because it's hot: the ${name} is at ${this.tempText(worst.role)}. It holds the current down until the ${name} is below ${this.clearText(worst.role)}, then goes back to full.`;
+        } else if (worst.heat === 'warm') {
+          const { name } = HEAT[worst.role];
+          text = `Charging at reduced current, probably from heat: the ${name} is at ${this.tempText(worst.role)}. After cutting back for heat, it waits for the ${name} to cool below ${this.clearText(worst.role)}.`;
+        } else {
+          const temps = TEMP_ROLES.filter((role) => r.some((t) => t.role === role))
+            .map((role) => `${HEAT[role].name} ${this.tempText(role)}`)
+            .join(', ');
+          text = `Charging at reduced current, but not from heat (${temps}). It is more likely sharing the circuit with another Wall Connector.`;
+        }
+        const hot = worst?.heat === 'hot';
+        out.push({ icon: hot ? ICON_WARN : ICON_INFO, tone: hot ? 'warn' : 'info', text });
         break;
+      }
       case 'waiting':
         out.push({ icon: ICON_INFO, tone: 'info', text: "Plugged in, but the car isn't asking for power, for example while it waits for a scheduled charge." });
         break;
@@ -277,11 +374,14 @@ export class TeslaWallConnectorCard extends ApplianceCard<Role, WallConnectorCon
     return out;
   }
 
+  /**
+   * Two rows of three: the charging (power, session, lifetime), then the
+   * unit's health (temperatures, the grid, Wi-Fi).
+   */
   protected stats(): StatItem[] {
     const out: StatItem[] = [];
     const kw = this.kw();
     const amps = this.num('current');
-    const volts = this.num('grid_v');
     if (this.ent('power')) {
       out.push({
         key: 'power',
@@ -289,15 +389,12 @@ export class TeslaWallConnectorCard extends ApplianceCard<Role, WallConnectorCon
         icon: mdiFlash,
         value: this.fmt(kw, kw !== undefined && kw < 10 ? 2 : 1),
         unit: 'kW',
-        sub: amps !== undefined && volts !== undefined ? `${this.fmt(amps, 0)} A · ${this.fmt(volts, 0)} V` : undefined,
+        sub: amps !== undefined ? `${this.fmt(amps, 0)} A` : undefined,
         entity: this.eid('power'),
       });
     }
     if (this.ent('session')) {
       out.push({ key: 'session', label: 'Session', icon: mdiLightningBolt, value: this.fmt(this.kwh('session'), 1), unit: 'kWh', sub: this.plugged() ? 'since plugged in' : 'last session', entity: this.eid('session') });
-    }
-    if (this.ent('handle_temp')) {
-      out.push({ key: 'handle', label: 'Handle', icon: mdiThermometer, value: this.fmt(this.num('handle_temp'), 0), unit: this.tempUnit('handle_temp'), entity: this.eid('handle_temp') });
     }
     if (this.ent('lifetime')) {
       const e = this.kwh('lifetime');
@@ -309,6 +406,52 @@ export class TeslaWallConnectorCard extends ApplianceCard<Role, WallConnectorCon
         value: this.fmt(mwh ? e / 1000 : e, mwh ? 1 : 0),
         unit: mwh ? 'MWh' : 'kWh',
         entity: this.eid('lifetime'),
+      });
+    }
+    // The handle's temperature, with the PCB's and the MCU's below it. Once one of them is near or
+    // past where the Wall Connector backs off, that one leads, amber or red.
+    const worst = this.readings()[0];
+    const first = worst && worst.heat !== 'cool' ? worst.role : TEMP_ROLES.find((role) => this.ent(role));
+    if (first) {
+      const others = TEMP_ROLES.filter((role) => role !== first && this.num(role) !== undefined);
+      out.push({
+        key: 'temperature',
+        label: cap1(HEAT[first].name),
+        icon: mdiThermometer,
+        value: this.fmt(this.num(first), 0),
+        unit: this.tempUnit(first),
+        sub: others.length ? others.map((role) => `${cap1(HEAT[role].name)} ${this.fmt(this.num(role), 0)}°`).join(' · ') : undefined,
+        tone: worst?.role === first ? (worst.heat === 'hot' ? 'error' : worst.heat === 'warm' ? 'warn' : undefined) : undefined,
+        entity: this.eid(first),
+      });
+    }
+    if (this.ent('grid_v') || this.ent('grid_hz')) {
+      const volts = this.num('grid_v');
+      const hz = this.num('grid_hz');
+      // Lead with the voltage; with no reading for it (missing or unavailable), with the frequency.
+      const byV = volts !== undefined || hz === undefined ? !!this.ent('grid_v') : false;
+      out.push({
+        key: 'grid',
+        label: 'Grid',
+        icon: mdiSineWave,
+        value: byV ? this.fmt(volts, 0) : this.fmt(hz, 2),
+        unit: byV ? 'V' : 'Hz',
+        sub: byV && hz !== undefined ? `${this.fmt(hz, 2)} Hz` : undefined,
+        entity: this.eid(byV ? 'grid_v' : 'grid_hz'),
+      });
+    }
+    if (this.ent('rssi')) {
+      const dbm = this.num('rssi');
+      const level = dbm !== undefined ? wifiLevel(dbm) : undefined;
+      out.push({
+        key: 'wifi',
+        label: 'Wi-Fi',
+        icon: level?.icon ?? mdiWifiOff,
+        value: this.fmt(dbm, 0),
+        unit: (this.ent('rssi')?.attributes.unit_of_measurement as string) ?? 'dBm',
+        sub: level?.word,
+        tone: level?.weak ? 'warn' : undefined,
+        entity: this.eid('rssi'),
       });
     }
     return out;

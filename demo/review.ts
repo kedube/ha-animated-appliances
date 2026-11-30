@@ -1076,7 +1076,7 @@ const DEVICES: Device[] = [
     id: 'lock',
     type: 'door-lock-card',
     title: 'Door locks',
-    integration: 'Matter (Level Lock Pro) · Schlage (core) · any lock entity (generic deadbolt)',
+    integration: 'Matter (Level Lock Pro or Lock+) · Schlage (core) · any lock entity (generic deadbolt)',
     blurb:
       'Rendered, not drawn: every part is a signed-distance shape with an edge profile, lit by a small studio rig, so each finish reflects light the way the material does and stays sharp at any size. The Level Lock Pro’s sloped bezel and grip-bar knob (glass touch face and key outside), the Schlage Encode Plus keypad in its Century and Camelot plates (battery cover and tapered lever inside), and a generic deadbolt with a round or square rose. The thumbturn or key plug turns on a spring and lands with a small jolt and a glint; the status ring and the keypad’s lock key take the state colour; pending states march, a jam shakes.',
     fixture: levelLockFixture,

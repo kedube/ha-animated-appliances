@@ -3,7 +3,7 @@
  * its own ha-form (the card has more options than the shared editor covers).
  */
 import type { HomeAssistant } from '../../ha-types';
-import { FINISHES, LOCK_TYPES, normalizeType, type LockType } from './render';
+import { FINISHES, LOCK_TYPES, drawnAs, normalizeType, type LockType } from './render';
 import { DEFAULTS, IMAGE_STATES, LAYOUT_ART_SIZE, cssColor, detectLockType, deviceLock, fire, type LockCardConfig, type LockLayout } from './card';
 
 const LABELS: Record<string, string> = {
@@ -342,8 +342,9 @@ export class DoorLockCardEditor extends HTMLElement {
     if (value.demo && value.entity && value.entity !== config.entity) delete value.demo;
     const prevType = typeOf(config, this._hass);
     const nextType = normalizeType(value.lock_type) || prevType;
-    // Switching models resets model-specific choices to that model's defaults.
-    if (nextType !== prevType) {
+    // Switching models resets model-specific choices to that model's defaults (not between the
+    // Level Lock Pro and Lock+, which look the same).
+    if (drawnAs(nextType) !== drawnAs(prevType)) {
       delete value.lock_style;
       delete value.view;
       if (!cssColor(value.color)) delete value.finish;

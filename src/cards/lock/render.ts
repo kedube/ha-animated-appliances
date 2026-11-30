@@ -43,8 +43,16 @@ export const FINISHES: Record<string, FinishSpec> = {
   white: { label: 'White', alb: [0.6, 0.6, 0.59], f0: [0.045, 0.045, 0.045], rough: 0.3, coat: 0.05 },
 };
 
-export type LockType = 'level_lock_pro' | 'schlage_encode_plus' | 'deadbolt';
+export type LockType = 'level_lock_pro' | 'level_lock_plus' | 'schlage_encode_plus' | 'deadbolt';
 export type LockView = 'exterior' | 'interior';
+
+/** The lock types with a model of their own. */
+type DrawnType = Exclude<LockType, 'level_lock_plus'>;
+
+/** The model a lock type is drawn as: the Level Lock+ looks the same as the Lock Pro, so it is drawn as one. */
+export function drawnAs(type: LockType): DrawnType {
+  return type === 'level_lock_plus' ? 'level_lock_pro' : type;
+}
 
 export interface LockTypeInfo {
   label: string;
@@ -53,13 +61,16 @@ export interface LockTypeInfo {
   view: LockView;
 }
 
+const LEVEL: LockTypeInfo = {
+  label: 'Level Lock Pro',
+  styles: { round: 'Round' },
+  finish: 'matte_black',
+  view: 'interior',
+};
+
 export const LOCK_TYPES: Record<LockType, LockTypeInfo> = {
-  level_lock_pro: {
-    label: 'Level Lock Pro',
-    styles: { round: 'Round' },
-    finish: 'matte_black',
-    view: 'interior',
-  },
+  level_lock_pro: LEVEL,
+  level_lock_plus: { ...LEVEL, label: 'Level Lock+' },
   schlage_encode_plus: {
     label: 'Schlage Encode Plus',
     styles: { century: 'Century (modern)', camelot: 'Camelot (traditional)' },
@@ -78,7 +89,7 @@ const TYPE_ALIASES: Record<string, LockType> = {
   level: 'level_lock_pro',
   level_lock: 'level_lock_pro',
   level_pro: 'level_lock_pro',
-  level_lock_plus: 'level_lock_pro',
+  level_plus: 'level_lock_plus',
   schlage: 'schlage_encode_plus',
   schlage_encode: 'schlage_encode_plus',
   encode: 'schlage_encode_plus',
@@ -87,9 +98,11 @@ const TYPE_ALIASES: Record<string, LockType> = {
 };
 
 export function normalizeType(t: unknown): LockType | null {
+  // "Level Lock+" → level_lock_plus
   const key = String(t || '')
     .toLowerCase()
-    .replace(/[\s-]+/g, '_');
+    .replace(/\+/g, '_plus')
+    .replace(/[\s_-]+/g, '_');
   if (key in LOCK_TYPES) return key as LockType;
   return TYPE_ALIASES[key] || null;
 }
@@ -1029,7 +1042,7 @@ function keypadFx(col: number, rows: number[]): string {
       </g>`;
 }
 
-const MODELS: Record<LockType, (style: string, view: LockView) => LockModel> = {
+const MODELS: Record<DrawnType, (style: string, view: LockView) => LockModel> = {
   // A sloped bezel around a recessed centre. Outside, the centre is a glossy
   // touch face with the key cylinder set below the middle; inside, it is a
   // round knob with a grip bar.
@@ -1267,10 +1280,11 @@ const MODELS: Record<LockType, (style: string, view: LockView) => LockModel> = {
 
 const modelCache = new Map<string, LockModel>();
 export function lockModel(type: LockType, style: string, view: LockView): LockModel {
-  const key = `${type}|${style}|${view}`;
+  const drawn = drawnAs(type);
+  const key = `${drawn}|${style}|${view}`;
   let model = modelCache.get(key);
   if (!model) {
-    model = (MODELS[type] || MODELS.deadbolt)(style, view);
+    model = (MODELS[drawn] || MODELS.deadbolt)(style, view);
     modelCache.set(key, model);
   }
   return model;

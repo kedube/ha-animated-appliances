@@ -502,7 +502,7 @@ export const CARDS: CardDef[] = [
     ctor: DoorLockCard,
     name: 'Door Lock',
     description:
-      'Animated smart lock: a Level Lock Pro, Schlage Encode Plus (Century or Camelot) or generic deadbolt rendered in any finish, outside or inside, or your own pictures for each state.',
+      'Animated smart lock: a Level Lock Pro or Lock+, Schlage Encode Plus (Century or Camelot) or generic deadbolt rendered in any finish, outside or inside, or your own pictures for each state.',
     editor: DoorLockCardEditor,
   },
 ];
