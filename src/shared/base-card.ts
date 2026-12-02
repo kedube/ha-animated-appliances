@@ -141,6 +141,14 @@ export abstract class ApplianceCard<R extends string, C extends BaseConfig = Bas
   protected hasPower(): boolean {
     return true;
   }
+  /** The header button's icon: a power button, unless the card's button does something else (start/pause). */
+  protected powerIcon(_on: boolean): string {
+    return mdiPower;
+  }
+  /** The header button's label (title and aria-label). */
+  protected powerLabel(on: boolean): string {
+    return on ? 'Turn off' : 'Turn on';
+  }
   protected togglePower(): void {
     const id = this.roles[this.primaryRole];
     if (!id) return;
@@ -513,12 +521,12 @@ export abstract class ApplianceCard<R extends string, C extends BaseConfig = Bas
       ${this.hasPower() && avail
         ? html`<button
             class="power ${on ? 'on' : ''}"
-            title=${on ? 'Turn off' : 'Turn on'}
-            aria-label=${on ? 'Turn off' : 'Turn on'}
+            title=${this.powerLabel(on)}
+            aria-label=${this.powerLabel(on)}
             aria-pressed=${on ? 'true' : 'false'}
             @click=${() => this.togglePower()}
           >
-            ${icon(mdiPower)}
+            ${icon(this.powerIcon(on))}
           </button>`
         : nothing}
     </div>`;

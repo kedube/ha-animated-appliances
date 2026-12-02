@@ -1,6 +1,6 @@
 # Animated Appliances for Home Assistant
 
-True-to-life, animated dashboard cards for specific devices. Each card draws the real product: its shape, materials, display and indicator lights. The drawing moves with the device's live state: mist rising from the humidifier, warm air leaving the dehumidifier, the Dyson loop turning as it oscillates, the meter's test LED pulsing at the actual load, the TV screen powering on, the heat alarm's LED flashing, the Nest Protect's light ring pulsing as it warns, the water valve's lever turning, the Wall Connector's light bar streaming as the car charges, the scale's display playing each weigh-in, a puddle spreading round the leak sensor, and a lock's thumbturn turning as it locks.
+True-to-life, animated dashboard cards for specific devices. Each card draws the real product: its shape, materials, display and indicator lights. The drawing moves with the device's live state: mist rising from the humidifier, warm air leaving the dehumidifier, the Dyson loop turning as it oscillates, the meter's test LED pulsing at the actual load, the TV screen powering on, the heat alarm's LED flashing, the Nest Protect's light ring pulsing as it warns, the water valve's lever turning, the Wall Connector's light bar streaming as the car charges, the walking pad's belt running at the treadmill's speed, the scale's display playing each weigh-in, a puddle spreading round the leak sensor, and a lock's thumbturn turning as it locks.
 
 ![All cards, dark theme](docs/screenshots/showcase-dark.png)
 
@@ -18,6 +18,7 @@ True-to-life, animated dashboard cards for specific devices. Each card draws the
 | `custom:aqara-water-leak-card` | Aqara Water Leak Sensor (SJCGQ11LM, T1 SJCGQ12LM, E1 SJCGQ13LM) | **ZHA** (core), Zigbee2MQTT, or an Aqara hub through HomeKit or Matter | Drops falling from above, a puddle that spreads from where they land until it surrounds the sensor, ripples, the room and the sensor mirrored in the water, the water receding when it reports dry, the blue LED blinking on Identify |
 | `custom:zooz-zac36-card` | Zooz Titan ZAC36 water valve actuator (also the ZAC36 LR) | Home Assistant **Z-Wave JS** (core) | A 3D model of the Titan on its valve: the handle, fork and drive sleeve turn their quarter turn over the real ~6 s with their shadows, the status LED breathes green or yellow while it moves and blinks red on a leak, water drips from the valve's joint into a puddle that mirrors the valve, frost forms on the pipe in a freeze alarm |
 | `custom:tesla-wall-connector-card` | Tesla Universal Wall Connector (a Gen 3 works too) | Home Assistant **Tesla Wall Connector** (core) | A 3D model of the unit on a garage wall, with the white faceplate or one of Tesla's colour-matched ones: seen straight on as in Tesla's product photos, the handle in its dock with its cable hanging, or out to the car with the J1772 adapter left in the dock; the light bar in Tesla's codes (green standby, greens streaming while charging, blue while connected, red on a fault); live power and session energy |
+| `custom:vitalwalk-apollo-11-card` | VitalWalk Apollo 11 Vibe walking pad (TM12GY), or another FTMS treadmill | [FTMS](https://github.com/michaelw/hassio-ftms) (`ftms`), over Bluetooth | A 3D model of the pad seen from above: the belt runs at the reported speed, the deck tilts to the reported incline as the lift bar swings down under the front, and the console scans its readings; Start, Pause, Stop, target speed and incline through the treadmill's FTMS Control Point |
 | `custom:door-lock-card` | Level Lock Pro or Lock+, Schlage Encode Plus (Century or Camelot), or any lock as a generic deadbolt | Any `lock` entity: **Matter**, **Schlage** (core), Z-Wave JS… | The thumbturn or key plug turns on a spring and lands with a jolt and a glint, the status ring and the keypad's lock key change colour, a jam shakes; or your own pictures for each state |
 
 Every card adapts to light and dark themes and honours the system's reduce-motion setting. The appliance cards switch to a side-by-side layout when they are wide, and stop animating while they are off screen or the tab is hidden; the door lock card has layouts of its own (vertical, horizontal, compact).
@@ -407,6 +408,36 @@ faceplate: deep_blue   # optional: white (as it comes), midnight_silver, deep_bl
 * **Alerts:** a fault, with Tesla's blink codes, and the temperature that points to "too hot" when one does; charging at reduced current, saying whether heat is the reason (and which sensor, and what it has to cool to) or, when everything is cool, that it's more likely sharing the circuit; a car that's plugged in but not asking for power (waiting for a scheduled charge, for example); starting up; and the unit dropping off the network.
 * **Roles:** `status`, `connected`, `contactor`, `power`, `session`, `lifetime`, `current`, `grid_v`, `grid_hz`, `handle_temp`, `pcb_temp`, `mcu_temp`, `rssi`.
 
+### VitalWalk Apollo 11 Vibe walking pad
+
+![VitalWalk Apollo 11 Vibe card, walking at 2.0 mph](docs/screenshots/vitalwalk-apollo-11.png)
+
+```yaml
+type: custom:vitalwalk-apollo-11-card
+device: <the treadmill from the FTMS integration>   # auto-detected
+units: auto      # optional: imperial or metric; auto follows Home Assistant's unit system
+readouts:        # optional: the tiles under the picture, in order
+  - time
+  - distance
+  - energy
+  - steps
+```
+
+* **Integration:** [FTMS](https://github.com/michaelw/hassio-ftms) (`ftms`, install it with HACS). It connects to the treadmill over Bluetooth with the Fitness Machine Service (FTMS), the standard that Zwift and Kinomap use. Home Assistant needs Bluetooth within range of the treadmill: an adapter or an ESPHome Bluetooth proxy. When you add the treadmill, the integration asks which sensors to create, and the card uses whichever exist.
+* **Does the Vibe speak FTMS?** VitalWalk lists the FitShow, Zwift and Kinomap apps for the Vibe and sells its larger sibling, the Apollo 11 Max, as FTMS. It doesn't say outright that the Vibe uses FTMS. If the integration can't find your treadmill, it doesn't. The card works with any treadmill the integration supports, but it always draws the Vibe.
+* **One connection at a time:** the treadmill takes one Bluetooth connection. While Home Assistant holds it, the phone app can't connect, and the other way round. The integration's *Connection* switch lets go of the treadmill, and the card says when it has.
+* **The picture:** a 3D model drawn with WebGL in your browser (one GPU context shared by every card on the page), seen from above the pad's right side. It comes from VitalWalk's listing (41.6 × 20.2 × 7.1 in, a 16 × 39.5 in belt) and VitalWalk's product renders. Checked against VitalWalk's photo of the pad beside a desk, through a camera fitted to eight points on the pad: the points line up to 11 px rms on a pad about 1,100 px across. Known differences: the right stabiliser foot is about 20 px off, the space under the rear roller is open where the photo shows it dark, the belt has no sheen, and the speaker bar's shape is simplified. Without WebGL the card still works but shows no picture.
+* **Movement:** the belt runs at the reported speed, and speeds up and slows down as the motor does. The four arrows printed on it point the way its top runs, as on the real belt, and go by with its seam, scuffs and grain. The deck tilts about its rear feet to the reported incline (0–15 % on the Vibe), and the lift bar, folded under the motor case at 0 %, swings down under the front to hold it. While you walk, the console scans speed, time, distance, calories and steps every 4 seconds. It blinks while paused.
+* **Controls:** they go through the integration to the treadmill's FTMS Control Point.
+  * **Start, Pause and Stop**, and the header button, which pauses a walk or resumes it. FTMS doesn't report whether the treadmill is paused or stopped. The card works that out from the belt's speed, the training status if the treadmill reports one, and the last command it sent.
+  * **Speed** and **Incline** set the target speed and incline. The integration's speed setting is in km/h whatever your unit system. The card shows mph or km/h, converts, and rounds so the treadmill gets the speed you picked. The ranges come from what the treadmill reports (VitalWalk lists 0.6–3.8 mph and 0–15 % for the Vibe).
+  * **Reset** clears the treadmill's counters. It's disabled while you're walking.
+  * **Connection** releases the treadmill for another app, or reconnects.
+* **Readouts:** up to six tiles of what the treadmill reports: time, distance, calories (and calories per hour), steps, pace and the climb. Heart rate shows only when the treadmill reports one above zero, because a walking pad without grips or a strap sends none. `readouts:` picks your own from `time`, `distance`, `energy`, `steps`, `heart_rate`, `pace`, `speed_avg`, `elevation`, `incline`, `met`, `power` and `remaining`. Tap a tile for its history.
+* **Units:** `units: auto` follows Home Assistant's unit system (on a US customary system the integration's sensors already arrive in mph and miles). `imperial` or `metric` sets them yourself.
+* **Alerts:** the Connection switch is off; the treadmill is out of reach (switched off or asleep, out of range, or another app has the connection); the treadmill reports the speed is too low or too high for its programme.
+* **Roles:** `speed`, `speed_avg`, `incline`, `ramp`, `distance`, `elev_up`, `elev_down`, `energy`, `energy_hour`, `energy_minute`, `heart_rate`, `met`, `elapsed`, `remaining`, `steps`, `force`, `power`, `status`, `target_speed`, `target_incline`, `start`, `pause`, `stop`, `reset`, `connection`.
+
 ### Door locks (Level Lock Pro, Schlage Encode Plus, any lock)
 
 ![Door lock cards: Level Lock Pro and Schlage Encode Plus, dark theme](docs/screenshots/door-lock.png)
@@ -596,10 +627,10 @@ The workflow builds and tests the cards with the new number, commits the version
 
 `node scripts/version.mjs next minor` previews the next number without changing anything. npm only accepts three-part versions, so `package.json` stores 1.00 as `1.0.0` and 1.07 as `1.7.0`; the build, tags and releases use the two-digit form.
 
-Layout: `src/shared/` holds the card base (entity discovery, optimistic updates, animation loop, particle engine, controls), and `src/cards/<device>/` holds each device's `render.ts` (SVG drawing), `card.ts` (logic) and `fixture.ts` (simulated device). The door lock card in `src/cards/lock/` is its own element, carried over from Door Lock Card, with its own `editor.ts`; its `render.ts` renders each lock pixel by pixel into a canvas. The Zooz valve and the Tesla Wall Connector are 3D models ray-marched on the GPU (`gl.ts`, sharing `src/shared/space.ts` and `src/shared/gl-scene.ts`), with a `model.ts` of their measurements.
+Layout: `src/shared/` holds the card base (entity discovery, optimistic updates, animation loop, particle engine, controls), and `src/cards/<device>/` holds each device's `render.ts` (SVG drawing), `card.ts` (logic) and `fixture.ts` (simulated device). The door lock card in `src/cards/lock/` is its own element, carried over from Door Lock Card, with its own `editor.ts`; its `render.ts` renders each lock pixel by pixel into a canvas. The Zooz valve, the Tesla Wall Connector and the VitalWalk walking pad are 3D models ray-marched on the GPU (`gl.ts`, sharing `src/shared/space.ts` and `src/shared/gl-scene.ts`), with a `model.ts` of their measurements.
 
 ## Notes
 
 * **How the drawings were made:** they are hand-built from product photos, manuals, regulatory filings and spec sheets. No product images are included.
-* **Trademarks:** product names and marks belong to their owners. This project isn't affiliated with Levoit, Govee, Dyson, Landis+Gyr, Honeywell, Itron, Samsung, National Grid, Leviton, Kidde, Google (Nest), Zooz, Withings, Aqara, Tesla, Level Home or Allegion (Schlage).
+* **Trademarks:** product names and marks belong to their owners. This project isn't affiliated with Levoit, Govee, Dyson, Landis+Gyr, Honeywell, Itron, Samsung, National Grid, Leviton, Kidde, Google (Nest), Zooz, Withings, Aqara, Tesla, VitalWalk, Level Home or Allegion (Schlage).
 * **License:** AGPL-3.0.

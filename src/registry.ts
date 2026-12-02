@@ -11,6 +11,7 @@ import { AqaraWaterLeakCard } from './cards/aqara/card';
 import { ZoozZac36Card } from './cards/zooz/card';
 import { NestProtectCard } from './cards/nest/card';
 import { TeslaWallConnectorCard } from './cards/tesla/card';
+import { VitalWalkCard } from './cards/vitalwalk/card';
 import { DoorLockCard } from './cards/lock/card';
 import { DoorLockCardEditor } from './cards/lock/editor';
 
@@ -495,6 +496,86 @@ export const CARDS: CardDef[] = [
       ],
       labels: { device: 'Wall Connector', faceplate: 'Faceplate' },
       helpers: { faceplate: "Tesla's colour-matched glass faceplates, or the white one it comes with." },
+    },
+  },
+  {
+    type: 'vitalwalk-apollo-11-card',
+    ctor: VitalWalkCard,
+    name: 'VitalWalk Apollo 11 Vibe',
+    description:
+      'Animated VitalWalk Apollo 11 Vibe walking pad, or any Bluetooth FTMS treadmill (FTMS integration): a ray-traced 3D model whose belt runs at the live speed and whose deck tilts to the incline, its console, the walk’s readouts, and start, pause, stop, speed and incline controls.',
+    editor: {
+      integrations: ['ftms'],
+      roles: [
+        { name: 'speed', label: 'Speed', domain: ['sensor'] },
+        { name: 'incline', label: 'Inclination', domain: ['sensor'] },
+        { name: 'distance', label: 'Distance total', domain: ['sensor'] },
+        { name: 'elapsed', label: 'Time elapsed', domain: ['sensor'] },
+        { name: 'remaining', label: 'Time remaining', domain: ['sensor'] },
+        { name: 'energy', label: 'Energy total', domain: ['sensor'] },
+        { name: 'energy_hour', label: 'Energy per hour', domain: ['sensor'] },
+        { name: 'energy_minute', label: 'Energy per minute', domain: ['sensor'] },
+        { name: 'steps', label: 'Step count', domain: ['sensor'] },
+        { name: 'heart_rate', label: 'Heart rate', domain: ['sensor'] },
+        { name: 'speed_avg', label: 'Speed average', domain: ['sensor'] },
+        { name: 'elev_up', label: 'Elevation gain positive', domain: ['sensor'] },
+        { name: 'elev_down', label: 'Elevation gain negative', domain: ['sensor'] },
+        { name: 'ramp', label: 'Ramp angle', domain: ['sensor'] },
+        { name: 'met', label: 'Metabolic equivalent', domain: ['sensor'] },
+        { name: 'power', label: 'Power output', domain: ['sensor'] },
+        { name: 'force', label: 'Force on belt', domain: ['sensor'] },
+        { name: 'status', label: 'Status (training status)', domain: ['sensor'] },
+        { name: 'target_speed', label: 'Target speed', domain: ['number'] },
+        { name: 'target_incline', label: 'Target inclination', domain: ['number'] },
+        { name: 'start', label: 'Start/resume button', domain: ['button'] },
+        { name: 'pause', label: 'Pause button', domain: ['button'] },
+        { name: 'stop', label: 'Stop button', domain: ['button'] },
+        { name: 'reset', label: 'Reset button', domain: ['button'] },
+        { name: 'connection', label: 'Connection switch', domain: ['switch'] },
+      ],
+      extra: [
+        {
+          name: 'units',
+          selector: {
+            select: {
+              mode: 'dropdown',
+              options: [
+                { value: 'auto', label: 'As Home Assistant shows the speed' },
+                { value: 'imperial', label: 'mph, miles' },
+                { value: 'metric', label: 'km/h, kilometres' },
+              ],
+            },
+          },
+        },
+        {
+          name: 'readouts',
+          selector: {
+            select: {
+              multiple: true,
+              mode: 'list',
+              options: [
+                { value: 'time', label: 'Time' },
+                { value: 'distance', label: 'Distance' },
+                { value: 'energy', label: 'Calories' },
+                { value: 'steps', label: 'Steps' },
+                { value: 'heart_rate', label: 'Heart rate' },
+                { value: 'pace', label: 'Pace' },
+                { value: 'speed_avg', label: 'Average speed' },
+                { value: 'elevation', label: 'Elevation gain' },
+                { value: 'incline', label: 'Incline' },
+                { value: 'met', label: 'Effort (MET)' },
+                { value: 'power', label: 'Power and force' },
+                { value: 'remaining', label: 'Time remaining' },
+              ],
+            },
+          },
+        },
+      ],
+      labels: { device: 'Treadmill', units: 'Units', readouts: 'Readouts' },
+      helpers: {
+        units: 'Speed and distance units for the card.',
+        readouts: 'Which tiles to show, in order. Leave empty for up to six of what the treadmill reports.',
+      },
     },
   },
   {

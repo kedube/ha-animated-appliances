@@ -15,6 +15,7 @@ import { zoozFixture } from '../src/cards/zooz/fixture';
 import { deadboltFixture, levelLockFixture, schlageLockFixture } from '../src/cards/lock/fixture';
 import { nestHomeKitFixture, nestIds, nestProtectFixture, nestStarlingFixture, starlingIds } from '../src/cards/nest/fixture';
 import { wallConnectorFixture, wcIds } from '../src/cards/tesla/fixture';
+import { vitalwalkFixture, vwIds } from '../src/cards/vitalwalk/fixture';
 import { LOCK_IMAGES } from './lock-images';
 
 interface Scenario {
@@ -79,6 +80,29 @@ const wcAt = (h: DemoHass, status: string, amps = 0, session?: string) => {
 const zoozAt = (h: DemoHass, open: boolean) => {
   h.set(`switch.${Z}`, open ? 'on' : 'off');
   h.set(`binary_sensor.${Z}_on_open`, open ? 'on' : 'off');
+};
+
+/**
+ * A walk as the FTMS integration reports it on a US-customary Home Assistant: speed in mph, distance and
+ * climb in ft, time in s; `target` (mph) and `incline` also set the number entities, as the pad follows them.
+ */
+const vwAt = (h: DemoHass, o: { mph?: number; target?: number; incline?: number; s?: number; mi?: number; kcal?: number; steps?: number }) => {
+  const V = vwIds();
+  const mph = o.mph ?? 0;
+  const mi = o.mi ?? 0;
+  const inc = o.incline ?? 0;
+  h.set(V.speed, mph.toFixed(2));
+  h.set(V.speedAvg, (o.s ? (mi / o.s) * 3600 : 0).toFixed(2));
+  h.set(V.distance, (mi * 5280).toFixed(0));
+  h.set(V.incline, inc.toFixed(1));
+  h.set(V.elevUp, (mi * 5280 * (inc / 100) * 0.6).toFixed(0));
+  h.set(V.energy, String(o.kcal ?? 0));
+  h.set(V.energyH, mph ? String(Math.round(160 + mph * 55 + inc * 22)) : '0');
+  h.set(V.met, mph ? (2 + mph * 0.7 + inc * 0.25).toFixed(1) : '0.0');
+  h.set(V.elapsed, String(o.s ?? 0));
+  h.set(V.steps, String(o.steps ?? 0));
+  h.set(V.targetSpeed, ((o.target ?? (mph || 2)) * 1.609344).toFixed(2));
+  h.set(V.targetIncline, inc.toFixed(1));
 };
 
 const DEVICES: Device[] = [
@@ -1069,6 +1093,106 @@ const DEVICES: Device[] = [
         facts: ['animations: false', 'status: charging'],
         config: { animations: false },
         setup: (h) => wcAt(h, 'charging', 47.6, '12.41'),
+      },
+    ],
+  },
+  {
+    id: 'vitalwalk',
+    type: 'vitalwalk-apollo-11-card',
+    title: 'VitalWalk Apollo 11 Vibe',
+    integration: 'FTMS (michaelw/hassio-ftms, Bluetooth)',
+    blurb:
+      'A 3D model drawn with WebGL from VitalWalk’s listing (41.6 × 20.2 × 7.1 in, a 16 × 39.5 in belt) and product renders, seen from above its right side: the belt between two satin-anodised foot rails over the open sides, the square rear blocks with their orange badges and floor stabilisers, the front caps (the right one with the console), the orange speaker bar with the magnetic wrench clipped into it, and the lift bar under the front. The belt runs at the treadmill’s reported speed, its arrows, seam, scuffs and grain going by; the deck tilts to the reported incline about its rear feet while the lift bar swings down to hold it. The console scans speed, time, distance, calories and steps, blinking while paused. Controls go through the integration: Start, Pause and Stop, target speed and incline (FTMS Control Point), Reset, and the Connection switch.',
+    fixture: () => vitalwalkFixture(),
+    states: [
+      {
+        name: 'Walking · 2.0 mph',
+        note: 'The belt runs at the reported speed; the console scans its readings.',
+        facts: ['speed: 2.0 mph', 'time_elapsed: 1421 s', 'distance_total: 4170 ft'],
+        setup: (h) => vwAt(h, { mph: 2.0, s: 1421, mi: 0.79, kcal: 79, steps: 2232 }),
+      },
+      {
+        name: 'Walking uphill · 12 %',
+        note: 'The deck tilted about its rear feet, the lift bar swung down under the front.',
+        facts: ['speed: 3.0 mph', 'inclination: 12 %'],
+        setup: (h) => vwAt(h, { mph: 3.0, incline: 12, s: 2105, mi: 1.32, kcal: 168, steps: 3610 }),
+      },
+      {
+        name: 'Paused',
+        note: 'The belt still; the walk’s time stays and blinks on the console.',
+        facts: ['speed: 0', 'time_elapsed: 1648 s'],
+        setup: (h) => vwAt(h, { mph: 0, target: 2.5, s: 1648, mi: 0.93, kcal: 92, steps: 2590 }),
+      },
+      {
+        name: 'Ready',
+        note: 'Stopped, counters at zero: the console shows the speed it will start at.',
+        facts: ['speed: 0', 'time_elapsed: 0'],
+        setup: (h) => vwAt(h, { mph: 0, target: 1.0 }),
+      },
+      {
+        name: 'Incline 15 % · ready',
+        note: 'The top of its range: the lift bar’s wheels right under the front.',
+        facts: ['inclination: 15 %', 'speed: 0'],
+        setup: (h) => vwAt(h, { mph: 0, incline: 15 }),
+      },
+      {
+        name: 'A walk',
+        note: 'Speed and incline change every few seconds, to watch the belt and the deck follow.',
+        facts: ['speed and inclination cycle every 5 s'],
+        pulse: [
+          5000,
+          (h, n) => {
+            const k = n % 4;
+            const steps: Array<[number, number]> = [
+              [1.5, 0],
+              [2.5, 5],
+              [3.8, 10],
+              [2.0, 15],
+            ];
+            const [mph, incline] = steps[k];
+            vwAt(h, { mph, incline, s: 600 + n * 5, mi: 0.3 + n * 0.003, kcal: 40 + n, steps: 900 + n * 9 });
+          },
+        ],
+      },
+      {
+        name: 'Metric',
+        note: 'units: metric: km/h, km, min/km, whatever Home Assistant’s unit system.',
+        facts: ['units: metric', 'speed: 2.5 mph (4.0 km/h)'],
+        config: { units: 'metric' },
+        setup: (h) => vwAt(h, { mph: 2.5, incline: 4, s: 1830, mi: 1.12, kcal: 121, steps: 3050 }),
+      },
+      {
+        name: 'Chosen readouts',
+        note: 'readouts: pick the tiles and their order from every FTMS treadmill field.',
+        facts: ['readouts: time, distance, elevation', 'met, speed_avg, energy'],
+        config: { readouts: ['time', 'distance', 'elevation', 'met', 'speed_avg', 'energy'] },
+        setup: (h) => vwAt(h, { mph: 3.0, incline: 8, s: 2410, mi: 1.66, kcal: 214, steps: 4380 }),
+      },
+      {
+        name: 'Connection off',
+        note: 'Home Assistant has let go of the treadmill so an app can connect: its readings unavailable, the switch off.',
+        facts: ['switch.connection: off', 'sensors: unavailable'],
+        setup: (h) => {
+          const V = vwIds();
+          for (const id of Object.values(V)) if (id !== V.connection) h.set(id, 'unavailable');
+          h.set(V.connection, 'off');
+        },
+      },
+      {
+        name: 'Out of reach',
+        note: 'Switched off, asleep or out of Bluetooth range: everything unavailable but the switch.',
+        facts: ['sensors: unavailable', 'switch.connection: on'],
+        setup: (h) => {
+          const V = vwIds();
+          for (const id of Object.values(V)) if (id !== V.connection) h.set(id, 'unavailable');
+        },
+      },
+      {
+        name: 'Still image · walking',
+        note: 'animations: false (or reduced motion): the belt doesn’t move.',
+        facts: ['animations: false', 'speed: 2.0 mph'],
+        config: { animations: false },
+        setup: (h) => vwAt(h, { mph: 2.0, incline: 5, s: 1421, mi: 0.79, kcal: 79, steps: 2232 }),
       },
     ],
   },
