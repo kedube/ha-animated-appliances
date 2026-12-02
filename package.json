@@ -1,6 +1,6 @@
 {
   "name": "ha-animated-appliances",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "description": "Animated, true-to-life Home Assistant dashboard cards for specific appliances and utility meters.",
   "type": "module",
   "license": "AGPL-3.0-only",
