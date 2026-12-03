@@ -119,6 +119,10 @@ export abstract class ApplianceCard<R extends string, C extends BaseConfig = Bas
   protected renderOverlay(): TemplateResult | typeof nothing {
     return nothing;
   }
+  /** More of the picture, under the stage on its backdrop (the AMS units beside an X1-Carbon). Nothing by default. */
+  protected renderUnderStage(): TemplateResult | typeof nothing {
+    return nothing;
+  }
   protected renderControls(): TemplateResult | typeof nothing {
     return nothing;
   }
@@ -594,6 +598,7 @@ export abstract class ApplianceCard<R extends string, C extends BaseConfig = Bas
             <canvas class="fx"></canvas>
             <div class="overlay">${this.renderOverlay()}</div>
           </div>
+          ${this.renderUnderStage()}
         </div>
         <div class="side">
           ${found

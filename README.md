@@ -1,6 +1,6 @@
 # Animated Appliances for Home Assistant
 
-True-to-life, animated dashboard cards for specific devices. Each card draws the real product: its shape, materials, display and indicator lights. The drawing moves with the device's live state: mist rising from the humidifier, warm air leaving the dehumidifier, the Dyson loop turning as it oscillates, the meter's test LED pulsing at the actual load, the TV screen powering on, the heat alarm's LED flashing, the Nest Protect's light ring pulsing as it warns, the water valve's lever turning, the Wall Connector's light bar streaming as the car charges, the walking pad's belt running at the treadmill's speed, the scale's display playing each weigh-in, a puddle spreading round the leak sensor, and a lock's thumbturn turning as it locks.
+True-to-life, animated dashboard cards for specific devices. Each card draws the real product: its shape, materials, display and indicator lights. The drawing moves with the device's live state: mist rising from the humidifier, warm air leaving the dehumidifier, the Dyson loop turning as it oscillates, the meter's test LED pulsing at the actual load, the TV screen powering on, the heat alarm's LED flashing, the Nest Protect's light ring pulsing as it warns, the water valve's lever turning, the Wall Connector's light bar streaming as the car charges, the walking pad's belt running at the treadmill's speed, the X1-Carbon's toolhead tracing each layer as its bed drops, the resin printer's platform rising from the vat under the UV light's glow, the scale's display playing each weigh-in, a puddle spreading round the leak sensor, and a lock's thumbturn turning as it locks.
 
 ![All cards, dark theme](docs/screenshots/showcase-dark.png)
 
@@ -19,6 +19,8 @@ True-to-life, animated dashboard cards for specific devices. Each card draws the
 | `custom:zooz-zac36-card` | Zooz Titan ZAC36 water valve actuator (also the ZAC36 LR) | Home Assistant **Z-Wave JS** (core) | A 3D model of the Titan on its valve: the handle, fork and drive sleeve turn their quarter turn over the real ~6 s with their shadows, the status LED breathes green or yellow while it moves and blinks red on a leak, water drips from the valve's joint into a puddle that mirrors the valve, frost forms on the pipe in a freeze alarm |
 | `custom:tesla-wall-connector-card` | Tesla Universal Wall Connector (a Gen 3 works too) | Home Assistant **Tesla Wall Connector** (core) | A 3D model of the unit on a garage wall, with the white faceplate or one of Tesla's colour-matched ones: seen straight on as in Tesla's product photos, the handle in its dock with its cable hanging, or out to the car with the J1772 adapter left in the dock; the light bar in Tesla's codes (green standby, greens streaming while charging, blue while connected, red on a fault); live power and session energy |
 | `custom:vitalwalk-apollo-11-card` | VitalWalk Apollo 11 Vibe walking pad (TM12GY), or another FTMS treadmill | [FTMS](https://github.com/michaelw/hassio-ftms) (`ftms`), over Bluetooth | A 3D model of the pad seen from above: the belt runs at the reported speed, the deck tilts to the reported incline as the lift bar swings down under the front, and the console scans its readings; Start, Pause, Stop, target speed and incline through the treadmill's FTMS Control Point |
+| `custom:bambu-x1-carbon-card` | Bambu Lab X1-Carbon 3D printer, with its AMS units and external spool | [Bambu Lab](https://github.com/greghesp/ha-bambulab) (`bambu_lab`) | A 3D model seen straight on: the bed drops as the print grows in the colour of the filament feeding it, the toolhead traces walls and infill at the speed profile's pace and probes the plate before the first layer, the door swings open, the chamber light, the touchscreen's job screen; each AMS with its spools wound as full as it reports, on top of the printer or in a row under it, the feeding slot lit; the external spool edge-on on a holder at its side |
+| `custom:elegoo-saturn-4-ultra-card` | ELEGOO Saturn 4 Ultra 16K resin 3D printer | [Elegoo Printer](https://github.com/danielcherubini/elegoo-homeassistant) (`elegoo_printer`) | A 3D model seen straight on: behind the smoked cover, each layer's UV exposure glows up from the vat and the platform lifts off the film and drops back, the print hanging from it in your resin's colour and growing layer by layer; the platform waits up high while the vat warms and rises when the print ends; the touchscreen's home and job screens |
 | `custom:door-lock-card` | Level Lock Pro or Lock+, Schlage Encode Plus (Century or Camelot), or any lock as a generic deadbolt | Any `lock` entity: **Matter**, **Schlage** (core), Z-Wave JS… | The thumbturn or key plug turns on a spring and lands with a jolt and a glint, the status ring and the keypad's lock key change colour, a jam shakes; or your own pictures for each state |
 
 Every card adapts to light and dark themes and honours the system's reduce-motion setting. The appliance cards switch to a side-by-side layout when they are wide, and stop animating while they are off screen or the tab is hidden; the door lock card has layouts of its own (vertical, horizontal, compact).
@@ -438,6 +440,72 @@ readouts:        # optional: the tiles under the picture, in order
 * **Alerts:** the Connection switch is off; the treadmill is out of reach (switched off or asleep, out of range, or another app has the connection); the treadmill reports the speed is too low or too high for its programme.
 * **Roles:** `speed`, `speed_avg`, `incline`, `ramp`, `distance`, `elev_up`, `elev_down`, `energy`, `energy_hour`, `energy_minute`, `heart_rate`, `met`, `elapsed`, `remaining`, `steps`, `force`, `power`, `status`, `target_speed`, `target_incline`, `start`, `pause`, `stop`, `reset`, `connection`.
 
+### Bambu Lab X1-Carbon
+
+![Bambu Lab X1-Carbon card printing, its AMS on top and the external spool at its side, dark theme](docs/screenshots/bambu-x1-carbon.png)
+
+```yaml
+type: custom:bambu-x1-carbon-card
+device: <the printer from the Bambu Lab integration>   # auto-detected
+ams_layout: auto     # optional: top, row or none
+layer_height: 0.2    # optional: the layer height the print was sliced at (mm)
+```
+
+* **Integration:** [Bambu Lab](https://github.com/greghesp/ha-bambulab) (`bambu_lab`, install it with HACS), connected through Bambu Cloud or in LAN mode. The integration makes each AMS and the external spool a device of its own, linked to the printer, so you pick only the printer and the card finds the rest. With several printers it picks an X1-Carbon first. Until you rename the printer, the integration names it by its model and serial number (`X1C_00M…`), and the card calls it *Bambu Lab X1-Carbon* instead.
+* **What comes from Bambu Cloud:** the integration takes the print's weight and length (the Filament tile) and its thumbnail from your cloud print history, so a LAN-mode connection may not have them. Without a thumbnail, the touchscreen shows a vase in the filament's colour. On an X1, the integration's camera needs *LAN Mode Liveview* turned on in the printer's settings.
+* **The picture:** a 3D model drawn with WebGL in your browser (one GPU context shared by every card on the page), seen straight on, as in Bambu Lab's product pictures. It comes from Bambu Lab's specifications (389 × 389 × 457 mm, a 256 mm cube to print in), the AMS wiki's drawing (368 × 283 × 224 mm), and Bambu Lab's pictures of the printer, the AMS, the toolhead and the back panel. It was checked against Bambu Lab's straight-on picture of the X1-Carbon through a camera fitted to it. The body's outline, the door's opening, the touchscreen, the handle, the hinge screws and the lettering all sit within 2 px (1.4 mm) of where the picture has them; the picture is 320 px across, and the check enlarges it three times. Known differences:
+  * The inside shows through the glass with more contrast than the picture's haze: as bright on average, but with a wider spread.
+  * The frame's bottom edge is a plain dark band where the picture has a crease with a lighter bevel under it.
+  * The bottom of the door's opening keeps a faint highlight.
+
+  How high the external spool hangs, and how far back, comes from a photo of an X1-Carbon with its spool on a holder at its left side, through a camera fitted to the printer in it (3 px rms): its top 70 mm under the printer's top, its middle 285 mm back from the front. It hangs nearer the printer than the photo's, its inner flange 35 mm off the side panel rather than 83 mm, so that seen straight on it sits close beside the printer, a short stub of its arm showing between them. The model's spool is Bambu Lab's, 67.5 mm wide; the one in the photo is narrower.
+
+  Without WebGL the card still works but shows no picture.
+* **Movement:** the print stands on the plate in the colour of the filament feeding it, as tall as the layers printed so far (the current layer × `layer_height`; a print taller than the printer allows is scaled to fit). The bed drops a layer at a time as it grows. The toolhead traces the walls and then the infill, at the speed profile's pace: Silent runs at half Standard's, Sport at 1.24 times and Ludicrous at 1.66 times. Before the first layer it steps across the plate while the printer probes it, and wipes over the purge chute at the back left while filament loads or purges. While paused, it parks at the left. The door swings open when the printer reports it open, and the chamber light lights the chamber when it's on. The touchscreen shows the job: the thumbnail, the progress, the layer, the time left and the temperatures.
+* **AMS units:** each one is drawn with its four spools in their colours, wound as full as the AMS reports, and an empty slot is bare. The slot feeding the printer is lit, and it blinks while filament loads or unloads. `ams_layout:` says where the units go:
+  * `auto` (the default): one AMS sits on top of the printer, as Bambu Lab pictures it. Two or more can't all sit there, so they stand side by side under the printer; on a narrow card, three or four wrap two to a row.
+  * `top`: AMS 1 on top, any others in the row under the printer.
+  * `row`: every AMS in the row, and the printer on its own.
+  * `none`: no AMS drawn.
+
+  Whatever the layout, the trays are listed under the controls, unit by unit with its humidity: each with its colour, its type and how much is left, the one feeding outlined. Tap one for its details. An AMS HT has one slot: it's listed, not drawn.
+* **The external spool:** on a holder close beside the printer's left side, hung edge-on like the spools in an AMS, so you see its filament in the colour the integration reports, wound as full as it reports (mostly full when the printer can't tell). Bambu Lab mounts the holder on the back panel, where the spool would hide behind the printer, so the card draws it on a holder at the side instead. It's drawn while the integration reports a filament on it, and it's listed with the trays.
+* **Controls:**
+  * **Pause** or **Resume**, and **Stop**, which asks for a second tap within 4 seconds because a stopped print can't be resumed. The header button pauses or resumes too.
+  * **Speed** sets the speed profile (Silent, Standard, Sport, Ludicrous) while printing.
+  * **Light** switches the chamber light.
+  * The fan chips (part cooling, auxiliary, chamber) show each fan's speed; tap one for its dialog.
+  * **Camera** opens the printer's camera, as does tapping the picture.
+* **Readouts:** progress with the layer, the time left with the time it'll be done, the nozzle and the bed with their targets, the chamber, and the filament the print uses (weight and length). Tap one for its history.
+* **Alerts:** the printer is out of reach; HMS errors (up to three, as the integration describes them); a print error; a pause because the filament ran out (or for another reason the printer gives); a failed or stopped print; the door is open during a print; a damp AMS (humidity index 4 or 5 of 5); a firmware update.
+* **Roles:** `status`, `stage`, `progress`, `remaining`, `end_time`, `layer`, `total_layers`, `nozzle`, `nozzle_target`, `bed`, `bed_target`, `chamber`, `speed`, `speed_select`, `task`, `weight`, `length`, `active_tray`, `cooling_fan`, `aux_fan`, `chamber_fan`, `light`, `pause`, `resume`, `stop`, `door`, `hms`, `error`, `online`, `firmware`, `cover`, `camera`. The AMS units and the external spool come from their own devices.
+
+### ELEGOO Saturn 4 Ultra 16K
+
+![ELEGOO Saturn 4 Ultra 16K card printing, light theme](docs/screenshots/elegoo-saturn-4-ultra.png)
+
+```yaml
+type: custom:elegoo-saturn-4-ultra-card
+device: <the printer from the Elegoo Printer integration>   # auto-detected
+resin_color: "#8a8f96"   # optional: the resin's colour, for the print (ELEGOO's standard grey unless set)
+layer_height: 0.05       # optional: the layer height the print was sliced at (mm)
+```
+
+* **Integration:** [Elegoo Printer](https://github.com/danielcherubini/elegoo-homeassistant) (`elegoo_printer`, install it with HACS). It talks to the printer on your network; it doesn't use ELEGOO's cloud. With several printers the card picks a Saturn 4 Ultra first.
+* **The picture:** a 3D model drawn with WebGL in your browser (one GPU context shared by every card on the page), seen straight on, as in ELEGOO's product pictures. It comes from ELEGOO's specifications (327.4 × 329.2 × 548 mm, a build volume of 211.68 × 118.37 × 220 mm) and ELEGOO's pictures: the front from the straight-on one, measured at 1.81 px/mm, and the depth from the three-quarter ones (the front's left part turning back, the black spine between the two parts, the chevron of facets under the base, the visor across the cover's top). It was checked against the straight-on picture through a camera fitted to it. Over a grid of 897 points down the whole printer, its brightness differs from the picture's by 11.9 grey levels (of 255) on average, and by 10.8 over the cover alone. Known differences:
+  * The visor's V sits up to 7 px (4 mm) lower than on the picture, and the left side is 3 px inside it.
+  * The top of the vat's flange shows as a light band.
+  * The wedge under the screen is lighter.
+  * The recess at the spine's bevel runs about 15 px lower.
+  * The right edge is a flat grey where the picture has a dark line beside a light one.
+
+  Without WebGL the card still works but shows no picture.
+* **Movement:** Home Assistant hears of the printer's lifting and dropping only now and then, so while it prints the card plays each layer itself, about 4 seconds a layer: the UV light glows up from the vat for the exposure, then the platform lifts off the film and drops back. The print hangs upside down from the plate in `resin_color`, as tall as the layers printed so far (the current layer × `layer_height`; a print taller than the printer allows is scaled to fit), and the platform rises with it. Before a print, the platform waits up high while the vat warms and the file is checked, then goes down to the film. Paused, stopped or finished, it rises to the top with the print. The touchscreen shows the printer's own screens: the home tiles while it's idle, and while it prints the job (the thumbnail, or the print in the resin's colour without one), with the progress, the layer and the time left.
+* **Controls:** **Pause** or **Resume**, and **Stop**, which asks for a second tap within 4 seconds. The header button pauses or resumes too. **Camera** opens the printer's camera, as does tapping the picture.
+* **Readouts:** progress with the layer, the time left with the time it'll be done, the vat's temperature (and its target, or *Heating* while it warms), the UV light's temperature, and the release film's wear: the layers it has made, as a share of what it's rated for. Tap one for its history. When it isn't printing, the status line says what the printer is busy with, such as an exposure test.
+* **Alerts:** the printer is out of reach; a print error, explained (a corrupt file, one it can't read or doesn't recognise, or one sliced for another printer or another screen); the reason the printer gives for an error; the release film at 90 % of its rated layers (have a new one ready) or past them (replace it); a firmware update.
+* **Roles:** `status`, `machine`, `progress`, `remaining`, `elapsed`, `end_time`, `layer`, `total_layers`, `file`, `error`, `error_reason`, `vat_temp`, `vat_target`, `vat_heating`, `uv_temp`, `film`, `film_max`, `pause`, `resume`, `stop`, `firmware`, `cover`, `camera`.
+
 ### Door locks (Level Lock Pro, Schlage Encode Plus, any lock)
 
 ![Door lock cards: Level Lock Pro and Schlage Encode Plus, dark theme](docs/screenshots/door-lock.png)
@@ -627,10 +695,10 @@ The workflow builds and tests the cards with the new number, commits the version
 
 `node scripts/version.mjs next minor` previews the next number without changing anything. npm only accepts three-part versions, so `package.json` stores 1.00 as `1.0.0` and 1.07 as `1.7.0`; the build, tags and releases use the two-digit form.
 
-Layout: `src/shared/` holds the card base (entity discovery, optimistic updates, animation loop, particle engine, controls), and `src/cards/<device>/` holds each device's `render.ts` (SVG drawing), `card.ts` (logic) and `fixture.ts` (simulated device). The door lock card in `src/cards/lock/` is its own element, carried over from Door Lock Card, with its own `editor.ts`; its `render.ts` renders each lock pixel by pixel into a canvas. The Zooz valve, the Tesla Wall Connector and the VitalWalk walking pad are 3D models ray-marched on the GPU (`gl.ts`, sharing `src/shared/space.ts` and `src/shared/gl-scene.ts`), with a `model.ts` of their measurements.
+Layout: `src/shared/` holds the card base (entity discovery, optimistic updates, animation loop, particle engine, controls), and `src/cards/<device>/` holds each device's `render.ts` (SVG drawing), `card.ts` (logic) and `fixture.ts` (simulated device). The door lock card in `src/cards/lock/` is its own element, carried over from Door Lock Card, with its own `editor.ts`; its `render.ts` renders each lock pixel by pixel into a canvas. The Zooz valve, the Tesla Wall Connector, the VitalWalk walking pad and the two 3D printers are 3D models ray-marched on the GPU (`gl.ts`, sharing `src/shared/space.ts` and `src/shared/gl-scene.ts`), with a `model.ts` of their measurements.
 
 ## Notes
 
 * **How the drawings were made:** they are hand-built from product photos, manuals, regulatory filings and spec sheets. No product images are included.
-* **Trademarks:** product names and marks belong to their owners. This project isn't affiliated with Levoit, Govee, Dyson, Landis+Gyr, Honeywell, Itron, Samsung, National Grid, Leviton, Kidde, Google (Nest), Zooz, Withings, Aqara, Tesla, VitalWalk, Level Home or Allegion (Schlage).
+* **Trademarks:** product names and marks belong to their owners. This project isn't affiliated with Levoit, Govee, Dyson, Landis+Gyr, Honeywell, Itron, Samsung, National Grid, Leviton, Kidde, Google (Nest), Zooz, Withings, Aqara, Tesla, VitalWalk, Bambu Lab, ELEGOO, Level Home or Allegion (Schlage).
 * **License:** AGPL-3.0.

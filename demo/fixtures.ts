@@ -12,6 +12,8 @@ import { levelLockFixture, schlageLockFixture } from '../src/cards/lock/fixture'
 import { nestProtectFixture } from '../src/cards/nest/fixture';
 import { wallConnectorFixture } from '../src/cards/tesla/fixture';
 import { vitalwalkFixture } from '../src/cards/vitalwalk/fixture';
+import { x1cFixture } from '../src/cards/bambu/fixture';
+import { saturnFixture } from '../src/cards/elegoo/fixture';
 
 export interface DemoEntry {
   type: string;
@@ -48,6 +50,8 @@ export const DEMO_FIXTURES: DemoEntry[] = [
   { type: 'zooz-zac36-card', fixture: zoozFixture() },
   { type: 'tesla-wall-connector-card', fixture: wallConnectorFixture({ simulate: true }) },
   { type: 'vitalwalk-apollo-11-card', fixture: vitalwalkFixture({ simulate: true }) },
+  { type: 'bambu-x1-carbon-card', fixture: x1cFixture({ simulate: true }) },
+  { type: 'elegoo-saturn-4-ultra-card', fixture: saturnFixture({ simulate: true }) },
   { type: 'door-lock-card', fixture: levelLockFixture() },
   {
     type: 'door-lock-card',

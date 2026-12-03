@@ -19,6 +19,14 @@ import { drawScene as drawWc } from '../src/cards/tesla/gl';
 import { WC_REFS, STAGE_CAM as WC_CAM, VB as WCVB } from '../src/cards/tesla/model';
 import { drawScene as drawVw } from '../src/cards/vitalwalk/gl';
 import { VW_REFS, STAGE_CAM as VW_CAM, VB as VWVB, tiltFor } from '../src/cards/vitalwalk/model';
+import { drawScene as drawBl, linearRgb, type Layer as BlLayer, type SceneState as BlState } from '../src/cards/bambu/gl';
+import { composite as blComposite } from '../src/cards/bambu/stage';
+import { printerStageStyles, renderPrinter } from '../src/cards/bambu/render';
+import { BED_IDLE, NOZZLE_Y, X1C_REFS, VB as BLVB, filamentR, stageCam as blStageCam } from '../src/cards/bambu/model';
+import { drawScene as drawEl, linearRgb as elRgb, type Layer as ElLayer, type SceneState as ElState } from '../src/cards/elegoo/gl';
+import { composite as elComposite } from '../src/cards/elegoo/stage';
+import { printerStageStyles as elStageStyles, renderPrinter as renderSaturn } from '../src/cards/elegoo/render';
+import { PLATE_HOME, S4U_REFS, VB as ELVB, plateY, stageCam as elStageCam } from '../src/cards/elegoo/model';
 
 const params = new URLSearchParams(location.search);
 const device = params.get('device') ?? 'levoit';
@@ -136,6 +144,78 @@ table.vitalwalk = () => {
   return [html`<canvas id="v3d" width=${ref.w} height=${ref.h} style="width:100%;height:100%;display:block"></canvas>`, ref];
 };
 
+// The X1-Carbon is a 3D model too: state.trace names a reference in X1C_REFS (or `stage`, the card's own
+// view, composited); state.cam (with state.w/state.h) is a free camera. The scene: state.ams, state.bed
+// (the plate's top, mm), state.printH/printTotal, state.headX, state.door (degrees), state.light, state.dark;
+// state.layer picks one layer alone (floor, chamber, head, body, trace).
+if (state.cam && device === 'bambu') X1C_REFS.cam = { w: state.w ?? 1200, h: state.h ?? 900, cam: makeCamera(state.cam) };
+table.bambu = () => {
+  const k = state.trace ?? 'stage';
+  const dens = Number(state.density ?? 3);
+  const ref = k === 'stage' ? { w: BLVB[0] * dens, h: BLVB[1] * dens } : X1C_REFS[k];
+  // The card's own picture: the canvases with the SVG over them (the lettering, the screen), unless state.svg is false.
+  const cam = k === 'stage' ? blStageCam(!!state.ams) : X1C_REFS[k].cam;
+  const size: [number, number] = k === 'stage' ? [BLVB[0], BLVB[1]] : [ref.w, ref.h];
+  const top =
+    state.svg === false
+      ? ''
+      : renderPrinter({ cam, ams: !!state.ams, dark: !!state.dark, screen: state.screen, activeSlot: state.slot, size }, 'tr', true);
+  const css = document.createElement('style');
+  css.textContent = `#host { position: relative; }
+    #host canvas, #host svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+    ${printerStageStyles}`;
+  document.head.appendChild(css);
+  return [html`<canvas id="b3d" width=${ref.w} height=${ref.h}></canvas>${top}`, ref];
+};
+const blState = (): BlState => {
+  const cols = ['#FFFFFF', '#00AE42', '#0A2989', '#C12E1F'];
+  const remain = [0.82, 0.64, 0.35, 0.96];
+  const printH = Number(state.printH ?? 0);
+  return {
+    dark: !!state.dark,
+    bedY: Number(state.bed ?? (printH > 0 ? NOZZLE_Y - printH : BED_IDLE)),
+    printH,
+    printTotal: Number(state.printTotal ?? 86),
+    print: printH > 0,
+    printCol: linearRgb(state.printCol ?? '#00AE42', [0.5, 0.5, 0.5]),
+    light: state.light !== false,
+    ams: !!state.ams,
+    spools: cols.map((c, i) => ({ col: linearRgb(c, [0.5, 0.5, 0.5]), r: filamentR(remain[i]) })),
+    ext: { col: linearRgb('#FF6A13', [0.5, 0.5, 0.5]), r: filamentR(0.75) },
+  };
+};
+
+// The Saturn 4 Ultra 16K is a 3D model too: state.trace names a reference in S4U_REFS (or `stage`, the card's
+// own view, composited); state.cam (with state.w/state.h) is a free camera. The scene: state.plate (the plate's
+// height above the film, mm), state.printH/printTotal, state.resin, state.dark; state.layer picks one layer alone
+// (floor, inside, plate, near, body, trace); state.svg false leaves out what's printed on it and the screen.
+if (state.cam && device === 'elegoo') S4U_REFS.cam = { w: state.w ?? 1200, h: state.h ?? 900, cam: makeCamera(state.cam) };
+table.elegoo = () => {
+  const k = state.trace ?? 'stage';
+  const dens = Number(state.density ?? 3);
+  const ref = k === 'stage' ? { w: ELVB[0] * dens, h: ELVB[1] * dens } : S4U_REFS[k];
+  const cam = k === 'stage' ? elStageCam() : S4U_REFS[k].cam;
+  const size: [number, number] = k === 'stage' ? [ELVB[0], ELVB[1]] : [ref.w, ref.h];
+  const top = state.svg === false ? '' : renderSaturn({ cam, dark: !!state.dark, screen: state.screen ?? { mode: 'home', resin: '#8a8f96', temp: '38°C' }, size }, 'tr', true);
+  const css = document.createElement('style');
+  css.textContent = `#host { position: relative; }
+    #host canvas, #host svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+    ${elStageStyles}`;
+  document.head.appendChild(css);
+  return [html`<canvas id="e3d" width=${ref.w} height=${ref.h}></canvas>${top}`, ref];
+};
+const elState = (): ElState => {
+  const printH = Number(state.printH ?? 0);
+  return {
+    dark: !!state.dark,
+    plateY: plateY(Number(state.plate ?? (printH > 0 ? printH : PLATE_HOME))),
+    printH,
+    printTotal: Number(state.printTotal ?? 90),
+    print: printH > 0,
+    resin: elRgb(state.resin ?? '#8a8f96', [0.26, 0.28, 0.3]),
+  };
+};
+
 const [tpl, ref] = table[device]();
 host.style.width = `${ref.w}px`;
 host.style.height = `${ref.h}px`;
@@ -201,6 +281,38 @@ if (device === 'vitalwalk') {
   }
   document.body.dataset.ms = String(Math.round(performance.now() - t0));
 }
+if (device === 'bambu') {
+  const k = state.trace ?? 'stage';
+  const cv = host.querySelector('#b3d') as HTMLCanvasElement;
+  const g = cv.getContext('2d')!;
+  const st = blState();
+  const t0 = performance.now();
+  const cam = k === 'stage' ? blStageCam(st.ams) : X1C_REFS[k].cam;
+  const w = k === 'stage' ? BLVB[0] : X1C_REFS[k].w;
+  const h = k === 'stage' ? BLVB[1] : X1C_REFS[k].h;
+  const dens = k === 'stage' ? Number(state.density ?? 3) : 1;
+  if (state.layer) {
+    const full = { x: 0, y: 0, w: cv.width, h: cv.height };
+    drawBl(cam, st, state.layer as BlLayer, { x: 0, y: 0, w, h }, dens, g, full);
+  } else blComposite(cam, st, g, w, h, dens, Number(state.headX ?? 0), Number(state.door ?? 0), state.floor !== false);
+  document.body.dataset.ms = String(Math.round(performance.now() - t0));
+}
+if (device === 'elegoo') {
+  const k = state.trace ?? 'stage';
+  const cv = host.querySelector('#e3d') as HTMLCanvasElement;
+  const g = cv.getContext('2d')!;
+  const st = elState();
+  const t0 = performance.now();
+  const cam = k === 'stage' ? elStageCam() : S4U_REFS[k].cam;
+  const w = k === 'stage' ? ELVB[0] : S4U_REFS[k].w;
+  const h = k === 'stage' ? ELVB[1] : S4U_REFS[k].h;
+  const dens = k === 'stage' ? Number(state.density ?? 3) : 1;
+  if (state.layer) {
+    const full = { x: 0, y: 0, w: cv.width, h: cv.height };
+    drawEl(cam, st, state.layer as ElLayer, { x: 0, y: 0, w, h }, dens, g, full);
+  } else elComposite(cam, st, g, w, h, dens, state.floor !== false);
+  document.body.dataset.ms = String(Math.round(performance.now() - t0));
+}
 // The walking pad's silhouette for a camera, as an alpha mask (camera fitting).
 (window as any).vwMask = (w: number, h: number, o: Parameters<typeof makeCamera>[0], st: Record<string, unknown> = {}) => {
   const cv = document.createElement('canvas');
@@ -236,6 +348,31 @@ if (device === 'vitalwalk') {
   const d = g.getImageData(0, 0, w, h).data;
   const out = new Uint8Array(w * h);
   for (let i = 0; i < out.length; i++) out[i] = d[i * 4 + 3] > 128 ? 1 : 0;
+  return Array.from(out);
+};
+// The X1-Carbon's silhouette for a camera, as an alpha mask (camera fitting): the body layer, door shut.
+(window as any).blMask = (w: number, h: number, o: Parameters<typeof makeCamera>[0], st: Record<string, unknown> = {}) => {
+  const cv = document.createElement('canvas');
+  cv.width = w;
+  cv.height = h;
+  const g = cv.getContext('2d', { willReadFrequently: true })!;
+  const s0 = { ...blState(), ams: !!st.ams };
+  drawBl(makeCamera(o), s0, 'body', { x: 0, y: 0, w, h }, 0.5, g, { x: 0, y: 0, w, h });
+  const d = g.getImageData(0, 0, w, h).data;
+  const out = new Uint8Array(w * h);
+  for (let i = 0; i < out.length; i++) out[i] = d[i * 4 + 3] > 128 ? 1 : 0;
+  return Array.from(out);
+};
+// The Saturn's silhouette for a camera, as an alpha mask (camera fitting): the body layer.
+(window as any).elMask = (w: number, h: number, o: Parameters<typeof makeCamera>[0]) => {
+  const cv = document.createElement('canvas');
+  cv.width = w;
+  cv.height = h;
+  const g = cv.getContext('2d', { willReadFrequently: true })!;
+  drawEl(makeCamera(o), elState(), 'body', { x: 0, y: 0, w, h }, 0.5, g, { x: 0, y: 0, w, h });
+  const d = g.getImageData(0, 0, w, h).data;
+  const out = new Uint8Array(w * h);
+  for (let i = 0; i < out.length; i++) out[i] = d[i * 4 + 3] > 40 ? 1 : 0;
   return Array.from(out);
 };
 document.body.dataset.ready = '1';

@@ -12,6 +12,8 @@ import { ZoozZac36Card } from './cards/zooz/card';
 import { NestProtectCard } from './cards/nest/card';
 import { TeslaWallConnectorCard } from './cards/tesla/card';
 import { VitalWalkCard } from './cards/vitalwalk/card';
+import { BambuX1CarbonCard } from './cards/bambu/card';
+import { ElegooSaturnCard } from './cards/elegoo/card';
 import { DoorLockCard } from './cards/lock/card';
 import { DoorLockCardEditor } from './cards/lock/editor';
 
@@ -575,6 +577,116 @@ export const CARDS: CardDef[] = [
       helpers: {
         units: 'Speed and distance units for the card.',
         readouts: 'Which tiles to show, in order. Leave empty for up to six of what the treadmill reports.',
+      },
+    },
+  },
+  {
+    type: 'bambu-x1-carbon-card',
+    ctor: BambuX1CarbonCard,
+    name: 'Bambu Lab X1-Carbon',
+    description:
+      'Animated Bambu Lab X1-Carbon 3D printer with its AMS units and external spool (Bambu Lab integration): a ray-traced 3D model, straight on, whose bed lowers layer by layer as the print grows in the filament’s colour, the toolhead at work, its door, light and touchscreen, one AMS on top or several in a row, the job’s progress, temperatures and trays, and pause, resume, stop, speed and light controls.',
+    editor: {
+      integrations: ['bambu_lab'],
+      roles: [
+        { name: 'status', label: 'Print status', domain: ['sensor'] },
+        { name: 'stage', label: 'Current stage', domain: ['sensor'] },
+        { name: 'progress', label: 'Print progress', domain: ['sensor'] },
+        { name: 'remaining', label: 'Remaining time', domain: ['sensor'] },
+        { name: 'end_time', label: 'End time', domain: ['sensor'] },
+        { name: 'layer', label: 'Current layer', domain: ['sensor'] },
+        { name: 'total_layers', label: 'Total layer count', domain: ['sensor'] },
+        { name: 'nozzle', label: 'Nozzle temperature', domain: ['sensor'] },
+        { name: 'nozzle_target', label: 'Nozzle target temperature', domain: ['sensor'] },
+        { name: 'bed', label: 'Bed temperature', domain: ['sensor'] },
+        { name: 'bed_target', label: 'Bed target temperature', domain: ['sensor'] },
+        { name: 'chamber', label: 'Chamber temperature', domain: ['sensor'] },
+        { name: 'speed', label: 'Speed profile', domain: ['sensor'] },
+        { name: 'speed_select', label: 'Printing speed (select)', domain: ['select'] },
+        { name: 'task', label: 'Task name', domain: ['sensor'] },
+        { name: 'weight', label: 'Print weight', domain: ['sensor'] },
+        { name: 'length', label: 'Print length', domain: ['sensor'] },
+        { name: 'active_tray', label: 'Active tray', domain: ['sensor'] },
+        { name: 'cooling_fan', label: 'Cooling fan', domain: ['fan'] },
+        { name: 'aux_fan', label: 'Aux fan', domain: ['fan'] },
+        { name: 'chamber_fan', label: 'Chamber fan', domain: ['fan'] },
+        { name: 'light', label: 'Chamber light', domain: ['light'] },
+        { name: 'pause', label: 'Pause button', domain: ['button'] },
+        { name: 'resume', label: 'Resume button', domain: ['button'] },
+        { name: 'stop', label: 'Stop button', domain: ['button'] },
+        { name: 'door', label: 'Door', domain: ['binary_sensor'] },
+        { name: 'hms', label: 'HMS errors', domain: ['binary_sensor'] },
+        { name: 'error', label: 'Print error', domain: ['binary_sensor'] },
+        { name: 'online', label: 'Online', domain: ['binary_sensor'] },
+        { name: 'firmware', label: 'Firmware update', domain: ['binary_sensor'] },
+        { name: 'cover', label: 'Cover image', domain: ['image'] },
+        { name: 'camera', label: 'Camera', domain: ['camera'] },
+      ],
+      extra: [
+        { name: 'layer_height', selector: { number: { min: 0.04, max: 1, step: 0.01, mode: 'box', unit_of_measurement: 'mm' } } },
+        {
+          name: 'ams_layout',
+          selector: {
+            select: {
+              mode: 'dropdown',
+              options: [
+                { value: 'auto', label: 'Automatic: on top with one AMS, in a row with more' },
+                { value: 'top', label: 'AMS 1 on top of the printer, any others in a row' },
+                { value: 'row', label: 'In a row under the printer' },
+                { value: 'none', label: 'Not drawn (trays only)' },
+              ],
+            },
+          },
+        },
+      ],
+      labels: { device: 'Printer', layer_height: 'Layer height', ams_layout: 'AMS units' },
+      helpers: {
+        layer_height: 'What your prints are sliced at, so the print on the plate stands as tall as the real one. 0.2 mm if empty.',
+        ams_layout: 'Where the AMS units are drawn. Two or more can’t all sit on the printer, so by default they stand in a row under it, each with its spools and trays.',
+      },
+    },
+  },
+  {
+    type: 'elegoo-saturn-4-ultra-card',
+    ctor: ElegooSaturnCard,
+    name: 'ELEGOO Saturn 4 Ultra 16K',
+    description:
+      'Animated ELEGOO Saturn 4 Ultra 16K resin 3D printer (Elegoo integration): a ray-traced 3D model, straight on, seen through its smoked cover: the platform rises a layer at a time with the print hanging under it in your resin’s colour, lifting off the film and dropping back as each layer is exposed in violet light; its touchscreen, the job’s progress and time left, the vat’s heating, the UV light’s temperature and the release film’s wear, and pause, resume and stop.',
+    editor: {
+      integrations: ['elegoo_printer'],
+      roles: [
+        { name: 'status', label: 'Print status', domain: ['sensor'] },
+        { name: 'machine', label: 'Current status', domain: ['sensor'] },
+        { name: 'progress', label: 'Percent complete', domain: ['sensor'] },
+        { name: 'remaining', label: 'Remaining print time', domain: ['sensor'] },
+        { name: 'elapsed', label: 'Current print time', domain: ['sensor'] },
+        { name: 'end_time', label: 'End time', domain: ['sensor'] },
+        { name: 'layer', label: 'Current layer', domain: ['sensor'] },
+        { name: 'total_layers', label: 'Total layers', domain: ['sensor'] },
+        { name: 'file', label: 'File name', domain: ['sensor'] },
+        { name: 'error', label: 'Print error', domain: ['sensor'] },
+        { name: 'error_reason', label: 'Error status reason', domain: ['sensor'] },
+        { name: 'vat_temp', label: 'Vat temperature', domain: ['sensor'] },
+        { name: 'vat_target', label: 'Target vat temperature', domain: ['sensor'] },
+        { name: 'vat_heating', label: 'Vat heating', domain: ['binary_sensor'] },
+        { name: 'uv_temp', label: 'UV LED temperature', domain: ['sensor'] },
+        { name: 'film', label: 'Release film', domain: ['sensor'] },
+        { name: 'film_max', label: 'Release film max', domain: ['sensor'] },
+        { name: 'pause', label: 'Pause button', domain: ['button'] },
+        { name: 'resume', label: 'Resume button', domain: ['button'] },
+        { name: 'stop', label: 'Stop button', domain: ['button'] },
+        { name: 'firmware', label: 'Firmware update', domain: ['binary_sensor', 'update'] },
+        { name: 'cover', label: 'Cover image', domain: ['image'] },
+        { name: 'camera', label: 'Chamber camera', domain: ['camera'] },
+      ],
+      extra: [
+        { name: 'layer_height', selector: { number: { min: 0.01, max: 0.2, step: 0.005, mode: 'box', unit_of_measurement: 'mm' } } },
+        { name: 'resin_color', selector: { color_rgb: {} } },
+      ],
+      labels: { device: 'Printer', layer_height: 'Layer height', resin_color: 'Resin colour' },
+      helpers: {
+        layer_height: 'What your prints are sliced at, so the print under the plate is as tall as the real one. 0.05 mm if empty.',
+        resin_color: 'The colour the print is drawn in. ELEGOO’s standard grey if empty.',
       },
     },
   },

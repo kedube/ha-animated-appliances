@@ -16,6 +16,8 @@ import { deadboltFixture, levelLockFixture, schlageLockFixture } from '../src/ca
 import { nestHomeKitFixture, nestIds, nestProtectFixture, nestStarlingFixture, starlingIds } from '../src/cards/nest/fixture';
 import { wallConnectorFixture, wcIds } from '../src/cards/tesla/fixture';
 import { vitalwalkFixture, vwIds } from '../src/cards/vitalwalk/fixture';
+import { DEMO_EXT, amsIds, demoTrays, x1cFixture, x1cIds } from '../src/cards/bambu/fixture';
+import { DEMO_FILE, DEMO_LAYERS, LAYER_S, saturnFixture, saturnIds } from '../src/cards/elegoo/fixture';
 import { LOCK_IMAGES } from './lock-images';
 
 interface Scenario {
@@ -103,6 +105,90 @@ const vwAt = (h: DemoHass, o: { mph?: number; target?: number; incline?: number;
   h.set(V.steps, String(o.steps ?? 0));
   h.set(V.targetSpeed, ((o.target ?? (mph || 2)) * 1.609344).toFixed(2));
   h.set(V.targetIncline, inc.toFixed(1));
+};
+
+/** The X1-Carbon frozen in one moment of a print, as the Bambu Lab integration reports it. */
+const x1cAt = (
+  h: DemoHass,
+  o: { status: string; stage?: string; layer?: number; total?: number; slot?: number; speed?: string; left?: number; nozzle?: number; bed?: number; ams?: number },
+) => {
+  const X = x1cIds();
+  const total = o.total ?? 432;
+  const layer = o.layer ?? 0;
+  const running = o.status === 'running' || o.status === 'prepare';
+  const job = running || o.status === 'pause';
+  const speed = o.speed ?? 'standard';
+  const rate = { silent: 0.5, standard: 1, sport: 1.24, ludicrous: 1.66 }[speed] ?? 1;
+  const left = o.left ?? (job ? Math.round(((total - layer) * 11.6) / 60 / rate) : 0);
+  h.set(X.status, o.status);
+  h.set(X.stage, o.stage ?? (o.status === 'running' ? 'printing' : o.status === 'pause' ? 'paused_user' : 'idle'));
+  h.set(X.layers, String(total));
+  h.set(X.layer, String(layer));
+  h.set(X.progress, String(o.status === 'finish' ? 100 : Math.floor((layer / total) * 100)));
+  h.set(X.remaining, String(left));
+  h.set(X.end, new Date(Date.now() + left * 60000).toISOString());
+  h.set(X.nozzle, String(o.nozzle ?? (job ? 220 : 28)));
+  h.set(X.nozzleT, job ? '220' : '0');
+  h.set(X.bed, String(o.bed ?? (job ? 55 : 26)));
+  h.set(X.bedT, job ? '55' : '0');
+  h.set(X.chamber, job ? '34' : '25');
+  h.set(X.speed, speed);
+  h.set(X.speedSel, running ? speed : 'unavailable');
+  h.set(X.task, o.status === 'idle' ? '' : 'Twisted hex vase');
+  h.set(X.pause, running ? 'unknown' : 'unavailable');
+  h.set(X.resume, o.status === 'pause' ? 'unknown' : 'unavailable');
+  h.set(X.stop, job ? 'unknown' : 'unavailable');
+  const printing = o.status === 'running' && layer > 0;
+  h.set(X.coolingFan, printing ? 'on' : 'off', { percentage: printing ? 100 : 0 });
+  h.set(X.auxFan, printing ? 'on' : 'off', { percentage: printing ? 70 : 0 });
+  // the slot feeding it, counted across the units (AMS 2's first slot is 4)
+  const slot = o.slot;
+  const units = demoTrays(o.ams ?? 1);
+  units.forEach((t, u) => {
+    const a = amsIds(u + 1);
+    t.forEach((_, i) => h.set(a.trays[i], undefined, { active: slot === u * 4 + i }));
+    h.set(a.active, slot !== undefined && Math.floor(slot / 4) === u ? 'on' : 'off');
+  });
+  const f = slot !== undefined ? units[Math.floor(slot / 4)]?.[slot % 4] : undefined;
+  h.set(
+    X.activeTray,
+    f ? f.name : 'none',
+    f && slot !== undefined
+      ? { ams_index: Math.floor(slot / 4), tray_index: slot % 4, color: f.color, name: f.name, type: f.type, remain: f.remain }
+      : { ams_index: undefined, tray_index: undefined, color: undefined, name: undefined, type: undefined, remain: undefined },
+  );
+};
+
+/** The Saturn's sensors for a print status, `layer` layers in (of `total`). */
+const saturnAt = (h: DemoHass, o: { status: string; layer?: number; total?: number; vat?: number; heating?: boolean; error?: string; reason?: string }) => {
+  const S = saturnIds();
+  const total = o.total ?? DEMO_LAYERS;
+  const layer = o.layer ?? 0;
+  const prep = ['file_checking', 'preheating', 'homing', 'dropping', 'leveling', 'loading'].includes(o.status) && layer === 0;
+  const running = o.status === 'printing' || o.status === 'lifting' || o.status === 'dropping' || prep;
+  const job = running || o.status === 'paused' || o.status === 'pausing';
+  const done = o.status === 'complete';
+  const idle = o.status === 'idle';
+  const leftMin = job ? ((total - layer) * LAYER_S) / 60 : 0;
+  h.set(S.status, o.status);
+  h.set(S.machine, job ? 'printing' : o.status === 'stopping' ? 'stopping' : 'idle');
+  h.set(S.layers, String(idle ? 0 : total));
+  h.set(S.layer, String(layer));
+  h.set(S.layersLeft, String(idle ? 0 : total - layer));
+  h.set(S.progress, (done ? 100 : idle ? 0 : (layer / total) * 100).toFixed(2));
+  h.set(S.remaining, leftMin.toFixed(3));
+  h.set(S.elapsed, (idle ? 0 : (layer * LAYER_S) / 60).toFixed(3));
+  h.set(S.end, new Date(Date.now() + leftMin * 60000).toISOString());
+  h.set(S.file, idle ? 'unknown' : DEMO_FILE);
+  h.set(S.vat, (o.vat ?? (job || done ? 30.1 : 23.6)).toFixed(1));
+  h.set(S.vatT, job ? '30' : '0');
+  h.set(S.heating, o.heating ? 'on' : 'off');
+  h.set(S.uv, (o.status === 'printing' ? 41.8 : 27.4).toFixed(1));
+  h.set(S.error, o.error ?? 'none');
+  h.set(S.reason, o.reason ?? 'ok');
+  h.set(S.pause, running ? 'unknown' : 'unavailable');
+  h.set(S.resume, o.status === 'paused' ? 'unknown' : 'unavailable');
+  h.set(S.stop, job ? 'unknown' : 'unavailable');
 };
 
 const DEVICES: Device[] = [
@@ -1193,6 +1279,246 @@ const DEVICES: Device[] = [
         facts: ['animations: false', 'speed: 2.0 mph'],
         config: { animations: false },
         setup: (h) => vwAt(h, { mph: 2.0, incline: 5, s: 1421, mi: 0.79, kcal: 79, steps: 2232 }),
+      },
+    ],
+  },
+  {
+    id: 'bambu',
+    type: 'bambu-x1-carbon-card',
+    title: 'Bambu Lab X1-Carbon',
+    integration: 'Bambu Lab (greghesp/ha-bambulab)',
+    blurb:
+      'A 3D model drawn with WebGL, straight on, from Bambu Lab’s product pictures and the X1-Carbon’s published dimensions (389 × 389 × 457 mm, a 256 mm cube to print in): the frame with its tilted touchscreen, the tinted glass door on its hinges, the black chamber with its three lead screws, carbon rods and belts, the toolhead with its fan and ducts, and the textured PEI plate on its heated bed. On top sits the AMS, its smoked lid showing four spools in their own colours, filled to what each tray reports, and the external spool hangs edge-on on a holder at its left side. The bed drops a layer at a time as the print grows in the colour that feeds it; the toolhead traces walls and infill, probes the plate while levelling and wipes over the chute while changing filament; the door swings open with the door sensor; the light follows the chamber light. The touchscreen shows the job as the printer does. Controls go through the integration: Pause, Resume and Stop (asks twice), the speed profile, the chamber light, the fans, and each tray’s details.',
+    fixture: () => x1cFixture({ simulate: true }),
+    states: [
+      {
+        name: 'Printing · layer 187 of 432',
+        note: 'The vase is 37 mm tall in Bambu Green; the bed sits that far below the nozzle; the toolhead traces the walls and infill. The touchscreen shows 43 %.',
+        facts: ['print_status: running', 'current_layer: 187 / 432', 'active tray: AMS 1 slot 2'],
+        setup: (h) => x1cAt(h, { status: 'running', layer: 187, slot: 1 }),
+      },
+      {
+        name: 'Ludicrous speed · nearly done',
+        note: 'The toolhead runs 166 % of its standard speed; the print stands 80 mm, the bed low.',
+        facts: ['speed_profile: ludicrous', 'current_layer: 401 / 432'],
+        setup: (h) => x1cAt(h, { status: 'running', layer: 401, slot: 2, speed: 'ludicrous' }),
+      },
+      {
+        name: 'Preparing · auto bed levelling',
+        note: 'The plate raised to the nozzle, which steps across it pausing at each point.',
+        facts: ['print_status: prepare', 'current_stage: auto_bed_leveling'],
+        setup: (h) => x1cAt(h, { status: 'prepare', stage: 'auto_bed_leveling', nozzle: 140, bed: 55 }),
+      },
+      {
+        name: 'Changing filament',
+        note: 'The toolhead wipes over the chute at the back left; the AMS slot feeding it blinks.',
+        facts: ['print_status: running', 'current_stage: changing_filament', 'current_layer: 0'],
+        setup: (h) => x1cAt(h, { status: 'running', stage: 'changing_filament', slot: 3 }),
+      },
+      {
+        name: 'Paused · filament ran out',
+        note: 'The toolhead parked over the chute, the screen’s bar amber, an alert asking for filament.',
+        facts: ['print_status: pause', 'current_stage: paused_filament_runout'],
+        setup: (h) => {
+          x1cAt(h, { status: 'pause', stage: 'paused_filament_runout', layer: 260, slot: 0 });
+          h.set(x1cIds().trays[0], undefined, { remain: 0 });
+        },
+      },
+      {
+        name: 'Finished',
+        note: 'The whole vase on the plate, the bed lowered to take it off; 100 % on the screen.',
+        facts: ['print_status: finish', 'current_layer: 432 / 432'],
+        setup: (h) => x1cAt(h, { status: 'finish', layer: 432 }),
+      },
+      {
+        name: 'Failed · HMS error',
+        note: 'Half a vase left on the plate; the error from the printer’s health system in an alert.',
+        facts: ['print_status: failed', 'hms_errors: on', 'print_error: on'],
+        setup: (h) => {
+          const X = x1cIds();
+          x1cAt(h, { status: 'failed', layer: 212 });
+          h.set(X.hms, 'on', { Count: 1, '1-Error': 'The nozzle temperature is abnormal; the heater may be open circuit.', '1-Wiki': 'https://wiki.bambulab.com/', '1-Severity': 'fatal' });
+          h.set(X.error, 'on', { error: 'Print stopped: nozzle heater fault' });
+        },
+      },
+      {
+        name: 'Idle',
+        note: 'The bed down out of the way, the toolhead home at the back, the screen ready.',
+        facts: ['print_status: idle'],
+        setup: (h) => x1cAt(h, { status: 'idle' }),
+      },
+      {
+        name: 'Door open',
+        note: 'The glass door swung out on its left hinges while printing (the door sensor); an info note.',
+        facts: ['binary_sensor.door: on', 'print_status: running'],
+        setup: (h) => {
+          x1cAt(h, { status: 'running', layer: 120, slot: 1 });
+          h.set(x1cIds().door, 'on');
+        },
+      },
+      {
+        name: 'Light off',
+        note: 'The chamber lit only by the room through the glass.',
+        facts: ['light.chamber_light: off', 'print_status: running'],
+        setup: (h) => {
+          x1cAt(h, { status: 'running', layer: 300, slot: 2 });
+          h.set(x1cIds().light, 'off');
+        },
+      },
+      {
+        name: 'Damp AMS · spools running low',
+        note: 'Humidity index 5 warns to dry the desiccant; spools drawn as full as each tray reports.',
+        facts: ['humidity_index: 5', 'remain: 12 / 64 / 3 / 96 %'],
+        setup: (h) => {
+          const X = x1cIds();
+          x1cAt(h, { status: 'idle' });
+          h.set(X.humidityIndex, '5');
+          h.set(X.humidity, '61');
+          [12, 64, 3, 96].forEach((r, i) => h.set(X.trays[i], undefined, { remain: r }));
+        },
+      },
+      {
+        name: 'Two AMS units',
+        note: 'Two can’t both sit on the printer: it stands alone, and the two units stand in a row under it, each drawn with its spools and humidity; the slot feeding (AMS 2, slot 2) is lit and the vase prints in its gold.',
+        facts: ['AMS 1 + AMS 2', 'ams_layout: auto', 'active tray: AMS 2 slot 2'],
+        fixture: () => x1cFixture({ simulate: true, ams: 2 }),
+        setup: (h) => x1cAt(h, { status: 'running', layer: 187, slot: 5, ams: 2 }),
+      },
+      {
+        name: 'Two AMS · AMS 1 on top',
+        note: 'ams_layout: top keeps AMS 1 on the printer (the slot feeding lit there); AMS 2 stands on its own under it.',
+        facts: ['ams_layout: top', 'active tray: AMS 1 slot 2'],
+        config: { ams_layout: 'top' },
+        fixture: () => x1cFixture({ simulate: true, ams: 2 }),
+        setup: (h) => x1cAt(h, { status: 'running', layer: 187, slot: 1, ams: 2 }),
+      },
+      {
+        name: 'Four AMS units',
+        note: 'The most the AMS hub takes: four units, two by two; empty slots drawn without a spool.',
+        facts: ['AMS 1–4', 'active tray: AMS 3 slot 1'],
+        fixture: () => x1cFixture({ simulate: true, ams: 4 }),
+        setup: (h) => x1cAt(h, { status: 'running', layer: 187, slot: 8, ams: 4 }),
+      },
+      {
+        name: 'Printing from the external spool',
+        note: 'The spool on the holder at the left side feeds the printer: no AMS slot lit, and the vase prints in its orange.',
+        facts: ['active tray: external spool', 'external_spool: active'],
+        setup: (h) => {
+          const X = x1cIds();
+          x1cAt(h, { status: 'running', layer: 150 });
+          h.set(X.ext, undefined, { active: true });
+          h.set(X.extActive, 'on');
+          h.set(X.activeTray, DEMO_EXT.name, { ams_index: 255, tray_index: 0, color: DEMO_EXT.color, name: DEMO_EXT.name, type: DEMO_EXT.type, remain: DEMO_EXT.remain });
+        },
+      },
+      {
+        name: 'Without the AMS',
+        note: 'ams_layout: none draws the printer alone; its trays still list under the controls.',
+        facts: ['ams_layout: none'],
+        config: { ams_layout: 'none' },
+        setup: (h) => x1cAt(h, { status: 'running', layer: 187, slot: 1 }),
+      },
+      {
+        name: 'Offline',
+        note: 'Out of reach: the screen dark, the toolhead and bed where they were.',
+        facts: ['print_status: offline', 'online: off'],
+        setup: (h) => {
+          const X = x1cIds();
+          x1cAt(h, { status: 'offline' });
+          h.set(X.online, 'off');
+          h.set(X.stage, 'offline');
+        },
+      },
+      {
+        name: 'Still image · printing',
+        note: 'animations: false (or reduced motion): the toolhead stays put over the print.',
+        facts: ['animations: false', 'current_layer: 187 / 432'],
+        config: { animations: false },
+        setup: (h) => x1cAt(h, { status: 'running', layer: 187, slot: 1 }),
+      },
+    ],
+  },
+  {
+    id: 'elegoo',
+    type: 'elegoo-saturn-4-ultra-card',
+    title: 'ELEGOO Saturn 4 Ultra 16K',
+    integration: 'Elegoo (danielcherubini/elegoo-homeassistant)',
+    blurb:
+      'A 3D model drawn with WebGL, straight on, from ELEGOO’s product pictures and the Saturn 4 Ultra 16K’s published size (327 × 329 × 548 mm, 211.68 × 118.37 × 220 mm to print in): the gray base with its black spine, the chevron of facets underneath, the ELEGOO frame on its turned-back left part and the touchscreen on its right, and the smoked cover with its V-shaped visor and white printing, through which the Z axis, the platform on its four posts, the vat with its knurled knobs and the AI camera show. The platform rises a layer at a time with the print hanging under it in the resin’s colour; each layer is lit violet from below, then lifted off the film and dropped back. Pausing, stopping and finishing raise it out of the vat. The touchscreen shows the home tiles or the job as the printer does. Controls go through the integration: Pause, Resume and Stop (asks twice).',
+    fixture: () => saturnFixture({ simulate: true }),
+    states: [
+      {
+        name: 'Printing · layer 1100 of 1800',
+        note: 'The vase’s raft and supports out of the vat under the plate, 55 mm up; every layer a violet flash, a lift and a drop. The touchscreen shows 61 %.',
+        facts: ['print_status: printing', 'current_layer: 1100 / 1800', 'vat 30 °C'],
+        setup: (h) => saturnAt(h, { status: 'printing', layer: 1100 }),
+      },
+      {
+        name: 'Early layers',
+        note: 'Only 9 mm printed: the plate low in the vat, the print hidden in the resin behind its front wall.',
+        facts: ['current_layer: 180 / 1800'],
+        setup: (h) => saturnAt(h, { status: 'printing', layer: 180 }),
+      },
+      {
+        name: 'Nearly done · blue resin',
+        note: 'resin_color: the print in a blue resin; the vase mostly out of the vat.',
+        facts: ['current_layer: 1720 / 1800', 'resin_color: #2E6FD8'],
+        config: { resin_color: '#2E6FD8' },
+        setup: (h) => saturnAt(h, { status: 'printing', layer: 1720 }),
+      },
+      {
+        name: 'Preheating the vat',
+        note: 'Before the first layer the printer warms the resin to 30 °C, the platform waiting up high; the vat reads 26 °C and heating.',
+        facts: ['print_status: preheating', 'vat_heating: on', 'vat_temp: 26 °C'],
+        setup: (h) => saturnAt(h, { status: 'preheating', vat: 26.2, heating: true }),
+      },
+      {
+        name: 'Paused',
+        note: 'The platform raised to the top, the half-made print hanging over the vat to drip; the screen’s bar amber.',
+        facts: ['print_status: paused', 'current_layer: 940 / 1800'],
+        setup: (h) => saturnAt(h, { status: 'paused', layer: 940 }),
+      },
+      {
+        name: 'Finished',
+        note: 'The whole vase under the plate at the top; Completed on the screen.',
+        facts: ['print_status: complete', 'current_layer: 1800 / 1800'],
+        setup: (h) => saturnAt(h, { status: 'complete', layer: 1800 }),
+      },
+      {
+        name: 'Stopped',
+        note: 'Stopped part way: the platform up with what was printed.',
+        facts: ['print_status: stopped', 'current_layer: 610 / 1800'],
+        setup: (h) => saturnAt(h, { status: 'stopped', layer: 610 }),
+      },
+      {
+        name: 'Print error · wrong printer',
+        note: 'The file was sliced for another printer: an error saying so.',
+        facts: ['print_status: stopped', 'print_error: unknown_model'],
+        setup: (h) => saturnAt(h, { status: 'stopped', layer: 0, error: 'unknown_model' }),
+      },
+      {
+        name: 'Idle · release film worn',
+        note: 'The platform at rest, the home tiles on the screen; the release film past 90 % of its rated layers, so an alert.',
+        facts: ['print_status: idle', 'release_film: 56 210 / 60 000'],
+        setup: (h) => {
+          saturnAt(h, { status: 'idle' });
+          h.set(saturnIds().film, '56210');
+        },
+      },
+      {
+        name: 'Offline',
+        note: 'Switched off: everything unavailable, the screen dark.',
+        facts: ['print_status: unavailable'],
+        setup: (h) => {
+          for (const id of Object.values(saturnIds())) h.set(id, 'unavailable');
+        },
+      },
+      {
+        name: 'Still image · printing',
+        note: 'animations: false (or reduced motion): the platform stays at its layer, no light.',
+        facts: ['animations: false', 'current_layer: 1100 / 1800'],
+        config: { animations: false },
+        setup: (h) => saturnAt(h, { status: 'printing', layer: 1100 }),
       },
     ],
   },

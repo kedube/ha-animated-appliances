@@ -86,7 +86,7 @@ async function run(theme) {
         continue;
       }
       // A WebGL stage must have drawn something.
-      const gl = root?.querySelector('canvas.vz-obj, canvas.wc-obj, canvas.vw-obj');
+      const gl = root?.querySelector('canvas.vz-obj, canvas.wc-obj, canvas.vw-obj, canvas.bl-obj, canvas.el-obj');
       if (gl) {
         const c = document.createElement('canvas');
         c.width = 64;
