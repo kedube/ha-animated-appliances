@@ -17,7 +17,7 @@ import { deadboltFixture, levelLockFixture, schlageLockFixture } from '../src/ca
 import { nestHomeKitFixture, nestIds, nestProtectFixture, nestStarlingFixture, starlingIds } from '../src/cards/nest/fixture';
 import { wallConnectorFixture, wcIds } from '../src/cards/tesla/fixture';
 import { vitalwalkFixture, vwIds } from '../src/cards/vitalwalk/fixture';
-import { DEMO_EXT, DEMO_OBJECTS, amsIds, demoTrays, x1cFixture, x1cIds } from '../src/cards/bambu/fixture';
+import { DEMO_EXT, DEMO_OBJECTS, amsIds, demoPickImage, demoTrays, x1cFixture, x1cIds } from '../src/cards/bambu/fixture';
 import { DEMO_FILE, DEMO_LAYERS, LAYER_S, saturnFixture, saturnIds } from '../src/cards/elegoo/fixture';
 import { LOCK_IMAGES } from './lock-images';
 
@@ -164,6 +164,7 @@ const x1cAt = (
   h.set(X.task, o.status === 'idle' ? '' : 'Twisted hex vase');
   // the plate's objects, none skipped, the model fetched, and when it began (prepared for 5 min)
   const had = job || o.status === 'finish' || o.status === 'failed';
+  h.set(X.printType, had ? 'local' : 'idle');
   h.set(X.objects, String(had ? Object.keys(DEMO_OBJECTS).length : 0), { objects: had ? { ...DEMO_OBJECTS } : {} });
   h.set(X.skipped, '0', { objects: [] });
   h.set(X.download, '100');
@@ -1353,7 +1354,7 @@ const DEVICES: Device[] = [
     title: 'Bambu Lab X1-Carbon',
     integration: 'Bambu Lab (greghesp/ha-bambulab)',
     blurb:
-      'A 3D model drawn with WebGL, straight on, from Bambu Lab’s product pictures and the X1-Carbon’s published dimensions (389 × 389 × 457 mm, a 256 mm cube to print in): the frame with its tilted touchscreen, the tinted glass door on its hinges, the black chamber with its three lead screws, carbon rods and belts, the toolhead with its fan and ducts, and the textured PEI plate on its heated bed. On top sits the AMS, its smoked lid showing four spools in their own colours, filled to what each tray reports, and the external spool hangs edge-on on a holder at its left side. The bed drops a layer at a time as the print grows in the colour that feeds it; the toolhead traces walls and infill, probes the plate while levelling and wipes over the chute while changing filament; the door swings open with the door sensor; the light follows the chamber light. The touchscreen shows the job as the printer does. Controls go through the integration: Pause, Resume and Stop (asks twice), skipping objects, the nozzle’s and the bed’s targets, the speed profile, the chamber light, the fans, the camera, loading and unloading filament, and each tray’s details; Details lists the job’s and the printer’s other facts.',
+      'A 3D model drawn with WebGL, straight on, from Bambu Lab’s product pictures and the X1-Carbon’s published dimensions (389 × 389 × 457 mm, a 256 mm cube to print in): the frame with its tilted touchscreen, the tinted glass door on its hinges, the black chamber with its three lead screws, carbon rods and belts, the toolhead with its fan and ducts, and the textured PEI plate on its heated bed. On top sits the AMS, its smoked lid showing four spools in their own colours, filled to what each tray reports, and the external spool hangs edge-on on a holder at its left side. The bed drops a layer at a time as the print grows in the colour that feeds it; the toolhead traces walls and infill, probes the plate while levelling and wipes over the chute while changing filament; the door swings open with the door sensor; the light follows the chamber light. The touchscreen shows the job as the printer does. Controls go through the integration: Pause, Resume and Stop (asks twice), skipping objects (on the plate’s pick image too), the nozzle’s and the bed’s targets, the speed profile, the chamber light, the fans, the camera, loading and unloading filament, and each tray’s details; Details lists the job’s and the printer’s other facts. Actions moves the toolhead and the bed, extrudes and retracts, re-reads RFID tags, dries an AMS 2 Pro, syncs the filament inventory, sends G-code and clears the file cache; Diagnostics lists the serial numbers, the network and the connection.',
     fixture: () => x1cFixture({ simulate: true }),
     states: [
       {
@@ -1484,14 +1485,16 @@ const DEVICES: Device[] = [
       },
       {
         name: 'Skipping objects',
-        note: 'Four objects on the plate, one skipped already (struck through). Skip objects lists them; with the second vase picked, Skip 1 asks again before it sends the integration’s skip_objects. The last object left can’t be skipped: that’s Stop.',
-        facts: ['printable_objects: 4', 'skipped_objects: 1', 'bambu_lab.skip_objects'],
+        note: 'Four objects on the plate, one skipped already (struck through, and faint in the picture). Skip objects shows the plate as the slicer’s pick image draws it, each object its own colour id, and lists them; tap one in either. With the second vase picked (red), Skip 1 asks again before it sends the integration’s skip_objects. The last object left can’t be skipped: that’s Stop.',
+        facts: ['printable_objects: 4', 'skipped_objects: 1', 'image.pick_image', 'bambu_lab.skip_objects'],
         config: { show_controls: true },
         setup: (h) => {
           const X = x1cIds();
           x1cAt(h, { status: 'running', layer: 187, slot: 1 });
-          h.set(X.objects, '4', { objects: { '409': 'Twisted hex vase', '512': 'Twisted hex vase', '615': 'Cable clip', '718': 'Cable clip' } });
+          const objects = { '409': 'Twisted hex vase', '512': 'Twisted hex vase', '615': 'Cable clip', '718': 'Cable clip' };
+          h.set(X.objects, '4', { objects });
           h.set(X.skipped, '1', { objects: [718] });
+          h.set(X.pick, new Date().toISOString(), { entity_picture: demoPickImage(objects) });
         },
         ui: async (card) => {
           await tap(card, 'button.chip', 'Skip objects');
@@ -1522,6 +1525,66 @@ const DEVICES: Device[] = [
         config: { show_controls: true },
         setup: (h) => x1cAt(h, { status: 'idle', slot: 1 }),
         ui: (card) => tap(card, 'button.chip', 'Load'),
+      },
+      {
+        name: 'Actions · idle, nozzle cold',
+        note: 'Actions opens the integration’s actions the controls above don’t cover: Move (the toolhead’s pad, the bed up and down, Home; 1 or 10 mm a tap), the extruder, each AMS’s RFID tags, the filament inventory’s sync, a line of G-code (asks twice) and the file cache (asks twice). Extrude and Retract wait for a nozzle at 170 °C.',
+        facts: ['print_status: idle', 'nozzle: 28 °C', 'move_axis', 'extrude_retract', 'read_rfid', 'send_command', 'clear_file_cache'],
+        config: { show_controls: true },
+        setup: (h) => x1cAt(h, { status: 'idle', slot: 1 }),
+        ui: (card) => tap(card, 'button.chip', 'Actions'),
+      },
+      {
+        name: 'Actions · nozzle hot',
+        note: 'With the nozzle at 220 °C, Extrude and Retract push or pull 10 mm; the integration answers whether it did, and why not.',
+        facts: ['nozzle: 220 °C', 'bambu_lab.extrude_retract'],
+        config: { show_controls: true },
+        setup: (h) => {
+          const X = x1cIds();
+          x1cAt(h, { status: 'idle', slot: 1, nozzle: 220 });
+          h.set(X.nozzleT, '220');
+          h.set(X.nozzleSet, '220');
+        },
+        ui: (card) => tap(card, 'button.chip', 'Actions'),
+      },
+      {
+        name: 'Two AMS 2 Pro · one drying',
+        note: 'An AMS 2 Pro dries its filament: AMS 2 Pro 1 has 3 h 15 min left, as its head and its caption say too (Stop drying); AMS 2 Pro 2 offers its temperature (45–65 °C), the hours and turning the spools, then Start drying.',
+        facts: ['AMS 2 Pro × 2', 'drying: on / off', 'remaining_drying_time: 3.25 h', 'start_filament_drying'],
+        config: { show_controls: true },
+        fixture: () => x1cFixture({ simulate: true, ams: 2, amsModels: ['AMS 2 Pro', 'AMS 2 Pro'] }),
+        setup: (h) => {
+          x1cAt(h, { status: 'idle', ams: 2 });
+          h.set(amsIds(1).drying, 'on');
+          h.set(amsIds(1).dryLeft, '3.250');
+          h.set(amsIds(1).temp, '55');
+        },
+        ui: (card) => tap(card, 'button.chip', 'Actions'),
+      },
+      {
+        name: 'Controls refused · MQTT encryption',
+        note: 'MQTT encryption on and developer LAN mode off: the integration sets up no controls but the light, and refuses every action the printer would carry out. An alert says so, as the integration’s repair does; Actions keeps the file cache and the filament sync, which still work.',
+        facts: ['mqtt_encryption: on', 'developer_lan_mode: off', 'no number, fan, select or button controls'],
+        config: { show_controls: true },
+        fixture: () => x1cFixture({ simulate: true, signed: true }),
+        setup: (h) => x1cAt(h, { status: 'idle', slot: 1 }),
+        ui: (card) => tap(card, 'button.chip', 'Actions'),
+      },
+      {
+        name: 'Diagnostics',
+        note: 'Diagnostics: the printer’s and each AMS’s serial numbers, its address, the Wi-Fi signal graded, developer LAN mode, MQTT encryption and connection, the SD card, and the last model file the integration downloaded. Force refresh asks the printer to report everything again.',
+        facts: ['serial', 'ip_address', 'wifi_signal: -54 dBm', 'developer_lan_mode', 'mqtt_encryption', 'mqtt_mode', 'sdcard_status', 'gcode_file_downloaded', 'button.refresh'],
+        config: { show_controls: true },
+        fixture: () => x1cFixture({ simulate: true, ams: 2 }),
+        setup: (h) => x1cAt(h, { status: 'running', layer: 187, slot: 5, ams: 2 }),
+        ui: (card) => tap(card, 'button.chip', 'Diagnostics'),
+      },
+      {
+        name: 'Named in Bambu Studio',
+        note: 'Set up through Bambu Cloud, the integration reports the name the printer has in Bambu Studio: the card goes by it, rather than X1C_<serial>, until the printer is renamed in Home Assistant.',
+        facts: ['printer_name: Workshop X1C'],
+        fixture: () => x1cFixture({ simulate: true, printerName: 'Workshop X1C' }),
+        setup: (h) => x1cAt(h, { status: 'running', layer: 187, slot: 1 }),
       },
       {
         name: 'Printing from the external spool',

@@ -81,11 +81,17 @@ export interface HomeAssistant {
   themes?: { darkMode?: boolean; theme?: string };
   user?: { id: string; name: string; is_admin: boolean };
   connection?: unknown;
+  /**
+   * Call an action. With `returnResponse`, it resolves to `{ context, response }`: an action that only
+   * answers (Bambu Lab's extrude_retract) refuses a call without it.
+   */
   callService(
     domain: string,
     service: string,
     serviceData?: Record<string, unknown>,
     target?: HassServiceTarget,
+    notifyOnError?: boolean,
+    returnResponse?: boolean,
   ): Promise<unknown>;
   callWS<T>(msg: Record<string, unknown>): Promise<T>;
   formatEntityState?(stateObj: HassEntity, state?: string): string;

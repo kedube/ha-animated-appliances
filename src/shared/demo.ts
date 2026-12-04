@@ -30,8 +30,11 @@ export interface DemoFixture {
   extraDevices?: DeviceRegistryEntry[];
   platform: string;
   entities: DemoEntity[];
-  /** Apply a service call. Return true if handled. */
-  service?(ctx: DemoCtx, domain: string, service: string, data: Record<string, any>): boolean | void;
+  /**
+   * Apply a service call. Return true if handled, or `{ response }` for an action that answers (the
+   * caller gets it when it asks for the response). Throw to fail it, as the integration would.
+   */
+  service?(ctx: DemoCtx, domain: string, service: string, data: Record<string, any>): boolean | void | { response: unknown };
   /** Advance the simulation by dt seconds. */
   tick?(ctx: DemoCtx, dt: number): void;
   /** Answer websocket calls (e.g. recorder statistics). */
@@ -154,7 +157,7 @@ export class DemoHass {
       locale: { language: navigator.language || 'en-US' },
       language: 'en',
       themes: { darkMode: this.darkMode },
-      callService: (domain, service, data = {}, target) => this.callService(domain, service, data, target),
+      callService: (domain, service, data = {}, target, notifyOnError, returnResponse) => this.callService(domain, service, data, target, notifyOnError, returnResponse),
       callWS: <T>(msg: Record<string, unknown>) => this.callWS<T>(msg),
     };
     return this.snap;
@@ -165,15 +168,22 @@ export class DemoHass {
     service: string,
     data: Record<string, any> = {},
     target?: { entity_id?: string | string[] },
+    _notifyOnError?: boolean,
+    returnResponse?: boolean,
   ): Promise<unknown> {
     const ids = ([] as string[]).concat(data.entity_id ?? target?.entity_id ?? []);
     const handled = new Set<DemoFixture>();
+    let response: unknown;
+    const run = (fx: DemoFixture, d: Record<string, any>) => {
+      const r = fx.service?.(this.ctx(), domain, service, d);
+      if (r && typeof r === 'object') response = r.response;
+    };
     for (const id of ids) {
       const fx = this.owners.get(id);
       if (!fx || handled.has(fx)) continue;
       handled.add(fx);
       await new Promise((r) => setTimeout(r, 120)); // feel like a network round trip
-      fx.service?.(this.ctx(), domain, service, { ...data, entity_id: id });
+      run(fx, { ...data, entity_id: id });
     }
     // an integration's action that names a device (a printer, its AMS…) instead of an entity
     if (!ids.length) {
@@ -182,10 +192,11 @@ export class DemoHass {
         if (!fx || handled.has(fx)) continue;
         handled.add(fx);
         await new Promise((r) => setTimeout(r, 120));
-        fx.service?.(this.ctx(), domain, service, { ...data, device_id: dev });
+        run(fx, { ...data, device_id: dev });
       }
     }
-    return undefined;
+    // as Home Assistant answers: the action's response only when asked for
+    return returnResponse ? { context: { id: 'demo' }, response } : undefined;
   }
 
   async callWS<T>(msg: Record<string, unknown>): Promise<T> {

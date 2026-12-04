@@ -310,17 +310,32 @@ export abstract class ApplianceCard<R extends string, C extends BaseConfig = Bas
     this._pending.delete(key);
   }
 
-  protected async call(domain: string, service: string, data: Record<string, unknown>): Promise<void> {
+  /**
+   * Call an action, and say whether Home Assistant took it; a failure clears the optimistic values and
+   * tells the user. With `response`, ask for the action's answer too.
+   */
+  protected async call(
+    domain: string,
+    service: string,
+    data: Record<string, unknown>,
+    opts: { response?: boolean } = {},
+  ): Promise<{ ok: boolean; response?: unknown }> {
     const h = this.h;
-    if (!h) return;
+    if (!h) return { ok: false };
     try {
-      await h.callService(domain, service, data);
+      if (!opts.response) {
+        await h.callService(domain, service, data);
+        return { ok: true };
+      }
+      const r = (await h.callService(domain, service, data, undefined, true, true)) as { response?: unknown } | undefined;
+      return { ok: true, response: r?.response };
     } catch (err: any) {
       this._pending.clear();
       this.requestUpdate();
       const message = `${domain}.${service} failed: ${err?.message ?? err}`;
       this.dispatchEvent(new CustomEvent('hass-notification', { detail: { message }, bubbles: true, composed: true }));
       console.warn('[animated-appliances]', message);
+      return { ok: false };
     }
   }
 

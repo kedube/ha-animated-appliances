@@ -21,13 +21,26 @@ export interface X1cFixtureOptions {
   simulate?: boolean;
   /** How many AMS units (1–4; 0 for none). */
   ams?: number;
+  /** Each unit's model, in order ("AMS" unless set): an AMS 2 Pro, AMS HT or AMS 3H dries its filament. */
+  amsModels?: string[];
+  /** The name the printer has in Bambu Studio: the integration's Printer name sensor, which only a printer set up through Bambu Cloud has. */
+  printerName?: string;
+  /**
+   * The printer wants signed MQTT commands (MQTT encryption on, developer LAN mode off): the integration
+   * then sets up none of its controls but the light (and the camera switch), and of its actions only
+   * the file cache's and the filament sync's do anything.
+   */
+  signed?: boolean;
 }
 
 const SERIAL = '00M09A350100123';
 const P = `x1c_${SERIAL.toLowerCase()}`;
 const E = `${P}_externalspool`;
 
-/** One AMS unit's entities (k from 1). */
+/** The AMS units that dry their filament, and the hottest each dries at (°C), as the integration allows. */
+const DRYING_MAX: Record<string, number> = { 'AMS 2 Pro': 65, 'AMS HT': 85, 'AMS 3H': 65 };
+
+/** One AMS unit's entities (k from 1); a unit that dries also has the two drying ones. */
 export const amsIds = (k: number) => {
   const A = `${P}_ams_${k}`;
   return {
@@ -37,8 +50,13 @@ export const amsIds = (k: number) => {
     temp: `sensor.${A}_temperature`,
     status: `sensor.${A}_status`,
     active: `binary_sensor.${A}_active`,
+    drying: `binary_sensor.${A}_drying`,
+    dryLeft: `sensor.${A}_remaining_drying_time`,
   };
 };
+
+/** Each AMS unit's serial number, as the integration keeps it in the unit's device's identifiers. */
+export const amsSerial = (k: number) => `006E0B2A160044${k}`;
 const A1 = amsIds(1);
 
 export const x1cIds = () => ({
@@ -89,6 +107,18 @@ export const x1cIds = () => ({
   heatbreak: `sensor.${P}_heatbreak_fan_speed`,
   timelapse: `binary_sensor.${P}_timelapse`,
   usage: `sensor.${P}_total_usage`,
+  printerName: `sensor.${P}_printer_name`,
+  printType: `sensor.${P}_print_type`,
+  downloaded: `sensor.${P}_gcode_file_downloaded`,
+  pick: `image.${P}_pick_image`,
+  serial: `sensor.${P}_serial_number`,
+  ip: `sensor.${P}_ip_address`,
+  wifi: `sensor.${P}_wi_fi_signal`,
+  lanMode: `binary_sensor.${P}_developer_lan_mode`,
+  mqttEncryption: `binary_sensor.${P}_mqtt_encryption`,
+  mqttMode: `sensor.${P}_mqtt_connection_mode`,
+  sdcard: `sensor.${P}_sd_card_status`,
+  refresh: `button.${P}_force_refresh`,
   trays: A1.trays,
   humidityIndex: A1.humidityIndex,
   humidity: A1.humidity,
@@ -144,6 +174,83 @@ export const DEMO_EXT: Filament = { name: 'Generic TPU', type: 'TPU', color: '#F
 /** The demo print's plate: its objects as the printable objects sensor lists them (identify id → name). */
 export const DEMO_OBJECTS: Record<string, string> = { '409': 'Twisted hex vase' };
 
+type P2 = [number, number];
+
+/** The convex hull of some points, in order round it. */
+function hull(pts: P2[]): P2[] {
+  const p = [...pts].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (o: P2, a: P2, b: P2) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const half = (list: P2[]) => {
+    const out: P2[] = [];
+    for (const q of list) {
+      while (out.length >= 2 && cross(out[out.length - 2], out[out.length - 1], q) <= 0) out.pop();
+      out.push(q);
+    }
+    return out.slice(0, -1);
+  };
+  return [...half(p), ...half([...p].reverse())];
+}
+
+/**
+ * A pick image as Bambu Studio puts one in a model file (Metadata/pick_1.png): the plate's objects seen
+ * from the front and above, as in its thumbnail, each filled flat with the colour that is its identify id
+ * (red its lowest byte) on a transparent background. Drawn pixel by pixel, so no edge blends two ids. A
+ * vase is a twisted hexagonal prism, anything else a low block. Only in a browser.
+ */
+export function demoPickImage(objects: Record<string, string>): string | undefined {
+  if (typeof document === 'undefined') return undefined;
+  const list = Object.entries(objects)
+    .map(([id, name]) => ({ id: Number(id), vase: /vase/i.test(name) }))
+    .filter((o) => Number.isInteger(o.id) && o.id > 0);
+  if (!list.length) return undefined;
+  const S = 256;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d');
+  if (!g) return undefined;
+  const img = g.createImageData(S, S);
+  // the objects in rows across the plate (mm), two to a row for three or four, else three; the vases behind
+  const sorted = [...list].sort((a, b) => Number(b.vase) - Number(a.vase));
+  const per = sorted.length <= 2 ? sorted.length : sorted.length <= 4 ? 2 : 3;
+  const rows = Math.ceil(sorted.length / per);
+  const k = 1.4;
+  const at = (x: number, y: number, z: number): P2 => [S / 2 + x * k, S * 0.6 - y * k * 0.42 - z * k * 0.82];
+  sorted.forEach((o, i) => {
+    const row = Math.floor(i / per);
+    const inRow = Math.min(per, sorted.length - row * per);
+    const cx = ((i % per) - (inRow - 1) / 2) * 62;
+    const cy = ((rows - 1) / 2 - row) * 70;
+    const pts: P2[] = [];
+    if (o.vase)
+      for (let j = 0; j < 6; j++) {
+        const a0 = (j * Math.PI) / 3;
+        const a1 = a0 + Math.PI / 6;
+        pts.push(at(cx + 22 * Math.cos(a0), cy + 22 * Math.sin(a0), 0), at(cx + 22 * Math.cos(a1), cy + 22 * Math.sin(a1), 64));
+      }
+    else for (const [dx, dy, z] of [[-17, -6, 0], [17, -6, 0], [17, 6, 0], [-17, 6, 0], [-17, -6, 10], [17, -6, 10], [17, 6, 10], [-17, 6, 10]]) pts.push(at(cx + dx, cy + dy, z));
+    const h = hull(pts);
+    const xs = h.map((p) => p[0]);
+    const ys = h.map((p) => p[1]);
+    for (let y = Math.max(0, Math.floor(Math.min(...ys))); y < Math.min(S, Math.ceil(Math.max(...ys))); y++)
+      for (let x = Math.max(0, Math.floor(Math.min(...xs))); x < Math.min(S, Math.ceil(Math.max(...xs))); x++) {
+        const px = x + 0.5;
+        const py = y + 0.5;
+        const side = h.map((a, n) => {
+          const b = h[(n + 1) % h.length];
+          return (b[0] - a[0]) * (py - a[1]) - (b[1] - a[1]) * (px - a[0]);
+        });
+        if (!side.every((s) => s >= 0) && !side.every((s) => s <= 0)) continue;
+        const p = (y * S + x) * 4;
+        img.data[p] = o.id & 255;
+        img.data[p + 1] = (o.id >> 8) & 255;
+        img.data[p + 2] = (o.id >> 16) & 255;
+        img.data[p + 3] = 255;
+      }
+  });
+  g.putImageData(img, 0, 0);
+  return c.toDataURL('image/png');
+}
+
 const EMPTY = { name: 'Empty', type: 'Empty', color: '#00000000', remain: -1 };
 
 /** Tray sensor attributes for a spool (or an empty slot). */
@@ -188,6 +295,13 @@ export function x1cFixture(opts: X1cFixtureOptions = {}): DemoFixture {
   const amsReg = (k: number, key: string, extra: Record<string, unknown> = {}) => ({ translation_key: key, device_id: `demo_bambu_ams${k}`, ...extra });
   const extReg = (key: string) => ({ translation_key: key, device_id: 'demo_bambu_ext' });
   const units = demoTrays(opts.ams ?? 1);
+  const models = units.map((_, u) => opts.amsModels?.[u] ?? 'AMS');
+  /** Each drying unit's minutes left (0 while it isn't), and when each unit's RFID read ends (s). */
+  const dryLeft = units.map(() => 0);
+  const rfidUntil = units.map(() => 0);
+  /** Each unit's temperature (°C) while it isn't drying, and the temperature each drying unit holds. */
+  const amsTemp = [27.4, 26.8, 27.9, 26.5];
+  const dryTemp = units.map(() => 0);
 
   // ---- the print in progress when the demo opens ----
   const TOTAL = 432;
@@ -316,6 +430,47 @@ export function x1cFixture(opts: X1cFixtureOptions = {}): DemoFixture {
       attributes: { friendly_name: n('Total usage'), device_class: 'duration', unit_of_measurement: 'h', state_class: 'total_increasing', icon: 'mdi:clock' },
       reg: reg('total_usage_hours', diag),
     },
+    // where the job came from, the model file the integration fetched for it, and its pick image
+    {
+      entity_id: ids.printType,
+      state: opts.simulate ? 'local' : 'idle',
+      attributes: { friendly_name: n('Print type'), device_class: 'enum', options: ['cloud', 'local', 'idle', 'unknown'], icon: 'mdi:file' },
+      reg: reg('print_type'),
+    },
+    { entity_id: ids.downloaded, state: 'Twisted hex vase.gcode', attributes: { friendly_name: n('Gcode file downloaded'), icon: 'mdi:file' }, reg: reg('gcode_file_downloaded') },
+    {
+      entity_id: ids.pick,
+      state: opts.simulate ? new Date().toISOString() : 'unavailable',
+      attributes: { friendly_name: n('Pick image'), access_token: 'demo', entity_picture: opts.simulate ? demoPickImage(DEMO_OBJECTS) : undefined },
+      reg: reg('pick_image'),
+    },
+    // diagnostics
+    { entity_id: ids.serial, state: SERIAL, attributes: { friendly_name: n('Serial number'), icon: 'mdi:barcode' }, reg: reg('serial', diag) },
+    { entity_id: ids.ip, state: '192.168.1.47', attributes: { friendly_name: n('IP address'), icon: 'mdi:ip-network' }, reg: reg('ip_address', diag) },
+    {
+      entity_id: ids.wifi,
+      state: '-54',
+      attributes: { friendly_name: n('Wi-Fi signal'), device_class: 'signal_strength', unit_of_measurement: 'dBm', state_class: 'measurement' },
+      reg: reg('wifi_signal', diag),
+    },
+    { entity_id: ids.lanMode, state: opts.signed ? 'off' : 'on', attributes: { friendly_name: n('Developer LAN mode'), device_class: 'running' }, reg: reg('developer_lan_mode', diag) },
+    { entity_id: ids.mqttEncryption, state: 'on', attributes: { friendly_name: n('MQTT encryption'), device_class: 'running' }, reg: reg('mqtt_encryption', diag) },
+    {
+      entity_id: ids.mqttMode,
+      state: 'local',
+      attributes: { friendly_name: n('MQTT connection mode'), device_class: 'enum', options: ['bambu_cloud', 'local'] },
+      reg: reg('mqtt_mode', diag),
+    },
+    {
+      entity_id: ids.sdcard,
+      state: 'normal',
+      attributes: { friendly_name: n('SD card status'), device_class: 'enum', options: ['missing', 'normal', 'abnormal', 'readonly', 'not_applicable'], icon: 'mdi:sd' },
+      reg: reg('sdcard_status', diag),
+    },
+    { entity_id: ids.refresh, state: 'unknown', attributes: { friendly_name: n('Force refresh'), icon: 'mdi:refresh' }, reg: reg('refresh', diag) },
+    ...(opts.printerName
+      ? [{ entity_id: ids.printerName, state: opts.printerName, attributes: { friendly_name: n('Printer name') }, reg: reg('printer_name') }]
+      : []),
     // the AMS units
     ...units.flatMap((trays, u) => {
       const k = u + 1;
@@ -337,7 +492,7 @@ export function x1cFixture(opts: X1cFixtureOptions = {}): DemoFixture {
         },
         {
           entity_id: a.temp,
-          state: String([27.4, 26.8, 27.9, 26.5][u]),
+          state: String(amsTemp[u]),
           attributes: { friendly_name: `${dn} Temperature`, device_class: 'temperature', unit_of_measurement: '°C', state_class: 'measurement' },
           reg: amsReg(k, 'ams_temp'),
         },
@@ -353,6 +508,18 @@ export function x1cFixture(opts: X1cFixtureOptions = {}): DemoFixture {
           attributes: { friendly_name: `${dn} Active`, device_class: 'running' },
           reg: amsReg(k, 'active_ams'),
         },
+        // a unit that dries: whether it is, and how long it has left (Home Assistant shows hours)
+        ...(DRYING_MAX[models[u]]
+          ? [
+              { entity_id: a.drying, state: 'off', attributes: { friendly_name: `${dn} Drying`, device_class: 'running', icon: 'mdi:heat-wave' }, reg: amsReg(k, 'drying') },
+              {
+                entity_id: a.dryLeft,
+                state: '0.000',
+                attributes: { friendly_name: `${dn} Remaining drying time`, device_class: 'duration', unit_of_measurement: 'h', icon: 'mdi:fan-clock' },
+                reg: amsReg(k, 'remaining_drying_time'),
+              },
+            ]
+          : []),
       ];
     }),
     // the external spool
@@ -364,6 +531,9 @@ export function x1cFixture(opts: X1cFixtureOptions = {}): DemoFixture {
     },
     { entity_id: ids.extActive, state: 'off', attributes: { friendly_name: `${printerName}_ExternalSpool Active`, device_class: 'running' }, reg: extReg('active_ams') },
   ];
+
+  /** The controls the integration doesn't set up while the printer wants signed commands. */
+  const controls = new Set([ids.coolingFan, ids.auxFan, ids.chamberFan, ids.pause, ids.resume, ids.stop, ids.refresh, ids.nozzleSet, ids.bedSet, ids.speedSel]);
 
   const trays = units.map((t) => t.map((f) => (f ? { ...f } : undefined)));
   /** The slots with a spool in them, across every unit. */
@@ -427,6 +597,7 @@ export function x1cFixture(opts: X1cFixtureOptions = {}): DemoFixture {
     layer = 0;
     ctx.set(ids.task, 'Twisted hex vase');
     ctx.set(ids.file, '/data/Metadata/plate_1.gcode');
+    ctx.set(ids.printType, 'local');
     ctx.set(ids.start, new Date().toISOString());
     ctx.set(ids.objects, String(Object.keys(DEMO_OBJECTS).length), { objects: { ...DEMO_OBJECTS } });
     ctx.set(ids.skipped, '0', { objects: [] });
@@ -450,19 +621,46 @@ export function x1cFixture(opts: X1cFixtureOptions = {}): DemoFixture {
     setActive(ctx, undefined);
   };
 
+  /** A drying unit's state: drying or not, and the time it has left in hours, as Home Assistant shows it. */
+  const publishDrying = (ctx: DemoCtx, u: number) => {
+    if (!DRYING_MAX[models[u]]) return;
+    const a = amsIds(u + 1);
+    ctx.set(a.drying, dryLeft[u] > 0 ? 'on' : 'off');
+    ctx.set(a.dryLeft, (dryLeft[u] / 60).toFixed(3));
+    ctx.set(a.temp, String(dryLeft[u] > 0 ? dryTemp[u] : amsTemp[u]));
+  };
+
   return {
     platform: 'bambu_lab',
-    device: demoDevice('demo_bambu_x1c', 'Bambu Lab', 'X1C', printerName, { sw_version: '01.08.02.00', hw_version: 'AP05', area_id: 'workshop' }),
+    device: demoDevice('demo_bambu_x1c', 'Bambu Lab', 'X1C', printerName, {
+      // the first X1 firmware with MQTT encryption was 01.08.50.32
+      sw_version: '01.09.00.00',
+      hw_version: 'AP05',
+      area_id: 'workshop',
+      serial_number: SERIAL,
+      identifiers: [['bambu_lab', SERIAL]],
+    }),
     extraDevices: [
       ...units.map((_, u) =>
-        demoDevice(`demo_bambu_ams${u + 1}`, 'Bambu Lab', 'AMS', `${printerName}_AMS_${u + 1}`, { sw_version: '00.00.06.49', hw_version: 'AMS08', via_device_id: 'demo_bambu_x1c' }),
+        demoDevice(`demo_bambu_ams${u + 1}`, 'Bambu Lab', models[u], `${printerName}_AMS_${u + 1}`, {
+          sw_version: '00.00.06.49',
+          hw_version: 'AMS08',
+          via_device_id: 'demo_bambu_x1c',
+          identifiers: [['bambu_lab', amsSerial(u + 1)]],
+        }),
       ),
-      demoDevice('demo_bambu_ext', 'Bambu Lab', 'External Spool', `${printerName}_ExternalSpool`, { via_device_id: 'demo_bambu_x1c' }),
+      demoDevice('demo_bambu_ext', 'Bambu Lab', 'External Spool', `${printerName}_ExternalSpool`, {
+        via_device_id: 'demo_bambu_x1c',
+        identifiers: [['bambu_lab', `${SERIAL}_ExternalSpool`]],
+      }),
+      // the account's filament inventory in Bambu Cloud, a device of its own
+      demoDevice('demo_bambu_inventory', 'Bambu Lab', 'Filament Manager', 'Filament Inventory', { identifiers: [['bambu_lab', 'filament_inventory_demo']] }),
     ],
-    entities,
+    entities: opts.signed ? entities.filter((e) => !controls.has(e.entity_id)) : entities,
     service(ctx, domain, service, data) {
       const id = data.entity_id as string;
       hold = Math.max(hold, 0);
+      if (domain === 'button' && service === 'press' && id === ids.refresh) return true;
       if (domain === 'button' && service === 'press') {
         if (id === ids.pause && (phase === 'printing' || phase === 'prepare')) phase = 'paused';
         else if (id === ids.resume && phase === 'paused') phase = layer > 0 ? 'printing' : 'prepare';
@@ -492,6 +690,8 @@ export function x1cFixture(opts: X1cFixtureOptions = {}): DemoFixture {
         return true;
       }
       if (domain === 'bambu_lab') {
+        // refused: the integration logs it and raises a repair, and the action returns as if it had run
+        if (opts.signed && !['force_filament_sync', 'get_filament_data', 'clear_file_cache', 'delete_cached_file'].includes(service)) return true;
         const idle = phase === 'idle' || phase === 'finish' || phase === 'failed';
         if (service === 'load_filament' && idle) {
           if (id === ids.ext) setActive(ctx, 'ext');
@@ -516,6 +716,36 @@ export function x1cFixture(opts: X1cFixtureOptions = {}): DemoFixture {
           ctx.set(ids.skipped, String(all.length), { objects: all });
           return true;
         }
+        // the toolhead and the bed move, G-code runs and the files go, out of the demo's sight
+        if (['move_axis', 'send_command', 'clear_file_cache', 'force_filament_sync'].includes(service)) return true;
+        // only answers, as the integration's does: whether it did, and why not
+        if (service === 'extrude_retract') {
+          const ok = nozzle >= 170 || data.force === true;
+          return { response: ok ? { Success: true } : { Success: false, Error: `Nozzle temperature too low to perform extrusion: ${Math.round(nozzle)}ºC` } };
+        }
+        if (service === 'read_rfid') {
+          const u = trays.findIndex((_, k) => amsIds(k + 1).trays.includes(id));
+          if (u >= 0) {
+            rfidUntil[u] = ctx.time + 4;
+            ctx.set(amsIds(u + 1).status, 'rfid_identifying');
+          }
+          return true;
+        }
+        if (service === 'start_filament_drying' || service === 'stop_filament_drying') {
+          const u = Number(/^demo_bambu_ams(\d+)$/.exec(String(data.device_id))?.[1]) - 1;
+          const max = DRYING_MAX[models[u]];
+          // as the integration refuses it
+          if (!max) throw new Error('Select the AMS 2 Pro, AMS 3H or AMS HT device to dry, not the printer or another AMS.');
+          if (service === 'start_filament_drying') {
+            const t = Number(data.temp);
+            const hrs = Number(data.duration);
+            if (!(t >= 45 && t <= max) || !(hrs >= 1 && hrs <= 24)) return false;
+            dryLeft[u] = hrs * 60;
+            dryTemp[u] = t;
+          } else dryLeft[u] = 0;
+          publishDrying(ctx, u);
+          return true;
+        }
         return false;
       }
       if (domain === 'number' && service === 'set_value') {
@@ -532,6 +762,18 @@ export function x1cFixture(opts: X1cFixtureOptions = {}): DemoFixture {
       return false;
     },
     tick(ctx, dt) {
+      // an AMS drying counts down; one reading a tag goes back to what it was doing
+      dryLeft.forEach((m, u) => {
+        if (m <= 0) return;
+        dryLeft[u] = Math.max(0, m - dt / 60);
+        publishDrying(ctx, u);
+      });
+      rfidUntil.forEach((t, u) => {
+        if (!t || ctx.time < t) return;
+        rfidUntil[u] = 0;
+        const loaded = phase === 'printing' && Math.floor(activeSlot / 4) === u;
+        ctx.set(amsIds(u + 1).status, loaded ? 'filament_loaded' : 'idle');
+      });
       const nT = Number(ctx.get(ids.nozzleT)?.state) || 0;
       const bT = Number(ctx.get(ids.bedT)?.state) || 0;
       // the heaters: the nozzle heats fast, the bed slowly; both cool slowly
@@ -568,9 +810,11 @@ export function x1cFixture(opts: X1cFixtureOptions = {}): DemoFixture {
       } else if (phase === 'finish' && hold > 16) {
         phase = 'idle';
         hold = 0;
+        ctx.set(ids.printType, 'idle');
       } else if (phase === 'failed' && hold > 12) {
         phase = 'idle';
         hold = 0;
+        ctx.set(ids.printType, 'idle');
       } else if (phase === 'idle' && hold > 8) {
         // the next print in the next spool along (across every unit)
         if (loaded.length) activeSlot = loaded[(loaded.indexOf(activeSlot) + 1) % loaded.length];

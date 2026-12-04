@@ -10,6 +10,8 @@ export interface Fact {
   k: string;
   v: string;
   id?: string;
+  /** What hovering it shows, where that's more than the value (a file's whole path). */
+  title?: string;
 }
 
 /** The details' grid of small tiles, and a hint's small print. */
@@ -57,16 +59,28 @@ export const factStyles = css`
     text-overflow: ellipsis;
     font-variant-numeric: tabular-nums;
   }
+  /* wider tiles, so that a serial number fits on a line where there's room, and wraps where there isn't */
+  .facts.wrap {
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  }
+  .facts.wrap .v {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 `;
 
-/** The details: a tile per fact, each opening its entity when `open` is given (not in a demo). */
-export function factsRow(items: Fact[], open?: (id: string) => void): TemplateResult | typeof nothing {
+/**
+ * The details (or another set of facts, under `head`, or none if it's empty): a tile per fact, each
+ * opening its entity when `open` is given (not in a demo). With `wrap`, a long value wraps rather than
+ * being cut short (a serial number has to be read whole).
+ */
+export function factsRow(items: Fact[], open?: (id: string) => void, head = 'Details', wrap = false): TemplateResult | typeof nothing {
   if (!items.length) return nothing;
   return html`<div class="row">
-    <div class="row-head"><span>Details</span></div>
-    <div class="facts">
+    ${head ? html`<div class="row-head"><span>${head}</span></div>` : nothing}
+    <div class="facts ${wrap ? 'wrap' : ''}">
       ${items.map((i) => {
-        const body = html`<span class="k">${i.k}</span><span class="v" title=${i.v}>${i.v}</span>`;
+        const body = html`<span class="k">${i.k}</span><span class="v" title=${i.title ?? i.v}>${i.v}</span>`;
         const id = i.id;
         return id && open ? html`<button class="fact" @click=${() => open(id)}>${body}</button>` : html`<div class="fact">${body}</div>`;
       })}
