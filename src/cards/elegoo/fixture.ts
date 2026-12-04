@@ -45,7 +45,9 @@ export const saturnIds = () => ({
   vatT: `sensor.${P}_target_vat_temp`,
   heating: `binary_sensor.${P}_vat_heating`,
   usb: `binary_sensor.${P}_usb_disk_status`,
-  firmware: `binary_sensor.${P}_firmware_update_available`,
+  // the integration's firmware check (every 12 hours), and the update entity, which has the printer's own version
+  firmwareCheck: `binary_sensor.${P}_firmware_update_available`,
+  firmware: `update.${P}_firmware`,
   pause: `button.${P}_pause_print`,
   resume: `button.${P}_resume_print`,
   stop: `button.${P}_stop_print`,
@@ -207,10 +209,17 @@ export function saturnFixture(opts: SaturnFixtureOptions = {}): DemoFixture {
     { entity_id: ids.heating, state: 'off', attributes: { friendly_name: n('Vat Heating'), device_class: 'running', icon: 'mdi:heat-wave' } },
     { entity_id: ids.usb, state: 'off', attributes: { friendly_name: n('USB Disk Status') }, reg: diag },
     {
-      entity_id: ids.firmware,
+      entity_id: ids.firmwareCheck,
       state: 'off',
       attributes: { friendly_name: n('Firmware Update Available'), device_class: 'update', current_version: 'V1.1.6', latest_version: 'V1.1.6' },
       reg: diag,
+    },
+    // registered after the binary sensor, as where the integration added it in a later release
+    {
+      entity_id: ids.firmware,
+      state: 'off',
+      attributes: { friendly_name: n('Firmware'), device_class: 'firmware', installed_version: 'V1.1.6', latest_version: 'V1.1.6', in_progress: false, skipped_version: null, supported_features: 16 },
+      reg: { entity_category: 'config' as const },
     },
     { entity_id: ids.sdcp, state: 'on', attributes: { friendly_name: n('SDCP Status'), icon: 'mdi:lan-connect' }, reg: diag },
     { entity_id: ids.videoConn, state: '0', attributes: { friendly_name: n('Video Stream Connected'), state_class: 'measurement', icon: 'mdi:camera' }, reg: diag },

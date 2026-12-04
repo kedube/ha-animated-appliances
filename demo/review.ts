@@ -1705,11 +1705,23 @@ const DEVICES: Device[] = [
       {
         name: 'Firmware update · details',
         note: 'An alert names the firmware on offer and the one the printer has. Details lists when the print began, how long it has run and will take in all, the layers left, the firmware, the free storage and the USB drive.',
-        facts: ['firmware_update_available: on', 'latest_version: V1.1.8', 'begin_time', 'total_print_time'],
+        facts: ['update: on', 'latest_version: V1.1.8', 'begin_time', 'total_print_time'],
         config: { show_controls: true },
         setup: (h) => {
           saturnAt(h, { status: 'printing', layer: 1100 });
+          h.set(saturnIds().firmwareCheck, 'on', { latest_version: 'V1.1.8' });
           h.set(saturnIds().firmware, 'on', { latest_version: 'V1.1.8' });
+        },
+      },
+      {
+        name: 'Firmware just installed',
+        note: 'The printer has the new firmware, but the integration’s check, run every 12 hours, hasn’t run since: its binary sensor still offers the update and names the old version. The card goes by the update entity, which has the printer’s own version: no alert, and Details lists the new firmware.',
+        facts: ['firmware_update_available: on', 'update: off', 'installed_version: V1.1.8'],
+        config: { show_controls: true },
+        setup: (h) => {
+          saturnAt(h, { status: 'printing', layer: 1100 });
+          h.set(saturnIds().firmwareCheck, 'on', { current_version: 'V1.1.6', latest_version: '01.01.08' });
+          h.set(saturnIds().firmware, 'off', { installed_version: 'V1.1.8', latest_version: '01.01.08' });
         },
       },
       {

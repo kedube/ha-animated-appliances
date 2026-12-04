@@ -437,7 +437,10 @@ export class ElegooSaturnCard extends ApplianceCard<Role, SaturnConfig> {
     pause: { domains: ['button'], patterns: [/_pause_print$/] },
     resume: { domains: ['button'], patterns: [/_resume_print$/] },
     stop: { domains: ['button'], patterns: [/_stop_print$/] },
-    firmware: { domains: ['binary_sensor', 'update'], patterns: [/_firmware_update_available$/, /_firmware$/], deviceClasses: ['update', 'firmware'] },
+    // The update entity outscores the binary sensor (its device class counts, the sensor's doesn't), else they tie and the
+    // first registered wins: the update entity's installed version is the printer's own, while the binary sensor holds
+    // the integration's check, run every 12 hours, and goes on offering an update for up to 12 hours after it's installed.
+    firmware: { domains: ['binary_sensor', 'update'], patterns: [/_firmware_update_available$/, /_firmware$/], deviceClasses: ['firmware'] },
     cover: { domains: ['image'], patterns: [/_cover_image$/] },
     camera: { domains: ['camera'], patterns: [/_chamber_camera$/, /_camera$/] },
     begin_time: { domains: ['sensor'], patterns: [/_begin_time$/], names: [/begin time$/i], deviceClasses: ['timestamp'] },
