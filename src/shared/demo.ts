@@ -175,6 +175,16 @@ export class DemoHass {
       await new Promise((r) => setTimeout(r, 120)); // feel like a network round trip
       fx.service?.(this.ctx(), domain, service, { ...data, entity_id: id });
     }
+    // an integration's action that names a device (a printer, its AMS…) instead of an entity
+    if (!ids.length) {
+      for (const dev of ([] as string[]).concat(data.device_id ?? [])) {
+        const fx = this.fixtures.find((f) => f.device.id === dev || f.extraDevices?.some((d) => d.id === dev));
+        if (!fx || handled.has(fx)) continue;
+        handled.add(fx);
+        await new Promise((r) => setTimeout(r, 120));
+        fx.service?.(this.ctx(), domain, service, { ...data, device_id: dev });
+      }
+    }
     return undefined;
   }
 

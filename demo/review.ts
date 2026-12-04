@@ -16,7 +16,7 @@ import { deadboltFixture, levelLockFixture, schlageLockFixture } from '../src/ca
 import { nestHomeKitFixture, nestIds, nestProtectFixture, nestStarlingFixture, starlingIds } from '../src/cards/nest/fixture';
 import { wallConnectorFixture, wcIds } from '../src/cards/tesla/fixture';
 import { vitalwalkFixture, vwIds } from '../src/cards/vitalwalk/fixture';
-import { DEMO_EXT, amsIds, demoTrays, x1cFixture, x1cIds } from '../src/cards/bambu/fixture';
+import { DEMO_EXT, DEMO_OBJECTS, amsIds, demoTrays, x1cFixture, x1cIds } from '../src/cards/bambu/fixture';
 import { DEMO_FILE, DEMO_LAYERS, LAYER_S, saturnFixture, saturnIds } from '../src/cards/elegoo/fixture';
 import { LOCK_IMAGES } from './lock-images';
 
@@ -31,7 +31,17 @@ interface Scenario {
   /** Re-run every N ms to trigger transient overlays (volume, input banners). */
   pulse?: [number, (h: DemoHass, n: number) => void];
   fixture?: () => DemoFixture;
+  /** Then, once the card has drawn, act in it as a person would (open a panel, pick something). */
+  ui?: (card: HTMLElement) => void | Promise<void>;
 }
+
+/** Tap the card's first control matching `sel` whose text includes `text`, and wait for it to redraw. */
+const tap = async (card: HTMLElement, sel: string, text: string): Promise<void> => {
+  const b = [...(card.shadowRoot?.querySelectorAll<HTMLElement>(sel) ?? [])].find((e) => e.textContent?.includes(text));
+  if (!b) console.warn(`review: no ${sel} reading “${text}”`);
+  b?.click();
+  await (card as HTMLElement & { updateComplete?: Promise<unknown> }).updateComplete;
+};
 
 interface Device {
   id: string;
@@ -110,7 +120,20 @@ const vwAt = (h: DemoHass, o: { mph?: number; target?: number; incline?: number;
 /** The X1-Carbon frozen in one moment of a print, as the Bambu Lab integration reports it. */
 const x1cAt = (
   h: DemoHass,
-  o: { status: string; stage?: string; layer?: number; total?: number; slot?: number; speed?: string; left?: number; nozzle?: number; bed?: number; ams?: number },
+  o: {
+    status: string;
+    stage?: string;
+    layer?: number;
+    total?: number;
+    slot?: number;
+    speed?: string;
+    left?: number;
+    nozzle?: number;
+    bed?: number;
+    ams?: number;
+    /** What the unit feeding says it's doing (else changing filament, or filament loaded). */
+    amsStatus?: string;
+  },
 ) => {
   const X = x1cIds();
   const total = o.total ?? 432;
@@ -128,13 +151,22 @@ const x1cAt = (
   h.set(X.remaining, String(left));
   h.set(X.end, new Date(Date.now() + left * 60000).toISOString());
   h.set(X.nozzle, String(o.nozzle ?? (job ? 220 : 28)));
+  h.set(X.heatbreak, (o.nozzle ?? (job ? 220 : 28)) > 50 ? '100' : '0');
   h.set(X.nozzleT, job ? '220' : '0');
   h.set(X.bed, String(o.bed ?? (job ? 55 : 26)));
   h.set(X.bedT, job ? '55' : '0');
+  h.set(X.nozzleSet, job ? '220' : '0');
+  h.set(X.bedSet, job ? '55' : '0');
   h.set(X.chamber, job ? '34' : '25');
   h.set(X.speed, speed);
   h.set(X.speedSel, running ? speed : 'unavailable');
   h.set(X.task, o.status === 'idle' ? '' : 'Twisted hex vase');
+  // the plate's objects, none skipped, the model fetched, and when it began (prepared for 5 min)
+  const had = job || o.status === 'finish' || o.status === 'failed';
+  h.set(X.objects, String(had ? Object.keys(DEMO_OBJECTS).length : 0), { objects: had ? { ...DEMO_OBJECTS } : {} });
+  h.set(X.skipped, '0', { objects: [] });
+  h.set(X.download, '100');
+  if (had) h.set(X.start, new Date(Date.now() - ((layer * 11.6) / rate + 300) * 1000).toISOString());
   h.set(X.pause, running ? 'unknown' : 'unavailable');
   h.set(X.resume, o.status === 'pause' ? 'unknown' : 'unavailable');
   h.set(X.stop, job ? 'unknown' : 'unavailable');
@@ -146,10 +178,13 @@ const x1cAt = (
   const units = demoTrays(o.ams ?? 1);
   units.forEach((t, u) => {
     const a = amsIds(u + 1);
+    const mine = slot !== undefined && Math.floor(slot / 4) === u;
     t.forEach((_, i) => h.set(a.trays[i], undefined, { active: slot === u * 4 + i }));
-    h.set(a.active, slot !== undefined && Math.floor(slot / 4) === u ? 'on' : 'off');
+    h.set(a.active, mine ? 'on' : 'off');
+    h.set(a.status, mine ? (o.amsStatus ?? (o.stage === 'changing_filament' ? 'changing_filament' : 'filament_loaded')) : 'idle');
   });
   const f = slot !== undefined ? units[Math.floor(slot / 4)]?.[slot % 4] : undefined;
+  h.set(X.extruder, f ? 'on' : 'off');
   h.set(
     X.activeTray,
     f ? f.name : 'none',
@@ -157,6 +192,33 @@ const x1cAt = (
       ? { ams_index: Math.floor(slot / 4), tray_index: slot % 4, color: f.color, name: f.name, type: f.type, remain: f.remain }
       : { ams_index: undefined, tray_index: undefined, color: undefined, name: undefined, type: undefined, remain: undefined },
   );
+};
+
+/**
+ * The X1-Carbon's sensors as Home Assistant shows them in US customary units:
+ * lengths in feet (the nozzle in inches), weights in ounces, temperatures in
+ * °F (the targets' limits too); and its time left in hours, as the
+ * integration's newer entities show it.
+ */
+const usCustomary = (h: DemoHass) => {
+  const f = (c: number) => Math.round((c * 9) / 5 + 32);
+  for (const [id, e] of Object.entries(h.states)) {
+    const a = e.attributes;
+    const v = parseFloat(e.state);
+    if (!Number.isFinite(v)) continue;
+    const u = a.unit_of_measurement;
+    if (u === '°C')
+      h.set(id, String(f(v)), {
+        unit_of_measurement: '°F',
+        ...(typeof a.min === 'number' ? { min: f(a.min) } : {}),
+        ...(typeof a.max === 'number' ? { max: f(a.max) } : {}),
+      });
+    else if (u === 'm') h.set(id, (v * 3.28084).toFixed(2), { unit_of_measurement: 'ft' });
+    else if (u === 'mm') h.set(id, (v / 25.4).toFixed(3), { unit_of_measurement: 'in' });
+    else if (u === 'g') h.set(id, (v / 28.349523).toFixed(2), { unit_of_measurement: 'oz' });
+  }
+  const X = x1cIds();
+  h.set(X.remaining, (Number(h.states[X.remaining].state) / 60).toFixed(2), { unit_of_measurement: 'h' });
 };
 
 /** The Saturn's sensors for a print status, `layer` layers in (of `total`). */
@@ -178,6 +240,8 @@ const saturnAt = (h: DemoHass, o: { status: string; layer?: number; total?: numb
   h.set(S.progress, (done ? 100 : idle ? 0 : (layer / total) * 100).toFixed(2));
   h.set(S.remaining, leftMin.toFixed(3));
   h.set(S.elapsed, (idle ? 0 : (layer * LAYER_S) / 60).toFixed(3));
+  h.set(S.total, (idle ? 0 : (total * LAYER_S) / 60).toFixed(3));
+  if (!idle) h.set(S.begin, new Date(Date.now() - layer * LAYER_S * 1000).toISOString());
   h.set(S.end, new Date(Date.now() + leftMin * 60000).toISOString());
   h.set(S.file, idle ? 'unknown' : DEMO_FILE);
   h.set(S.vat, (o.vat ?? (job || done ? 30.1 : 23.6)).toFixed(1));
@@ -1288,7 +1352,7 @@ const DEVICES: Device[] = [
     title: 'Bambu Lab X1-Carbon',
     integration: 'Bambu Lab (greghesp/ha-bambulab)',
     blurb:
-      'A 3D model drawn with WebGL, straight on, from Bambu Lab’s product pictures and the X1-Carbon’s published dimensions (389 × 389 × 457 mm, a 256 mm cube to print in): the frame with its tilted touchscreen, the tinted glass door on its hinges, the black chamber with its three lead screws, carbon rods and belts, the toolhead with its fan and ducts, and the textured PEI plate on its heated bed. On top sits the AMS, its smoked lid showing four spools in their own colours, filled to what each tray reports, and the external spool hangs edge-on on a holder at its left side. The bed drops a layer at a time as the print grows in the colour that feeds it; the toolhead traces walls and infill, probes the plate while levelling and wipes over the chute while changing filament; the door swings open with the door sensor; the light follows the chamber light. The touchscreen shows the job as the printer does. Controls go through the integration: Pause, Resume and Stop (asks twice), the speed profile, the chamber light, the fans, and each tray’s details.',
+      'A 3D model drawn with WebGL, straight on, from Bambu Lab’s product pictures and the X1-Carbon’s published dimensions (389 × 389 × 457 mm, a 256 mm cube to print in): the frame with its tilted touchscreen, the tinted glass door on its hinges, the black chamber with its three lead screws, carbon rods and belts, the toolhead with its fan and ducts, and the textured PEI plate on its heated bed. On top sits the AMS, its smoked lid showing four spools in their own colours, filled to what each tray reports, and the external spool hangs edge-on on a holder at its left side. The bed drops a layer at a time as the print grows in the colour that feeds it; the toolhead traces walls and infill, probes the plate while levelling and wipes over the chute while changing filament; the door swings open with the door sensor; the light follows the chamber light. The touchscreen shows the job as the printer does. Controls go through the integration: Pause, Resume and Stop (asks twice), skipping objects, the nozzle’s and the bed’s targets, the speed profile, the chamber light, the fans, the camera, loading and unloading filament, and each tray’s details; Details lists the job’s and the printer’s other facts.',
     fixture: () => x1cFixture({ simulate: true }),
     states: [
       {
@@ -1400,6 +1464,65 @@ const DEVICES: Device[] = [
         setup: (h) => x1cAt(h, { status: 'running', layer: 187, slot: 8, ams: 4 }),
       },
       {
+        name: 'Two AMS · changing filament',
+        note: 'The print moves on to AMS 2’s slot 3: under its picture the unit says what it’s doing, in the integration’s words, while the slot blinks.',
+        facts: ['current_stage: changing_filament', 'AMS 2: pushing_new_filament'],
+        fixture: () => x1cFixture({ simulate: true, ams: 2 }),
+        setup: (h) => x1cAt(h, { status: 'running', stage: 'changing_filament', layer: 140, slot: 6, ams: 2, amsStatus: 'pushing_new_filament' }),
+      },
+      {
+        name: 'US customary units · two AMS',
+        note: 'Home Assistant shows the filament in feet and ounces, the time left in hours and the temperatures in °F: the card reads each sensor’s own unit. The targets’ sliders run in °F, up to the X1-Carbon’s 300 °C and 110 °C; the nozzle stays 0.4 mm.',
+        facts: ['print_length: ft', 'print_weight: oz', 'remaining_time: h', 'temperatures: °F'],
+        config: { show_stats: true, show_controls: true },
+        fixture: () => x1cFixture({ simulate: true, ams: 2 }),
+        setup: (h) => {
+          x1cAt(h, { status: 'running', layer: 87, slot: 5, ams: 2 });
+          usCustomary(h);
+        },
+      },
+      {
+        name: 'Skipping objects',
+        note: 'Four objects on the plate, one skipped already (struck through). Skip objects lists them; with the second vase picked, Skip 1 asks again before it sends the integration’s skip_objects. The last object left can’t be skipped: that’s Stop.',
+        facts: ['printable_objects: 4', 'skipped_objects: 1', 'bambu_lab.skip_objects'],
+        config: { show_controls: true },
+        setup: (h) => {
+          const X = x1cIds();
+          x1cAt(h, { status: 'running', layer: 187, slot: 1 });
+          h.set(X.objects, '4', { objects: { '409': 'Twisted hex vase', '512': 'Twisted hex vase', '615': 'Cable clip', '718': 'Cable clip' } });
+          h.set(X.skipped, '1', { objects: [718] });
+        },
+        ui: async (card) => {
+          await tap(card, 'button.chip', 'Skip objects');
+          await tap(card, 'button.object', 'Twisted hex vase 2');
+        },
+      },
+      {
+        name: 'Preparing · fetching the model',
+        note: 'As a print starts the integration downloads its model file from the printer, for the picture and the plate’s objects: Details shows how far it has got, and the overlay keeps the printer’s own stage.',
+        facts: ['print_status: prepare', 'model_download: 45 %'],
+        config: { show_controls: true },
+        setup: (h) => {
+          x1cAt(h, { status: 'prepare', stage: 'heatbed_preheating', nozzle: 150, bed: 41 });
+          h.set(x1cIds().download, '45');
+        },
+      },
+      {
+        name: 'Idle · filament loaded',
+        note: 'Not printing, with AMS 1’s slot 2 in the extruder: Load picks a spool to load, and Unload (asks twice) pulls this one back into its AMS, through the integration’s actions. Neither shows while printing.',
+        facts: ['print_status: idle', 'extruder_filament: on', 'AMS 1: filament_loaded'],
+        config: { show_controls: true },
+        setup: (h) => x1cAt(h, { status: 'idle', slot: 1 }),
+      },
+      {
+        name: 'Loading a spool',
+        note: 'Load turns the trays into buttons: tap the spool to load. The one already in the extruder and the empty slots can’t be picked; Cancel backs out.',
+        facts: ['bambu_lab.load_filament'],
+        config: { show_controls: true },
+        setup: (h) => x1cAt(h, { status: 'idle', slot: 1 }),
+        ui: (card) => tap(card, 'button.chip', 'Load'),
+      },
+      {
         name: 'Printing from the external spool',
         note: 'The spool on the holder at the left side feeds the printer: no AMS slot lit, and the vase prints in its orange.',
         facts: ['active tray: external spool', 'external_spool: active'],
@@ -1408,6 +1531,7 @@ const DEVICES: Device[] = [
           x1cAt(h, { status: 'running', layer: 150 });
           h.set(X.ext, undefined, { active: true });
           h.set(X.extActive, 'on');
+          h.set(X.extruder, 'on');
           h.set(X.activeTray, DEMO_EXT.name, { ams_index: 255, tray_index: 0, color: DEMO_EXT.color, name: DEMO_EXT.name, type: DEMO_EXT.type, remain: DEMO_EXT.remain });
         },
       },
@@ -1444,7 +1568,7 @@ const DEVICES: Device[] = [
     title: 'ELEGOO Saturn 4 Ultra 16K',
     integration: 'Elegoo (danielcherubini/elegoo-homeassistant)',
     blurb:
-      'A 3D model drawn with WebGL, straight on, from ELEGOO’s product pictures and the Saturn 4 Ultra 16K’s published size (327 × 329 × 548 mm, 211.68 × 118.37 × 220 mm to print in): the gray base with its black spine, the chevron of facets underneath, the ELEGOO frame on its turned-back left part and the touchscreen on its right, and the smoked cover with its V-shaped visor and white printing, through which the Z axis, the platform on its four posts, the vat with its knurled knobs and the AI camera show. The platform rises a layer at a time with the print hanging under it in the resin’s colour; each layer is lit violet from below, then lifted off the film and dropped back. Pausing, stopping and finishing raise it out of the vat. The touchscreen shows the home tiles or the job as the printer does. Controls go through the integration: Pause, Resume and Stop (asks twice).',
+      'A 3D model drawn with WebGL, straight on, from ELEGOO’s product pictures and the Saturn 4 Ultra 16K’s published size (327 × 329 × 548 mm, 211.68 × 118.37 × 220 mm to print in): the gray base with its black spine, the chevron of facets underneath, the ELEGOO frame on its turned-back left part and the touchscreen on its right, and the smoked cover with its V-shaped visor and white printing, through which the Z axis, the platform on its four posts, the vat with its knurled knobs and the AI camera show. The platform rises a layer at a time with the print hanging under it in the resin’s colour; each layer is lit violet from below, then lifted off the film and dropped back. Pausing, stopping and finishing raise it out of the vat. The touchscreen shows the home tiles or the job as the printer does. Controls go through the integration: Pause, Resume and Stop (asks twice); Details lists the job’s times, the firmware, the storage and the printer’s connections.',
     fixture: () => saturnFixture({ simulate: true }),
     states: [
       {
@@ -1495,6 +1619,16 @@ const DEVICES: Device[] = [
         note: 'The file was sliced for another printer: an error saying so.',
         facts: ['print_status: stopped', 'print_error: unknown_model'],
         setup: (h) => saturnAt(h, { status: 'stopped', layer: 0, error: 'unknown_model' }),
+      },
+      {
+        name: 'Firmware update · details',
+        note: 'An alert names the firmware on offer and the one the printer has. Details lists when the print began, how long it has run and will take in all, the firmware, the free storage, the USB drive, SDCP, the camera’s and the cloud’s connections and the IP address.',
+        facts: ['firmware_update_available: on', 'latest_version: V1.1.8', 'begin_time', 'total_print_time'],
+        config: { show_controls: true },
+        setup: (h) => {
+          saturnAt(h, { status: 'printing', layer: 1100 });
+          h.set(saturnIds().firmware, 'on', { latest_version: 'V1.1.8' });
+        },
       },
       {
         name: 'Idle · release film worn',
@@ -1682,6 +1816,9 @@ function mount(slot: HTMLElement, type: string, fx: DemoFixture, config: Record<
   el.setConfig({ type: `custom:${type}`, device: fx.device.id, ...config });
   slot.appendChild(el);
   h.subscribe((snap) => (el.hass = snap));
+  const ui = sc?.ui;
+  // once the card has found its entities and drawn its controls
+  if (ui) setTimeout(() => void ui(el), 900);
   if (sc?.pulse) {
     let n = 0;
     setInterval(() => sc.pulse![1](h, ++n), sc.pulse[0]);

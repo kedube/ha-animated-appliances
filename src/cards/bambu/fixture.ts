@@ -35,6 +35,7 @@ export const amsIds = (k: number) => {
     humidityIndex: `sensor.${A}_humidity_index`,
     humidity: `sensor.${A}_humidity`,
     temp: `sensor.${A}_temperature`,
+    status: `sensor.${A}_status`,
     active: `binary_sensor.${A}_active`,
   };
 };
@@ -77,10 +78,22 @@ export const x1cIds = () => ({
   camera: `camera.${P}_camera`,
   nozzleSet: `number.${P}_nozzle_target_temperature`,
   bedSet: `number.${P}_bed_target_temperature`,
+  cameraSwitch: `switch.${P}_camera`,
+  download: `sensor.${P}_model_download`,
+  objects: `sensor.${P}_printable_objects`,
+  skipped: `sensor.${P}_skipped_objects`,
+  nozzleType: `sensor.${P}_nozzle_type`,
+  nozzleSize: `sensor.${P}_nozzle_diameter`,
+  plate: `sensor.${P}_print_bed_type`,
+  extruder: `binary_sensor.${P}_extruder_filament`,
+  heatbreak: `sensor.${P}_heatbreak_fan_speed`,
+  timelapse: `binary_sensor.${P}_timelapse`,
+  usage: `sensor.${P}_total_usage`,
   trays: A1.trays,
   humidityIndex: A1.humidityIndex,
   humidity: A1.humidity,
   amsTemp: A1.temp,
+  amsStatus: A1.status,
   amsActive: A1.active,
   ext: `sensor.${E}_external_spool`,
   extActive: `binary_sensor.${E}_active`,
@@ -127,6 +140,9 @@ export const DEMO_TRAYS_MORE: Array<Array<Filament | undefined>> = [
 export const demoTrays = (n: number): Array<Array<Filament | undefined>> => [DEMO_TRAYS, ...DEMO_TRAYS_MORE].slice(0, Math.max(0, Math.min(4, n)));
 
 export const DEMO_EXT: Filament = { name: 'Generic TPU', type: 'TPU', color: '#FF6A13FF', colorName: 'Orange', remain: -1 };
+
+/** The demo print's plate: its objects as the printable objects sensor lists them (identify id → name). */
+export const DEMO_OBJECTS: Record<string, string> = { '409': 'Twisted hex vase' };
 
 const EMPTY = { name: 'Empty', type: 'Empty', color: '#00000000', remain: -1 };
 
@@ -259,6 +275,47 @@ export function x1cFixture(opts: X1cFixtureOptions = {}): DemoFixture {
       attributes: { friendly_name: n('Bed target temperature'), min: 0, max: 120, step: 1, mode: 'box', unit_of_measurement: '°C', device_class: 'temperature' },
       reg: reg('target_bed_temperature'),
     },
+    { entity_id: ids.cameraSwitch, state: 'on', attributes: { friendly_name: n('Camera'), icon: 'mdi:video' }, reg: reg('camera', { entity_category: 'config' }) },
+    {
+      entity_id: ids.download,
+      state: '100',
+      attributes: { friendly_name: n('Model download'), unit_of_measurement: '%', state_class: 'measurement', icon: 'mdi:percent' },
+      reg: reg('model_download_percentage'),
+    },
+    {
+      entity_id: ids.objects,
+      state: String(opts.simulate ? Object.keys(DEMO_OBJECTS).length : 0),
+      attributes: { friendly_name: n('Printable objects'), state_class: 'measurement', icon: 'mdi:cube-unfolded', objects: opts.simulate ? { ...DEMO_OBJECTS } : {} },
+      reg: reg('printable_objects'),
+    },
+    {
+      entity_id: ids.skipped,
+      state: '0',
+      attributes: { friendly_name: n('Skipped objects'), state_class: 'measurement', icon: 'mdi:cube-unfolded', objects: [] },
+      reg: reg('skipped_objects'),
+    },
+    { entity_id: ids.nozzleType, state: 'hardened_steel', attributes: { friendly_name: n('Nozzle type'), icon: 'mdi:printer-3d-nozzle' }, reg: reg('nozzle_type') },
+    {
+      entity_id: ids.nozzleSize,
+      state: '0.4',
+      attributes: { friendly_name: n('Nozzle diameter'), device_class: 'distance', unit_of_measurement: 'mm', icon: 'mdi:printer-3d-nozzle' },
+      reg: reg('nozzle_diameter'),
+    },
+    { entity_id: ids.plate, state: 'textured_plate', attributes: { friendly_name: n('Print bed type'), icon: 'mdi:file' }, reg: reg('print_bed_type') },
+    { entity_id: ids.extruder, state: opts.simulate ? 'on' : 'off', attributes: { friendly_name: n('Extruder filament') }, reg: reg('extruder_filament_state') },
+    {
+      entity_id: ids.heatbreak,
+      state: opts.simulate ? '100' : '0',
+      attributes: { friendly_name: n('Heatbreak fan speed'), unit_of_measurement: '%', state_class: 'measurement', icon: 'mdi:fan' },
+      reg: reg('heatbreak_fan_speed'),
+    },
+    { entity_id: ids.timelapse, state: 'off', attributes: { friendly_name: n('Timelapse'), device_class: 'running', icon: 'mdi:camera' }, reg: reg('timelapse') },
+    {
+      entity_id: ids.usage,
+      state: '1286',
+      attributes: { friendly_name: n('Total usage'), device_class: 'duration', unit_of_measurement: 'h', state_class: 'total_increasing', icon: 'mdi:clock' },
+      reg: reg('total_usage_hours', diag),
+    },
     // the AMS units
     ...units.flatMap((trays, u) => {
       const k = u + 1;
@@ -283,6 +340,12 @@ export function x1cFixture(opts: X1cFixtureOptions = {}): DemoFixture {
           state: String([27.4, 26.8, 27.9, 26.5][u]),
           attributes: { friendly_name: `${dn} Temperature`, device_class: 'temperature', unit_of_measurement: '°C', state_class: 'measurement' },
           reg: amsReg(k, 'ams_temp'),
+        },
+        {
+          entity_id: a.status,
+          state: opts.simulate && Math.floor(activeSlot / 4) === u ? 'filament_loaded' : 'idle',
+          attributes: { friendly_name: `${dn} Status`, device_class: 'enum', icon: 'mdi:swap-horizontal' },
+          reg: amsReg(k, 'ams_status'),
         },
         {
           entity_id: a.active,
@@ -315,16 +378,23 @@ export function x1cFixture(opts: X1cFixtureOptions = {}): DemoFixture {
     ctx.set(ids.speedSel, running ? speed : 'unavailable');
   };
 
-  const setActive = (ctx: DemoCtx, slot: number | undefined) => {
+  /** The filament in the extruder: a slot across every unit, the external spool, or none. */
+  const setActive = (ctx: DemoCtx, slot: number | 'ext' | undefined) => {
     trays.forEach((t, u) => {
       const a = amsIds(u + 1);
+      const mine = typeof slot === 'number' && Math.floor(slot / 4) === u;
       t.forEach((_, i) => ctx.set(a.trays[i], undefined, { active: slot === u * 4 + i }));
-      ctx.set(a.active, slot !== undefined && Math.floor(slot / 4) === u ? 'on' : 'off');
+      ctx.set(a.active, mine ? 'on' : 'off');
+      ctx.set(a.status, mine ? 'filament_loaded' : 'idle');
     });
-    const f = slot !== undefined ? trays[Math.floor(slot / 4)]?.[slot % 4] : undefined;
+    ctx.set(ids.ext, undefined, { active: slot === 'ext' });
+    ctx.set(ids.extActive, slot === 'ext' ? 'on' : 'off');
+    const f = slot === 'ext' ? DEMO_EXT : slot !== undefined ? trays[Math.floor(slot / 4)]?.[slot % 4] : undefined;
     if (f && slot !== undefined) {
-      ctx.set(ids.activeTray, f.name, { ams_index: Math.floor(slot / 4), tray_index: slot % 4, color: f.color, name: f.name, type: f.type, remain: f.remain, color_name: f.colorName });
+      const [ams, tray] = slot === 'ext' ? [255, 0] : [Math.floor(slot / 4), slot % 4];
+      ctx.set(ids.activeTray, f.name, { ams_index: ams, tray_index: tray, color: f.color, name: f.name, type: f.type, remain: f.remain, color_name: f.colorName });
     } else ctx.set(ids.activeTray, 'none', { ams_index: undefined, tray_index: undefined, color: undefined, name: undefined, type: undefined, remain: undefined });
+    ctx.set(ids.extruder, f ? 'on' : 'off');
   };
 
   const publish = (ctx: DemoCtx) => {
@@ -358,6 +428,8 @@ export function x1cFixture(opts: X1cFixtureOptions = {}): DemoFixture {
     ctx.set(ids.task, 'Twisted hex vase');
     ctx.set(ids.file, '/data/Metadata/plate_1.gcode');
     ctx.set(ids.start, new Date().toISOString());
+    ctx.set(ids.objects, String(Object.keys(DEMO_OBJECTS).length), { objects: { ...DEMO_OBJECTS } });
+    ctx.set(ids.skipped, '0', { objects: [] });
     ctx.set(ids.nozzleT, '220');
     ctx.set(ids.bedT, '55');
     ctx.set(ids.nozzleSet, '220');
@@ -414,6 +486,38 @@ export function x1cFixture(opts: X1cFixtureOptions = {}): DemoFixture {
         ctx.set(id, pct > 0 ? 'on' : 'off', { percentage: pct });
         return true;
       }
+      if (domain === 'switch' && id === ids.cameraSwitch) {
+        const on = service === 'turn_on' || (service === 'toggle' && ctx.get(ids.cameraSwitch)?.state !== 'on');
+        ctx.set(ids.cameraSwitch, on ? 'on' : 'off');
+        return true;
+      }
+      if (domain === 'bambu_lab') {
+        const idle = phase === 'idle' || phase === 'finish' || phase === 'failed';
+        if (service === 'load_filament' && idle) {
+          if (id === ids.ext) setActive(ctx, 'ext');
+          else {
+            const u = trays.findIndex((_, k) => amsIds(k + 1).trays.includes(id));
+            const i = u >= 0 ? amsIds(u + 1).trays.indexOf(id) : -1;
+            if (u >= 0 && trays[u][i]) setActive(ctx, u * 4 + i);
+          }
+          return true;
+        }
+        if (service === 'unload_filament' && idle) {
+          setActive(ctx, undefined);
+          return true;
+        }
+        if (service === 'skip_objects' && (phase === 'printing' || phase === 'paused')) {
+          const was = (ctx.get(ids.skipped)?.attributes.objects as number[] | undefined) ?? [];
+          const add = String(data.objects ?? '')
+            .split(',')
+            .map((s) => Number(s.trim()))
+            .filter((v) => Number.isFinite(v) && v > 0);
+          const all = [...new Set([...was, ...add])];
+          ctx.set(ids.skipped, String(all.length), { objects: all });
+          return true;
+        }
+        return false;
+      }
       if (domain === 'number' && service === 'set_value') {
         const v = Number(data.value);
         if (id === ids.nozzleSet) {
@@ -433,6 +537,8 @@ export function x1cFixture(opts: X1cFixtureOptions = {}): DemoFixture {
       // the heaters: the nozzle heats fast, the bed slowly; both cool slowly
       nozzle += Math.max(-1.5 * dt, Math.min(9 * dt, (Math.max(nT, 25) - nozzle) * 0.5));
       bed += Math.max(-0.5 * dt, Math.min(1.8 * dt, (Math.max(bT, 24) - bed) * 0.4));
+      // the heatbreak's fan runs while the hotend is hot
+      ctx.set(ids.heatbreak, nozzle > 50 ? '100' : '0');
       if (!opts.simulate) {
         ctx.set(ids.nozzle, nozzle.toFixed(0));
         ctx.set(ids.bed, bed.toFixed(0));

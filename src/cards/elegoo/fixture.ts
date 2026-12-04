@@ -47,6 +47,12 @@ export const saturnIds = () => ({
   camera: `camera.${P}_chamber_camera`,
   cover: `image.${P}_cover_image`,
   memory: `sensor.${P}_remaining_memory`,
+  sdcp: `binary_sensor.${P}_sdcp_status`,
+  videoConn: `sensor.${P}_video_stream_connected`,
+  videoMax: `sensor.${P}_video_stream_max`,
+  cloudConn: `sensor.${P}_cloud_services_connected`,
+  cloudMax: `sensor.${P}_max_cloud_services`,
+  ip: `sensor.${P}_ip_address`,
 });
 
 /** The demo's print: a twisted hex vase, 1800 layers of 0.05 mm. */
@@ -138,7 +144,18 @@ export function saturnFixture(opts: SaturnFixtureOptions = {}): DemoFixture {
     temp(ids.vatT, 'Target Vat Temp', opts.simulate ? 30 : 0),
     { entity_id: ids.heating, state: 'off', attributes: { friendly_name: n('Vat Heating'), device_class: 'running', icon: 'mdi:heat-wave' } },
     { entity_id: ids.usb, state: 'off', attributes: { friendly_name: n('USB Disk Status') }, reg: diag },
-    { entity_id: ids.firmware, state: 'off', attributes: { friendly_name: n('Firmware Update Available'), device_class: 'update' }, reg: diag },
+    {
+      entity_id: ids.firmware,
+      state: 'off',
+      attributes: { friendly_name: n('Firmware Update Available'), device_class: 'update', current_version: 'V1.1.6', latest_version: 'V1.1.6' },
+      reg: diag,
+    },
+    { entity_id: ids.sdcp, state: 'on', attributes: { friendly_name: n('SDCP Status'), icon: 'mdi:lan-connect' }, reg: diag },
+    { entity_id: ids.videoConn, state: '0', attributes: { friendly_name: n('Video Stream Connected'), state_class: 'measurement', icon: 'mdi:camera' }, reg: diag },
+    { entity_id: ids.videoMax, state: '1', attributes: { friendly_name: n('Video Stream Max'), state_class: 'measurement', icon: 'mdi:camera' }, reg: diag },
+    { entity_id: ids.cloudConn, state: '0', attributes: { friendly_name: n('Cloud Services Connected'), state_class: 'measurement', icon: 'mdi:cloud-check' }, reg: diag },
+    { entity_id: ids.cloudMax, state: '1', attributes: { friendly_name: n('Max Cloud Services'), state_class: 'measurement', icon: 'mdi:cloud-lock' }, reg: diag },
+    { entity_id: ids.ip, state: '192.168.1.62', attributes: { friendly_name: n('IP Address'), icon: 'mdi:ip-network' }, reg: diag },
     { entity_id: ids.pause, state: opts.simulate ? 'unknown' : 'unavailable', attributes: { friendly_name: n('Pause Print'), icon: 'mdi:pause' } },
     { entity_id: ids.resume, state: 'unavailable', attributes: { friendly_name: n('Resume Print'), icon: 'mdi:play' } },
     { entity_id: ids.stop, state: opts.simulate ? 'unknown' : 'unavailable', attributes: { friendly_name: n('Stop Print'), icon: 'mdi:stop' } },

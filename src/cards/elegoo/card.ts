@@ -15,6 +15,7 @@ import { ResinStage } from './stage';
 import { glAvailable, linearRgb, onRestore, type SceneState } from './gl';
 import { saturnFixture } from './fixture';
 import { BUILD_H, LIFT, PLATE_HOME, plateY, stageCam } from './model';
+import { clockText, duration, entityDate, entityMinutes, factStyles, factsRow, measured, sentence, shortDuration, type Fact } from '../../shared/printer';
 
 type Role =
   | 'status'
@@ -39,7 +40,17 @@ type Role =
   | 'stop'
   | 'firmware'
   | 'cover'
-  | 'camera';
+  | 'camera'
+  | 'begin_time'
+  | 'total_time'
+  | 'memory'
+  | 'usb'
+  | 'sdcp'
+  | 'video_conn'
+  | 'video_max'
+  | 'cloud_conn'
+  | 'cloud_max'
+  | 'ip';
 
 export interface SaturnConfig extends BaseConfig {
   /** Layer height the print was sliced at (mm), for how tall it stands: 0.05 unless set. */
@@ -72,21 +83,6 @@ const CYCLE_T = CYCLE.expose + CYCLE.lift + CYCLE.hold + CYCLE.drop + CYCLE.sett
 
 /** How fast the platform moves when it goes somewhere (mm/s). */
 const Z_SPEED = 18;
-
-/** "1 h 23 min", "23 min". */
-function duration(min: number): string {
-  const m = Math.max(0, Math.round(min));
-  const h = Math.floor(m / 60);
-  return h ? (m % 60 ? `${h} h ${m % 60} min` : `${h} h`) : `${m} min`;
-}
-/** "1h23m", "23m": the printer's own screen's way. */
-const shortDuration = (min: number) => {
-  const m = Math.max(0, Math.round(min));
-  const h = Math.floor(m / 60);
-  return h ? `${h}h${String(m % 60).padStart(2, '0')}m` : `${m}m`;
-};
-
-const sentence = (s: string) => s.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 
 /** What a print error means (the integration's names for them are terse). */
 const PRINT_ERRORS: Record<string, string> = {
@@ -135,6 +131,7 @@ export class ElegooSaturnCard extends ApplianceCard<Role, SaturnConfig> {
         background: color-mix(in srgb, var(--aa-error) 18%, transparent);
       }
     `,
+    factStyles,
   ];
 
   protected readonly primaryRole = 'status' as const;
@@ -165,6 +162,17 @@ export class ElegooSaturnCard extends ApplianceCard<Role, SaturnConfig> {
     firmware: { domains: ['binary_sensor', 'update'], patterns: [/_firmware_update_available$/, /_firmware$/], deviceClasses: ['update', 'firmware'] },
     cover: { domains: ['image'], patterns: [/_cover_image$/] },
     camera: { domains: ['camera'], patterns: [/_chamber_camera$/, /_camera$/] },
+    begin_time: { domains: ['sensor'], patterns: [/_begin_time$/], names: [/begin time$/i], deviceClasses: ['timestamp'] },
+    total_time: { domains: ['sensor'], patterns: [/_total_print_time$/], names: [/total print time$/i] },
+    // its storage and its connections
+    memory: { domains: ['sensor'], patterns: [/_remaining_memory$/], names: [/remaining memory$/i] },
+    usb: { domains: ['binary_sensor'], patterns: [/_usb_disk_status$/], names: [/usb disk status$/i] },
+    sdcp: { domains: ['binary_sensor'], patterns: [/_sdcp_status$/], names: [/sdcp status$/i] },
+    video_conn: { domains: ['sensor'], patterns: [/_video_stream_connected$/], names: [/video stream connected$/i] },
+    video_max: { domains: ['sensor'], patterns: [/_video_stream_max$/], names: [/video stream max$/i] },
+    cloud_conn: { domains: ['sensor'], patterns: [/_cloud_services_connected$/], names: [/cloud services connected$/i] },
+    cloud_max: { domains: ['sensor'], patterns: [/_max_cloud_services$/], names: [/max cloud services$/i] },
+    ip: { domains: ['sensor'], patterns: [/_ip_address$/], names: [/ip address$/i] },
   };
 
   private stage?: ResinStage;
@@ -188,7 +196,7 @@ export class ElegooSaturnCard extends ApplianceCard<Role, SaturnConfig> {
   }
 
   getCardSize(): number {
-    return 8;
+    return 9;
   }
 
   protected demoFixture() {
@@ -330,15 +338,8 @@ export class ElegooSaturnCard extends ApplianceCard<Role, SaturnConfig> {
   }
 
   /** A duration sensor's value in minutes, whatever unit Home Assistant shows it in. */
-  private minutes(role: 'remaining' | 'elapsed'): number | undefined {
-    const v = this.num(role);
-    if (v === undefined) return undefined;
-    const u = (this.attr<string>(role, 'unit_of_measurement') ?? 'min').toLowerCase();
-    if (u === 'ms') return v / 60000;
-    if (u === 's') return v / 60;
-    if (u === 'h') return v * 60;
-    if (u === 'd') return v * 1440;
-    return v;
+  private minutes(role: 'remaining' | 'elapsed' | 'total_time'): number | undefined {
+    return entityMinutes(this.ent(role));
   }
 
   // ---- header ------------------------------------------------------------------------------------
@@ -428,7 +429,14 @@ export class ElegooSaturnCard extends ApplianceCard<Role, SaturnConfig> {
         text: `The release film has made ${this.fmt(used)} of its ${this.fmt(max)} layers: ${used >= max ? 'replace it' : 'have a new one ready'}.`,
       });
     }
-    if (this.isTrue('firmware')) out.push({ icon: mdiUpdate, tone: 'info', text: 'A firmware update is available for the printer.' });
+    if (this.isTrue('firmware')) {
+      const fw = this.firmware();
+      out.push({
+        icon: mdiUpdate,
+        tone: 'info',
+        text: fw.next ? `Firmware ${fw.next} is available for the printer${fw.now ? ` (it has ${fw.now})` : ''}.` : 'A firmware update is available for the printer.',
+      });
+    }
     return out;
   }
 
@@ -525,7 +533,11 @@ export class ElegooSaturnCard extends ApplianceCard<Role, SaturnConfig> {
     const pend = this.pending<string | undefined>('job', undefined);
     const armed = Date.now() - this.stopArmed < 4000;
     const cam = this.eid('camera') && !this._config?.demo;
-    if (!(job && (this.eid('pause') || this.eid('resume') || this.eid('stop'))) && !cam) return nothing;
+    const chips = (job && (this.eid('pause') || this.eid('resume') || this.eid('stop'))) || cam;
+    return html`${chips ? this.renderChips(p, job, pend, armed, !!cam) : nothing}${this.renderFacts()}`;
+  }
+
+  private renderChips(p: Phase, job: boolean, pend: string | undefined, armed: boolean, cam: boolean) {
     return html`<div class="chips">
       ${job
         ? html`${p === 'paused'
@@ -557,6 +569,49 @@ export class ElegooSaturnCard extends ApplianceCard<Role, SaturnConfig> {
         : nothing}
       ${cam ? html`<button class="chip" @click=${() => this.moreInfo(this.eid('camera'))}>${icon(mdiCamera)} Camera</button>` : nothing}
     </div>`;
+  }
+
+  /** The firmware the printer has (the update entity's or sensor's, else the device's) and a newer one, if any. */
+  private firmware(): { now?: string; next?: string } {
+    const a = this.ent('firmware')?.attributes ?? {};
+    const str = (v: unknown) => (typeof v === 'string' && v.trim() && v !== 'unknown' ? v.trim() : undefined);
+    const now = str(a.installed_version) ?? str(a.current_version) ?? (this.deviceId ? str(this.h?.devices?.[this.deviceId]?.sw_version) : undefined);
+    const next = str(a.latest_version);
+    return { now, next: next && next !== now ? next : undefined };
+  }
+
+  /** "1 of 4", or the count alone when the printer doesn't say how many it allows. */
+  private ofMax(n: 'video_conn' | 'cloud_conn', max: 'video_max' | 'cloud_max'): string | undefined {
+    const v = this.num(n);
+    if (v === undefined) return undefined;
+    const m = this.num(max);
+    return m !== undefined && m > 0 ? `${this.fmt(v, 0)} of ${this.fmt(m, 0)}` : this.fmt(v, 0);
+  }
+
+  /** The job's times, the firmware, the storage and the connections, each opening its entity. */
+  private renderFacts() {
+    const p = this.phase();
+    const items: Fact[] = [];
+    const add = (k: string, v: string | undefined, id?: string) => v && items.push({ k, v, id });
+    if (p === 'printing' || p === 'paused' || p === 'preparing' || p === 'finished' || p === 'stopping' || p === 'stopped') {
+      add('Started', clockText(this.h, entityDate(this.ent('begin_time')), true), this.eid('begin_time'));
+      const el = this.minutes('elapsed');
+      if (el !== undefined && el > 0) add('Elapsed', duration(el), this.eid('elapsed'));
+      const tot = this.minutes('total_time');
+      if (tot !== undefined && tot > 0) add('Total print time', duration(tot), this.eid('total_time'));
+    }
+    add('Firmware', this.firmware().now, this.eid('firmware'));
+    const mem = measured(this.ent('memory'), {}, 1);
+    if (mem) add('Free storage', `${this.fmt(mem.value, mem.value >= 100 ? 0 : 1)}${mem.unit ? ` ${mem.unit}` : ''}`, this.eid('memory'));
+    const usb = this.ent('usb');
+    if (usb && isAvailable(usb)) add('USB drive', usb.state === 'on' ? 'Plugged in' : 'None', usb.entity_id);
+    const sdcp = this.ent('sdcp');
+    if (sdcp && isAvailable(sdcp)) add('SDCP', sdcp.state === 'on' ? 'Connected' : 'Not connected', sdcp.entity_id);
+    add('Camera viewers', this.ofMax('video_conn', 'video_max'), this.eid('video_conn'));
+    add('Cloud connections', this.ofMax('cloud_conn', 'cloud_max'), this.eid('cloud_conn'));
+    const ip = this.ent('ip');
+    if (ip && isAvailable(ip) && ip.state && ip.state !== 'unknown') add('IP address', ip.state, ip.entity_id);
+    return factsRow(items, this._config?.demo ? undefined : (id) => this.moreInfo(id));
   }
 
   // ---- stage ---------------------------------------------------------------------------------------
