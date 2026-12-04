@@ -80,6 +80,12 @@ export abstract class ApplianceCard<R extends string, C extends BaseConfig = Bas
   declare _visible: boolean;
   declare _demoSnap?: HomeAssistant;
   declare _nonce: number;
+  // Set on every card by Home Assistant's hui-card. Declared (no field of their own) so that a card
+  // member by the same name fails to compile: on a dashboard, Home Assistant's value would replace it.
+  declare layout?: string;
+  declare preview?: boolean;
+  declare editMode?: boolean;
+  declare isPanel?: boolean;
 
   /** Unique prefix for SVG ids inside this card instance. */
   protected readonly uid = `aa${(++instanceCounter).toString(36)}`;

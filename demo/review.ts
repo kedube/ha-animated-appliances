@@ -3,6 +3,7 @@
 // animations play but the state does not drift.
 import '../src/index';
 import { DemoHass, type DemoFixture } from '../src/shared/demo';
+import { DASHBOARD_PROPS } from './dashboard';
 import { levoitFixture } from '../src/cards/levoit/fixture';
 import { goveeFixture } from '../src/cards/govee/fixture';
 import { dysonFixture } from '../src/cards/dyson/fixture';
@@ -1814,6 +1815,7 @@ function mount(slot: HTMLElement, type: string, fx: DemoFixture, config: Record<
   allHass.push(h);
   const el = document.createElement(type) as HTMLElement & { setConfig(c: unknown): void; hass?: unknown };
   el.setConfig({ type: `custom:${type}`, device: fx.device.id, ...config });
+  Object.assign(el, DASHBOARD_PROPS);
   slot.appendChild(el);
   h.subscribe((snap) => (el.hass = snap));
   const ui = sc?.ui;

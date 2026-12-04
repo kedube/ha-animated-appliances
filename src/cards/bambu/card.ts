@@ -633,7 +633,11 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
     return u.trays.length > 1;
   }
 
-  private layout(): Exclude<AmsLayout, 'auto'> {
+  /**
+   * How the AMS units are drawn, ams_layout's 'auto' resolved. Not named layout(): Home Assistant sets
+   * a layout property on every dashboard card, which replaced the method (1.09–1.10).
+   */
+  private amsLayout(): Exclude<AmsLayout, 'auto'> {
     const l = this._config?.ams_layout ?? 'auto';
     if (l === 'top' || l === 'row' || l === 'none') return l;
     const n = this.amsUnits.filter((u) => this.drawable(u)).length;
@@ -642,12 +646,12 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
 
   /** AMS 1 drawn on top of the printer. */
   private showAms(): boolean {
-    return this.layout() === 'top' && this.amsUnits.length > 0 && this.drawable(this.amsUnits[0]);
+    return this.amsLayout() === 'top' && this.amsUnits.length > 0 && this.drawable(this.amsUnits[0]);
   }
 
   /** The units drawn on their own, beside the printer: every one, or all but the one on top. */
   private rowUnits(): AmsUnit[] {
-    const l = this.layout();
+    const l = this.amsLayout();
     if (l === 'none') return [];
     return this.amsUnits.filter((u, i) => this.drawable(u) && !(i === 0 && this.showAms()));
   }

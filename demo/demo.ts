@@ -2,6 +2,7 @@
 import '../src/index';
 import { CARDS } from '../src/registry';
 import { DemoHass } from '../src/shared/demo';
+import { DASHBOARD_PROPS } from './dashboard';
 import { DEMO_FIXTURES } from './fixtures';
 import { LOCK_IMAGES } from './lock-images';
 
@@ -41,6 +42,7 @@ for (const fx of DEMO_FIXTURES) {
   if (width) wrap.style.width = `${width}px`;
   const el = document.createElement(def.type) as any;
   el.setConfig({ type: `custom:${def.type}`, device: fx.fixture.device.id, ...(fx.config ?? {}) });
+  Object.assign(el, DASHBOARD_PROPS);
   wrap.appendChild(el);
   grid.appendChild(wrap);
   cards.push(el);
@@ -62,5 +64,6 @@ document.getElementById('theme')?.addEventListener('click', () => {
   set: (id: string, state?: string, attrs?: Record<string, unknown>) => hass.set(id, state, attrs),
   call: (d: string, s: string, data: Record<string, unknown>) => hass.callService(d, s, data),
   lockImages: LOCK_IMAGES,
+  dashboardProps: DASHBOARD_PROPS,
 };
 document.body.dataset.ready = '1';

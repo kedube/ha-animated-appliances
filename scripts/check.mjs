@@ -187,6 +187,7 @@ async function run(theme) {
     for (const cfg of extra) {
       const el = document.createElement('door-lock-card');
       el.setConfig({ type: 'custom:door-lock-card', entity: 'lock.front_door', ...cfg });
+      Object.assign(el, window.demo.dashboardProps);
       el.hass = hass.snapshot();
       probe.appendChild(el);
       const canvas = el.shadowRoot.querySelector('canvas.lock');
@@ -198,6 +199,7 @@ async function run(theme) {
     if (blank.length) gallery.problem = `blank: ${blank.join(', ')}`;
     const pics = document.createElement('door-lock-card');
     pics.setConfig({ type: 'custom:door-lock-card', entity: 'lock.front_door', images: { locked: window.demo.lockImages.locked, unlocked: window.demo.lockImages.unlocked } });
+    Object.assign(pics, window.demo.dashboardProps);
     pics.hass = hass.snapshot();
     probe.appendChild(pics);
     const img = pics.shadowRoot.querySelector('.images img');
