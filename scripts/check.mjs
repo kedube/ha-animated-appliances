@@ -9,6 +9,36 @@ const port = server.address().port;
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-unsafe-swiftshader'] });
 const errors = [];
 let failures = 0;
+// Every card's first render, WebGL stages included, runs before the demo page's load event, and with
+// no GPU (CI) all of it is drawn in software: allow two minutes rather than Playwright's 30 seconds.
+const LOAD_MS = 120_000;
+const since = (t0) => `${((Date.now() - t0) / 1000).toFixed(1)} s`;
+
+/**
+ * What a page that has not finished loading is doing: its main thread's work over one second, and
+ * where its JavaScript is. The session needs the debugger and metrics on before the page loads (a
+ * busy page can't switch them on), and every call has a time limit.
+ */
+async function whereStuck(cdp) {
+  const within = (p, ms = 10_000) => Promise.race([p.catch(() => undefined), new Promise((r) => setTimeout(r, ms))]);
+  const metrics = async () => Object.fromEntries(((await within(cdp.send('Performance.getMetrics')))?.metrics ?? []).map((m) => [m.name, m.value]));
+  const a = await metrics();
+  await new Promise((r) => setTimeout(r, 1000));
+  const b = await metrics();
+  const work = ['Script', 'Layout', 'RecalcStyle', 'Task']
+    .map((k) => `${k} ${b[`${k}Duration`] >= 0 ? `${Math.round((b[`${k}Duration`] - a[`${k}Duration`]) * 1000)} ms` : '?'}`)
+    .join(', ');
+  const paused = new Promise((r) => cdp.once('Debugger.paused', r));
+  await within(cdp.send('Debugger.pause'));
+  const ev = await within(paused);
+  const stack = ev
+    ? ev.callFrames
+        .slice(0, 20)
+        .map((f) => `  at ${f.functionName || '(anonymous)'} (${f.url.split('/').pop()}:${f.location.lineNumber + 1}:${f.location.columnNumber + 1})`)
+        .join('\n')
+    : '  (no JavaScript running)';
+  return `  main thread over 1 s: ${work}\n${stack}`;
+}
 
 async function run(theme) {
   const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
@@ -16,8 +46,19 @@ async function run(theme) {
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(`[${theme}] console: ${m.text()}`);
   });
-  await page.goto(`http://127.0.0.1:${port}/demo/?theme=${theme}`);
-  await page.waitForSelector('body[data-ready="1"]');
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Performance.enable');
+  await cdp.send('Debugger.enable');
+  const t0 = Date.now();
+  try {
+    await page.goto(`http://127.0.0.1:${port}/demo/?theme=${theme}`, { timeout: LOAD_MS });
+    await page.waitForSelector('body[data-ready="1"]', { timeout: LOAD_MS });
+  } catch (e) {
+    console.log(`FAIL [${theme}] the demo page did not load in ${since(t0)}:\n${await whereStuck(cdp)}`);
+    throw e;
+  }
+  await cdp.detach();
+  console.log(`[${theme}] demo page loaded in ${since(t0)}`);
   await page.waitForTimeout(800);
 
   const report = await page.evaluate(async () => {
