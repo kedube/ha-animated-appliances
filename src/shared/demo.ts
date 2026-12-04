@@ -30,6 +30,8 @@ export interface DemoFixture {
   extraDevices?: DeviceRegistryEntry[];
   platform: string;
   entities: DemoEntity[];
+  /** The integration's actions by domain, as Home Assistant lists them (a card offers one only if it's there). */
+  services?: Record<string, string[]>;
   /**
    * Apply a service call. Return true if handled, or `{ response }` for an action that answers (the
    * caller gets it when it asks for the response). Throw to fail it, as the integration would.
@@ -47,6 +49,7 @@ export class DemoHass {
   states: Record<string, HassEntity> = {};
   entities: Record<string, EntityRegistryDisplayEntry> = {};
   devices: Record<string, DeviceRegistryEntry> = {};
+  services: Record<string, Record<string, unknown>> = {};
   darkMode = false;
   private fixtures: DemoFixture[] = [];
   private owners = new Map<string, DemoFixture>();
@@ -59,6 +62,8 @@ export class DemoHass {
     this.fixtures.push(fx);
     this.devices = { ...this.devices, [fx.device.id]: fx.device };
     for (const d of fx.extraDevices ?? []) this.devices[d.id] = d;
+    for (const [domain, list] of Object.entries(fx.services ?? {}))
+      this.services = { ...this.services, [domain]: { ...this.services[domain], ...Object.fromEntries(list.map((s) => [s, {}])) } };
     const ents = { ...this.entities };
     const states = { ...this.states };
     const now = new Date().toISOString();
@@ -147,6 +152,7 @@ export class DemoHass {
       states: this.states,
       entities: this.entities,
       devices: this.devices,
+      services: this.services,
       config: {
         unit_system: { temperature: '°F', length: 'mi', volume: 'gal', mass: 'lb' },
         currency: 'USD',
@@ -193,6 +199,15 @@ export class DemoHass {
         handled.add(fx);
         await new Promise((r) => setTimeout(r, 120));
         run(fx, { ...data, device_id: dev });
+      }
+    }
+    // one that names the integration's config entry (Elegoo's update_ip)
+    if (!ids.length && typeof data.entry_id === 'string') {
+      const fx = this.fixtures.find((f) => f.device.config_entries?.includes(data.entry_id) || f.device.primary_config_entry === data.entry_id);
+      if (fx && !handled.has(fx)) {
+        handled.add(fx);
+        await new Promise((r) => setTimeout(r, 120));
+        run(fx, data);
       }
     }
     // as Home Assistant answers: the action's response only when asked for

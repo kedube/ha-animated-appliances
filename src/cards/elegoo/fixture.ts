@@ -1,4 +1,5 @@
 import { demoDevice, type DemoCtx, type DemoEntity, type DemoFixture } from '../../shared/demo';
+import type { StatRow } from '../../shared/stats';
 
 /**
  * An ELEGOO Saturn 4 Ultra 16K as the Elegoo integration
@@ -9,6 +10,10 @@ import { demoDevice, type DemoCtx, type DemoEntity, type DemoFixture } from '../
  * translation keys; the rest are found by their ids. The durations are
  * milliseconds shown in minutes; the buttons are there only when they can be
  * pressed (pause while printing, resume while paused, stop while either).
+ * The device carries the printer's mainboard id as its serial number and its
+ * web page as its configuration URL; the integration's four actions are
+ * registered (only update_ip applies to a resin printer), and the
+ * temperatures have a day of statistics behind them.
  */
 export interface SaturnFixtureOptions {
   /** Run prints on its own (the live demo); otherwise only service calls change it. */
@@ -53,7 +58,64 @@ export const saturnIds = () => ({
   cloudConn: `sensor.${P}_cloud_services_connected`,
   cloudMax: `sensor.${P}_max_cloud_services`,
   ip: `sensor.${P}_ip_address`,
+  mac: `sensor.${P}_mac_address`,
+  url: `sensor.${P}_printer_url`,
 });
+
+/** The demo printer's mainboard id (its serial number) and its config entry. */
+const MAINBOARD = '3f9c0b2e8a1d4c57';
+const ENTRY = 'demo_elegoo_entry';
+const DEMO_IP = '192.168.1.62';
+/** The integration's printer page: port 3030 at the printer's address. */
+const webPage = (ip: string) => `http://${ip}:3030`;
+
+/** The demo camera's picture: the vat and the platform as the camera inside the cover sees them, drawn plainly. */
+function demoCameraPicture(): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360">
+<defs><linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a2730"/><stop offset="1" stop-color="#121116"/></linearGradient>
+<linearGradient id="p" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c9ccd1"/><stop offset="1" stop-color="#7d8188"/></linearGradient></defs>
+<rect width="640" height="360" fill="url(#b)"/>
+<rect x="300" y="0" width="40" height="170" fill="#3a3a40"/>
+<path d="M170 150h300l-24 40H194z" fill="url(#p)"/>
+<path d="M232 190h176l-10 60H242z" fill="#8a8f96" opacity="0.9"/>
+<path d="M120 255h400l20 70H100z" fill="#1d1c22" stroke="#4a4852" stroke-width="3"/>
+<path d="M140 262h360l12 40H128z" fill="#6f747b" opacity="0.55"/>
+<text x="18" y="30" font-family="monospace" font-size="16" fill="#e8e6ee" opacity="0.8">demo camera</text>
+</svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+/**
+ * The vat's and the UV light's 5-minute statistics from `from`: a print
+ * earlier in the day and the latest one (`job`, under way or just over), the
+ * vat warming to 30 °C for each and the UV light while it works, ending at
+ * the sensors' values now.
+ */
+function temperatureHistory(from: number, job: { start: number; end: number } | undefined, now: { vat?: number; uv?: number }): Record<'vat' | 'uv', StatRow[]> {
+  const rows: Record<'vat' | 'uv', StatRow[]> = { vat: [], uv: [] };
+  const step = 300_000;
+  const to = Date.now();
+  const earlier = { start: to - 20.5 * 3_600_000, end: to - 14 * 3_600_000 };
+  let vat = 22.8;
+  let uv = 26.5;
+  const t0 = Math.floor((Math.min(from, to - 26 * 3_600_000)) / step) * step;
+  for (let t = t0; t < to; t += step) {
+    const printing = (t >= earlier.start && t < earlier.end) || (!!job && t >= job.start && t < job.end);
+    // the room warms a little by day
+    const room = 22.6 + 1.2 * Math.sin(((t / 3_600_000) % 24) / 24 * 2 * Math.PI - 2);
+    vat += ((printing ? 30 : room) - vat) * (printing ? 0.22 : 0.05);
+    uv += ((printing ? 41.8 : room + 3.5) - uv) * 0.35;
+    const wobble = (k: number) => Math.sin(t / 997_000 + k) * 0.15;
+    if (t < from - step) continue;
+    rows.vat.push({ start: t, end: t + step, mean: Math.round((vat + wobble(1)) * 100) / 100 });
+    rows.uv.push({ start: t, end: t + step, mean: Math.round((uv + wobble(2)) * 100) / 100 });
+  }
+  // the last five minutes end where the sensors are now
+  const last = (r: StatRow[], v: number | undefined) => v !== undefined && Number.isFinite(v) && r.length && (r[r.length - 1].mean = v);
+  last(rows.vat, now.vat);
+  last(rows.uv, now.uv);
+  return rows;
+}
 
 /** The demo's print: a twisted hex vase, 1800 layers of 0.05 mm. */
 export const DEMO_LAYERS = 1800;
@@ -155,11 +217,17 @@ export function saturnFixture(opts: SaturnFixtureOptions = {}): DemoFixture {
     { entity_id: ids.videoMax, state: '1', attributes: { friendly_name: n('Video Stream Max'), state_class: 'measurement', icon: 'mdi:camera' }, reg: diag },
     { entity_id: ids.cloudConn, state: '0', attributes: { friendly_name: n('Cloud Services Connected'), state_class: 'measurement', icon: 'mdi:cloud-check' }, reg: diag },
     { entity_id: ids.cloudMax, state: '1', attributes: { friendly_name: n('Max Cloud Services'), state_class: 'measurement', icon: 'mdi:cloud-lock' }, reg: diag },
-    { entity_id: ids.ip, state: '192.168.1.62', attributes: { friendly_name: n('IP Address'), icon: 'mdi:ip-network' }, reg: diag },
+    { entity_id: ids.ip, state: DEMO_IP, attributes: { friendly_name: n('IP Address'), icon: 'mdi:ip-network' }, reg: diag },
+    { entity_id: ids.mac, state: '38:a5:c9:4d:2e:71', attributes: { friendly_name: n('MAC Address'), icon: 'mdi:network' }, reg: diag },
+    { entity_id: ids.url, state: webPage(DEMO_IP), attributes: { friendly_name: n('Printer URL'), icon: 'mdi:link-variant' }, reg: diag },
     { entity_id: ids.pause, state: opts.simulate ? 'unknown' : 'unavailable', attributes: { friendly_name: n('Pause Print'), icon: 'mdi:pause' } },
     { entity_id: ids.resume, state: 'unavailable', attributes: { friendly_name: n('Resume Print'), icon: 'mdi:play' } },
     { entity_id: ids.stop, state: opts.simulate ? 'unknown' : 'unavailable', attributes: { friendly_name: n('Stop Print'), icon: 'mdi:stop' } },
-    { entity_id: ids.camera, state: 'idle', attributes: { friendly_name: n('Chamber Camera'), frontend_stream_type: 'hls' } },
+    {
+      entity_id: ids.camera,
+      state: 'idle',
+      attributes: { friendly_name: n('Chamber Camera'), access_token: 'demo', entity_picture: demoCameraPicture() },
+    },
     { entity_id: ids.cover, state: new Date().toISOString(), attributes: { friendly_name: n('Cover Image') } },
     {
       entity_id: ids.memory,
@@ -215,9 +283,30 @@ export function saturnFixture(opts: SaturnFixtureOptions = {}): DemoFixture {
 
   return {
     platform: 'elegoo_printer',
-    device: demoDevice('demo_elegoo_s4u', 'ELEGOO', 'Saturn 4 Ultra 16K', name, { sw_version: 'V1.1.6', area_id: 'workshop' }),
+    device: demoDevice('demo_elegoo_s4u', 'ELEGOO', 'Saturn 4 Ultra 16K', name, {
+      sw_version: 'V1.1.6',
+      area_id: 'workshop',
+      serial_number: MAINBOARD,
+      identifiers: [['elegoo_printer', MAINBOARD]],
+      config_entries: [ENTRY],
+      primary_config_entry: ENTRY,
+      configuration_url: webPage(DEMO_IP),
+    }),
     entities,
+    // all four are registered whatever the printer; only update_ip applies to a resin one
+    services: { elegoo_printer: ['update_ip', 'start_print', 'upload_gcode', 'cleanup_files'] },
     service(ctx, domain, service, data) {
+      if (domain === 'elegoo_printer' && service === 'update_ip') {
+        if (data.entry_id !== ENTRY) return { response: { success: false, error: `Config entry ${data.entry_id} not found for elegoo_printer` } };
+        const ip = String(data.ip_address ?? '').trim();
+        // the demo's printer answers only at an address on its network
+        if (!/^192\.168\.1\.\d{1,3}$/.test(ip)) {
+          return { response: { success: false, error: `Printer unreachable at new address ${ip} (entry state: ConfigEntryState.SETUP_RETRY)` } };
+        }
+        ctx.set(ids.ip, ip);
+        ctx.set(ids.url, webPage(ip));
+        return { response: { success: true, message: `IP updated to ${ip} and entry reloaded` } };
+      }
       const id = data.entity_id as string;
       if (domain === 'button' && service === 'press') {
         if (id === ids.pause && (phase === 'printing' || PREP.some(([p]) => p === phase))) {
@@ -229,6 +318,22 @@ export function saturnFixture(opts: SaturnFixtureOptions = {}): DemoFixture {
         return true;
       }
       return false;
+    },
+    ws(ctx, msg) {
+      if (msg.type !== 'recorder/statistics_during_period') return undefined;
+      const want = msg.statistic_ids as string[];
+      if (![ids.vat, ids.uv].some((id) => want.includes(id))) return undefined;
+      // the print the sensors show: under way since it began, or over a few minutes ago
+      const status = ctx.get(ids.status)?.state ?? 'idle';
+      const began = Date.parse(ctx.get(ids.begin)?.state ?? '');
+      const over = status === 'complete' || status === 'stopped' || status === 'stopping';
+      const job = status === 'idle' || status === 'unavailable' || !Number.isFinite(began) ? undefined : { start: began, end: over ? Date.now() - 4 * 60_000 : Infinity };
+      const num = (id: string) => Number(ctx.get(id)?.state);
+      const h = temperatureHistory(new Date(msg.start_time).getTime(), job, { vat: num(ids.vat), uv: num(ids.uv) });
+      const out: Record<string, StatRow[]> = {};
+      if (want.includes(ids.vat)) out[ids.vat] = h.vat;
+      if (want.includes(ids.uv)) out[ids.uv] = h.uv;
+      return out;
     },
     tick(ctx, dt) {
       const target = Number(ctx.get(ids.vatT)?.state) || 0;

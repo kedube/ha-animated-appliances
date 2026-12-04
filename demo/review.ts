@@ -1571,6 +1571,24 @@ const DEVICES: Device[] = [
         ui: (card) => tap(card, 'button.chip', 'Actions'),
       },
       {
+        name: 'Hybrid connection · as on a P1',
+        note: 'A P1’s firmware blocks control while Bambu Cloud has the printer and the integration connects locally: the integration sets up no temperature targets, and the printer ignores its G-code. An alert says so, as the integration’s repair does; Move, the extruder and G-code are off, and loading, the AMS and the rest still work.',
+        facts: ['hybrid_mode_blocks_control: on', 'no nozzle or bed target'],
+        config: { show_controls: true },
+        fixture: () => x1cFixture({ simulate: true, hybrid: true }),
+        setup: (h) => x1cAt(h, { status: 'idle', slot: 1 }),
+        ui: (card) => tap(card, 'button.chip', 'Actions'),
+      },
+      {
+        name: 'Integration 2.4 · Actions',
+        note: 'The integration’s 2.4 releases have no clear_file_cache, so Actions has no File cache; their filament inventory is a sensor on the printer, not a device of its own, and Sync now finds it there. Each action shows only where the installed integration has it.',
+        facts: ['bambu_lab: 15 actions, no clear_file_cache', 'sensor.filament_inventory on the printer'],
+        config: { show_controls: true },
+        fixture: () => x1cFixture({ simulate: true, release: '2.4' }),
+        setup: (h) => x1cAt(h, { status: 'idle', slot: 1 }),
+        ui: (card) => tap(card, 'button.chip', 'Actions'),
+      },
+      {
         name: 'Diagnostics',
         note: 'Diagnostics: the printer’s and each AMS’s serial numbers, its address, the Wi-Fi signal graded, developer LAN mode, MQTT encryption and connection, the SD card, and the last model file the integration downloaded. Force refresh asks the printer to report everything again.',
         facts: ['serial', 'ip_address', 'wifi_signal: -54 dBm', 'developer_lan_mode', 'mqtt_encryption', 'mqtt_mode', 'sdcard_status', 'gcode_file_downloaded', 'button.refresh'],
@@ -1632,7 +1650,7 @@ const DEVICES: Device[] = [
     title: 'ELEGOO Saturn 4 Ultra 16K',
     integration: 'Elegoo (danielcherubini/elegoo-homeassistant)',
     blurb:
-      'A 3D model drawn with WebGL, straight on, from ELEGOO’s product pictures and the Saturn 4 Ultra 16K’s published size (327 × 329 × 548 mm, 211.68 × 118.37 × 220 mm to print in): the gray base with its black spine, the chevron of facets underneath, the ELEGOO frame on its turned-back left part and the touchscreen on its right, and the smoked cover with its V-shaped visor and white printing, through which the Z axis, the platform on its four posts, the vat with its knurled knobs and the AI camera show. The platform rises a layer at a time with the print hanging under it in the resin’s colour; each layer is lit violet from below, then lifted off the film and dropped back. Pausing, stopping and finishing raise it out of the vat. The touchscreen shows the home tiles or the job as the printer does. Controls go through the integration: Pause, Resume and Stop (asks twice); Details lists the job’s times, the firmware, the storage and the printer’s connections.',
+      'A 3D model drawn with WebGL, straight on, from ELEGOO’s product pictures and the Saturn 4 Ultra 16K’s published size (327 × 329 × 548 mm, 211.68 × 118.37 × 220 mm to print in): the gray base with its black spine, the chevron of facets underneath, the ELEGOO frame on its turned-back left part and the touchscreen on its right, and the smoked cover with its V-shaped visor and white printing, through which the Z axis, the platform on its four posts, the vat with its knurled knobs and the AI camera show. The platform rises a layer at a time with the print hanging under it in the resin’s colour; each layer is lit violet from below, then lifted off the film and dropped back. Pausing, stopping and finishing raise it out of the vat. The touchscreen shows the home tiles or the job as the printer does. Controls go through the integration: Pause, Resume and Stop (asks twice); Camera plays the printer’s camera under it; a chart draws the vat’s and the UV light’s temperatures over the last day; Details lists the job’s times, the layers left, the firmware and the storage; Web interface opens the printer’s own page; Diagnostics lists its serial number, network and connections, and takes a new address (update_ip).',
     fixture: () => saturnFixture({ simulate: true }),
     states: [
       {
@@ -1686,13 +1704,28 @@ const DEVICES: Device[] = [
       },
       {
         name: 'Firmware update · details',
-        note: 'An alert names the firmware on offer and the one the printer has. Details lists when the print began, how long it has run and will take in all, the firmware, the free storage, the USB drive, SDCP, the camera’s and the cloud’s connections and the IP address.',
+        note: 'An alert names the firmware on offer and the one the printer has. Details lists when the print began, how long it has run and will take in all, the layers left, the firmware, the free storage and the USB drive.',
         facts: ['firmware_update_available: on', 'latest_version: V1.1.8', 'begin_time', 'total_print_time'],
         config: { show_controls: true },
         setup: (h) => {
           saturnAt(h, { status: 'printing', layer: 1100 });
           h.set(saturnIds().firmware, 'on', { latest_version: 'V1.1.8' });
         },
+      },
+      {
+        name: 'Diagnostics',
+        note: 'Diagnostics: the serial number (the mainboard’s id, from the device), the IP and MAC addresses, the web page, SDCP, the camera’s and the cloud’s connections and the job’s task ID; under them the printer’s address, for when it gets a new one (update_ip). Web interface beside it opens the printer’s page in a new tab.',
+        facts: ['device serial_number', 'mainboard_ip', 'mainboard_mac', 'printer_url', 'task_id', 'elegoo_printer.update_ip'],
+        config: { show_controls: true },
+        setup: (h) => saturnAt(h, { status: 'printing', layer: 1100 }),
+        ui: (card) => tap(card, 'button.chip', 'Diagnostics'),
+      },
+      {
+        name: 'Camera on the card',
+        note: 'Camera (or live_camera: true) plays the printer’s camera under the printer, through Home Assistant’s camera stream, while the card is on screen; it stops when the card scrolls away or the tab is hidden, so it doesn’t hold one of the printer’s few streams. (The demo’s camera shows a drawing.)',
+        facts: ['camera.chamber_camera', 'live_camera: true'],
+        config: { live_camera: true },
+        setup: (h) => saturnAt(h, { status: 'printing', layer: 1100 }),
       },
       {
         name: 'Idle · release film worn',
@@ -1710,6 +1743,16 @@ const DEVICES: Device[] = [
         setup: (h) => {
           for (const id of Object.values(saturnIds())) h.set(id, 'unavailable');
         },
+      },
+      {
+        name: 'Offline · a new address',
+        note: 'Out of reach, the alert says where to give a new address. Diagnostics shows the address the integration was set up with, to check against the printer’s screen, and Update sends the new one to update_ip, which reconnects there.',
+        facts: ['print_status: unavailable', 'elegoo_printer.update_ip'],
+        config: { show_controls: true },
+        setup: (h) => {
+          for (const id of Object.values(saturnIds())) h.set(id, 'unavailable');
+        },
+        ui: (card) => tap(card, 'button.chip', 'Diagnostics'),
       },
       {
         name: 'Still image · printing',

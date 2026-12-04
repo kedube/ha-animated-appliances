@@ -1,5 +1,5 @@
 import { css, html, nothing, unsafeCSS } from 'lit';
-import type { PropertyValues } from 'lit';
+import type { PropertyValues, TemplateResult } from 'lit';
 import {
   mdiArrowDownBold,
   mdiArrowExpandDown,
@@ -121,7 +121,9 @@ type Role =
   | 'mqtt_encryption'
   | 'mqtt_mode'
   | 'sdcard'
-  | 'refresh';
+  | 'refresh'
+  | 'hybrid_blocked'
+  | 'inventory';
 
 /**
  * Where the AMS units are drawn: on top of the printer (AMS 1; any others
@@ -181,6 +183,9 @@ const DRYING_MAX: Record<string, number> = { 'AMS 2 Pro': 65, 'AMS HT': 85, 'AMS
 
 /** How hot the nozzle must be (°C) before the integration extrudes or retracts. */
 const EXTRUDE_MIN = 170;
+
+/** The integration's actions under Actions: each is offered only where the installed integration has it. */
+const ACTIONS = ['move_axis', 'extrude_retract', 'read_rfid', 'start_filament_drying', 'force_filament_sync', 'send_command', 'clear_file_cache'] as const;
 
 /** A CSS colour as RGB, through a one-pixel canvas (any syntax the browser knows). */
 const rgbCache = new Map<string, [number, number, number]>();
@@ -668,6 +673,10 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
     mqtt_mode: { domains: ['sensor'], keys: ['mqtt_mode'], patterns: [/_mqtt_(connection_)?mode$/] },
     sdcard: { domains: ['sensor'], keys: ['sdcard_status'], patterns: [/_sd_?card(_status)?$/] },
     refresh: { domains: ['button'], keys: ['refresh'], patterns: [/_force_refresh$/] },
+    // a P1's firmware blocks control while Bambu Cloud has it and the integration connects locally
+    hybrid_blocked: { domains: ['binary_sensor'], keys: ['hybrid_mode_blocks_control'], patterns: [/_hybrid_mqtt_control_blocked$/, /_hybrid_mode_blocks_control$/] },
+    // the 2.4 releases' filament inventory, a sensor on the printer (later ones give it a device of its own)
+    inventory: { domains: ['sensor'], keys: ['filament_inventory'], patterns: [/_filament_inventory$/] },
   };
 
   private stage?: PrinterStage;
@@ -936,7 +945,7 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
     const p = this.phase();
     if (p !== 'idle' && p !== 'finished' && p !== 'failed') return false;
     // the integration refuses to load or unload while the printer wants signed commands
-    if (this.blocked()) return false;
+    if (this.blocked() || !this.offers('load_filament')) return false;
     return !/changing_filament|filament_loading|filament_unloading/.test(this.st('stage') ?? '');
   }
 
@@ -1152,6 +1161,7 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
 
   protected hasPower(): boolean {
     const p = this.phase();
+    if (this.blocked()) return false;
     return (p === 'printing' || p === 'preparing') ? !!this.eid('pause') : p === 'paused' ? !!this.eid('resume') : false;
   }
 
@@ -1175,7 +1185,7 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
   /** A button entity's state is when it was last pressed, `unknown` if never: only `unavailable` means it can't be pressed now. */
   private pressable(role: 'pause' | 'resume' | 'stop'): boolean {
     const s = this.st(role);
-    return s !== undefined && s !== 'unavailable';
+    return s !== undefined && s !== 'unavailable' && !this.blocked();
   }
 
   private press(role: 'pause' | 'resume' | 'stop'): void {
@@ -1266,6 +1276,12 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
         icon: mdiLockAlertOutline,
         tone: 'info',
         text: 'MQTT encryption is on and developer LAN mode is off, so Home Assistant can only switch the light. Turn on developer LAN mode on the printer to control it.',
+      });
+    else if (this.hybrid())
+      out.push({
+        icon: mdiLockAlertOutline,
+        tone: 'info',
+        text: 'Bambu Cloud has the printer while the integration connects to it locally (hybrid mode), which blocks setting temperatures and reprinting from history. Switch the integration’s connection to Bambu Cloud for full control.',
       });
     if (this.st('firmware') === 'on') out.push({ icon: mdiUpdate, tone: 'info', text: 'A firmware update is available for the printer.' });
     return out;
@@ -1370,7 +1386,7 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
     if (!e) return nothing;
     const on = e.state === 'on';
     const pct = e.attributes.percentage as number | undefined;
-    return html`<button class="chip ${on ? 'on' : ''}" ?disabled=${!isAvailable(e)} title=${`${label} fan`} @click=${() => this.moreInfo(e.entity_id)}>
+    return html`<button class="chip ${on ? 'on' : ''}" ?disabled=${!isAvailable(e) || this.blocked()} title=${`${label} fan`} @click=${() => this.moreInfo(e.entity_id)}>
       ${icon(mdiFan)} ${label} <span class="state">${on ? (pct !== undefined ? `${this.fmt(pct, 0)} %` : 'On') : 'Off'}</span>
     </button>`;
   }
@@ -1510,7 +1526,7 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
     const p = this.phase();
     const job = p === 'printing' || p === 'preparing' || p === 'paused';
     const pend = this.pending<string | undefined>('job', undefined);
-    const speedOk = this.has('speed_select') && p === 'printing';
+    const speedOk = this.has('speed_select') && p === 'printing' && !this.blocked();
     const speed = this.pending('speed', this.speedName());
     const opts: SegmentOption[] = SPEEDS.map((s) => ({ value: s, label: sentence(s) }));
     const light = this.ent('light');
@@ -1518,7 +1534,7 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
     const armed = Date.now() - this.stopArmed < 4000;
     // objects can be skipped while printing, as long as one is left to print
     const objs = this.plateObjects();
-    const skippable = (p === 'printing' || p === 'paused') && !!this.deviceId && !this.blocked() && objs.all.length - objs.skipped.size >= 2;
+    const skippable = (p === 'printing' || p === 'paused') && !!this.deviceId && !this.blocked() && this.offers('skip_objects') && objs.all.length - objs.skipped.size >= 2;
     const skipOpen = this.skipOpen && skippable;
     return html`
       ${job && (this.eid('pause') || this.eid('resume') || this.eid('stop') || skippable)
@@ -1658,7 +1674,7 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
     const lo = Number.isFinite(min) ? min : f ? 32 : 0;
     const hi = Math.min(Number.isFinite(max) && max > lo ? max : cap, cap);
     const v = this.pending(role, this.num(role) ?? lo);
-    const ok = isAvailable(e) && this.phase() !== 'offline';
+    const ok = isAvailable(e) && this.phase() !== 'offline' && !this.gcodeBlocked();
     return html`<div class="row">
       <div class="row-head"><span>${label}</span><span class="val">${this.isOff(v, unit) ? 'Off' : `${this.fmt(v, 0)} ${unit}`}</span></div>
       <aa-slider
@@ -1795,6 +1811,30 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
     return this.st('mqtt_encryption') === 'on' && this.st('lan_mode') === 'off';
   }
 
+  /**
+   * The integration reports that its local connection blocks control, as a P1's firmware does while
+   * Bambu Cloud has the printer too (its "Hybrid MQTT control blocked" sensor). Setting temperatures
+   * fails then: the integration sets them with G-code, as moving, extruding and the G-code box do.
+   */
+  private hybrid(): boolean {
+    return this.st('hybrid_blocked') === 'on';
+  }
+
+  /** Whether the printer ignores the integration's G-code: while it wants signed commands, or in hybrid mode. */
+  private gcodeBlocked(): boolean {
+    return this.blocked() || this.hybrid();
+  }
+
+  /** Whether the installed integration has an action: its 2.4 releases have no clear_file_cache, for one. */
+  private offers(service: (typeof ACTIONS)[number] | 'load_filament' | 'unload_filament' | 'skip_objects' | 'stop_filament_drying'): boolean {
+    return !!this.h?.services?.bambu_lab?.[service];
+  }
+
+  /** Whether the account's filament inventory is set up: a device of its own, or (in the 2.4 releases) a sensor on the printer. */
+  private hasInventory(): boolean {
+    return this.inventory || !!this.ent('inventory');
+  }
+
   /** A text sensor's value, if it holds one. */
   private text(role: Role): string | undefined {
     const e = this.ent(role);
@@ -1876,7 +1916,7 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
 
   /** Two menus under the controls, one open at a time: the integration's actions, and the printer's diagnostics. */
   private renderMenus() {
-    const acts = !!this.deviceId;
+    const acts = this.actionParts().length > 0;
     const diag = !!this.ent('refresh') || this.diagnostics().length > 0;
     if (!acts && !diag) return nothing;
     const open = this.openMenu;
@@ -1926,21 +1966,45 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
   private renderActions() {
     const p = this.phase();
     const offline = p === 'offline' || p === 'missing';
-    const blocked = this.blocked();
-    const job = p === 'printing' || p === 'preparing' || p === 'paused';
+    // what still works while the printer wants signed commands: neither is a command to the printer
+    const left = [this.hasInventory() && this.offers('force_filament_sync') ? 'the filament sync' : '', this.offers('clear_file_cache') ? 'the file cache' : ''].filter(Boolean);
     return html`<div class="menu">
-      ${blocked
+      ${this.blocked()
         ? html`<div class="hint warn">
-            MQTT encryption is on and developer LAN mode is off, so the integration refuses everything here but
-            ${this.inventory ? 'the filament sync and the file cache' : 'the file cache'}. Turn on developer LAN mode on the printer to use the rest.
+            MQTT encryption is on and developer LAN mode is off, so the integration refuses
+            ${left.length ? `everything here but ${left.join(' and ')}` : 'all of these'}. Turn on developer LAN mode on the printer to use
+            ${left.length ? 'the rest' : 'them'}.
           </div>`
         : offline
           ? html`<div class="hint warn">The printer is out of reach.</div>`
-          : nothing}
-      ${this.renderMove(offline || blocked || job, job)} ${this.renderExtruder(offline || blocked || job, job)}
-      ${this.amsUnits.filter((u) => u.trays.length).map((u) => this.renderUnitTools(u, offline || blocked, job))}
-      ${this.inventory ? this.renderInventory() : nothing} ${this.renderGcode(offline || blocked)} ${this.renderCache()}
+          : this.hybrid()
+            ? html`<div class="hint warn">
+                In hybrid mode the printer ignores the G-code the integration sets temperatures with, so Move, the extruder and G-code, which send G-code
+                too, are off. Switch the integration’s connection to Bambu Cloud to use them.
+              </div>`
+            : nothing}
+      ${this.actionParts()}
     </div>`;
+  }
+
+  /** The actions the installed integration has, each off where the printer can't take it now. */
+  private actionParts(): Array<TemplateResult> {
+    if (!this.deviceId) return [];
+    const p = this.phase();
+    const offline = p === 'offline' || p === 'missing';
+    const job = p === 'printing' || p === 'preparing' || p === 'paused';
+    const gcodeOff = offline || this.gcodeBlocked();
+    const out: TemplateResult[] = [];
+    if (this.offers('move_axis')) out.push(this.renderMove(gcodeOff || job, job));
+    if (this.offers('extrude_retract')) out.push(this.renderExtruder(gcodeOff || job, job));
+    for (const u of this.amsUnits.filter((x) => x.trays.length)) {
+      const t = this.renderUnitTools(u, offline || this.blocked(), job);
+      if (t) out.push(t);
+    }
+    if (this.hasInventory() && this.offers('force_filament_sync')) out.push(this.renderInventory());
+    if (this.offers('send_command')) out.push(this.renderGcode(gcodeOff));
+    if (this.offers('clear_file_cache')) out.push(this.renderCache());
+    return out;
   }
 
   /** Move: the toolhead across the plate (X and Y), the bed up and down (Z), and home every axis (the integration's move_axis). */
@@ -2022,8 +2086,12 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
   }
 
   /** An AMS's tools: read a spool's RFID tag again (the integration's read_rfid), and drying on a unit that dries. */
-  private renderUnitTools(u: AmsUnit, off: boolean, job: boolean) {
+  private renderUnitTools(u: AmsUnit, off: boolean, job: boolean): TemplateResult | undefined {
     const name = this.unitName(u);
+    const rfid = this.offers('read_rfid');
+    const dries = !!DRYING_MAX[u.model] && !!(u.drying || u.dryLeft) && this.offers('start_filament_drying') && this.offers('stop_filament_drying');
+    if (!rfid && !dries) return undefined;
+    if (!rfid) return this.renderDrying(u, off);
     return html`<div class="row">
         <div class="row-head"><span>${name} · RFID</span><span class="val">${job ? 'While not printing' : 'Read a tag again'}</span></div>
         <div class="chips">
@@ -2044,7 +2112,7 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
           })}
         </div>
       </div>
-      ${DRYING_MAX[u.model] && (u.drying || u.dryLeft) ? this.renderDrying(u, off) : nothing}`;
+      ${dries ? this.renderDrying(u, off) : nothing}`;
   }
 
   /** An AMS that dries its filament: how long it has left, or the temperature, the hours and the spools turning to start with. */

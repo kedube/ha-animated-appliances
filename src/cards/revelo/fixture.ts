@@ -228,12 +228,14 @@ export function energyFixture(primary: 'electric' | 'gas' = 'electric', opts: En
       const start = new Date(msg.start_time).getTime();
       const days = Math.max(1, Math.round((Date.now() - start) / 86_400_000));
       for (const id of msg.statistic_ids as string[]) {
+        // the meters', the boiler's and the panel's: other fixtures answer for their own sensors
+        if (!id.startsWith('national_grid_us:') && !id.startsWith('sensor.vitodens_100_') && !id.endsWith('_daily_consumption')) continue;
         // A standard meter has no interval data, only its bills.
         if (id.startsWith('national_grid_us:') && ami === id.includes('_billed_')) out[id] = [];
         else if (id.includes('_billed_')) out[id] = synthBills(id, start);
         else out[id] = synthStats(id, start, days);
       }
-      return out;
+      return Object.keys(out).length ? out : undefined;
     },
   };
 }

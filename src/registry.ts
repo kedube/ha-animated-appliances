@@ -651,7 +651,7 @@ export const CARDS: CardDef[] = [
     ctor: ElegooSaturnCard,
     name: 'ELEGOO Saturn 4 Ultra 16K',
     description:
-      'Animated ELEGOO Saturn 4 Ultra 16K resin 3D printer (Elegoo integration): a ray-traced 3D model, straight on, seen through its smoked cover: the platform rises a layer at a time with the print hanging under it in your resin’s colour, lifting off the film and dropping back as each layer is exposed in violet light; its touchscreen, the job’s progress and time left, the vat’s heating, the UV light’s temperature and the release film’s wear, and pause, resume and stop.',
+      'Animated ELEGOO Saturn 4 Ultra 16K resin 3D printer (Elegoo integration): a ray-traced 3D model, straight on, seen through its smoked cover: the platform rises a layer at a time with the print hanging under it in your resin’s colour, lifting off the film and dropping back as each layer is exposed in violet light; its touchscreen, the job’s progress and time left, the vat’s heating, the UV light’s temperature and the release film’s wear, a day of temperatures, the camera playing on the card, pause, resume and stop, and diagnostics with the printer’s web page and a new address for it.',
     editor: {
       integrations: ['elegoo_printer'],
       roles: [
@@ -682,11 +682,15 @@ export const CARDS: CardDef[] = [
       extra: [
         { name: 'layer_height', selector: { number: { min: 0.01, max: 0.2, step: 0.005, mode: 'box', unit_of_measurement: 'mm' } } },
         { name: 'resin_color', selector: { color_rgb: {} } },
+        { name: 'history_hours', selector: { number: { min: 0, max: 72, mode: 'box', unit_of_measurement: 'h' } } },
+        { name: 'live_camera', selector: { boolean: {} } },
       ],
-      labels: { device: 'Printer', layer_height: 'Layer height', resin_color: 'Resin colour' },
+      labels: { device: 'Printer', layer_height: 'Layer height', resin_color: 'Resin colour', history_hours: 'Temperature history', live_camera: 'Camera always on' },
       helpers: {
         layer_height: 'What your prints are sliced at, so the print under the plate is as tall as the real one. 0.05 mm if empty.',
         resin_color: 'The colour the print is drawn in. ELEGOO’s standard grey if empty.',
+        history_hours: 'Hours of the vat’s and the UV light’s temperatures in the chart (24 by default, 0 hides it).',
+        live_camera: 'Play the camera on the card whenever the card is on screen, not only once you tap Camera. The printer allows few video streams at once (its Video Stream Max sensor says how many).',
       },
     },
   },

@@ -31,7 +31,40 @@ export interface X1cFixtureOptions {
    * the file cache's and the filament sync's do anything.
    */
   signed?: boolean;
+  /**
+   * The integration's local connection blocks control while Bambu Cloud has the printer too ("Hybrid MQTT
+   * control blocked", as a P1's firmware does): it then sets up no temperature targets, and the printer
+   * ignores its G-code.
+   */
+  hybrid?: boolean;
+  /**
+   * The integration's release: '3.0' (its betas and main, the default) or '2.4', which has no
+   * clear_file_cache and keeps the filament inventory in a sensor on the printer, not a device of its own.
+   */
+  release?: '2.4' | '3.0';
 }
+
+/** The integration's actions in each release. */
+const ACTIONS_24 = [
+  'send_command',
+  'print_project_file',
+  'skip_objects',
+  'move_axis',
+  'unload_filament',
+  'load_filament',
+  'retry_load_filament',
+  'done_load_filament',
+  'extrude_retract',
+  'set_filament',
+  'get_filament_data',
+  'read_rfid',
+  'start_filament_drying',
+  'stop_filament_drying',
+  'force_filament_sync',
+];
+const ACTIONS_30 = [...ACTIONS_24, 'clear_file_cache', 'delete_cached_file'];
+/** The actions that go to the printer as G-code, which it ignores in hybrid mode. */
+const GCODE_ACTIONS = new Set(['send_command', 'move_axis', 'extrude_retract']);
 
 const SERIAL = '00M09A350100123';
 const P = `x1c_${SERIAL.toLowerCase()}`;
@@ -116,6 +149,8 @@ export const x1cIds = () => ({
   wifi: `sensor.${P}_wi_fi_signal`,
   lanMode: `binary_sensor.${P}_developer_lan_mode`,
   mqttEncryption: `binary_sensor.${P}_mqtt_encryption`,
+  hybrid: `binary_sensor.${P}_hybrid_mqtt_control_blocked`,
+  inventory: `sensor.${P}_filament_inventory`,
   mqttMode: `sensor.${P}_mqtt_connection_mode`,
   sdcard: `sensor.${P}_sd_card_status`,
   refresh: `button.${P}_force_refresh`,
@@ -456,6 +491,23 @@ export function x1cFixture(opts: X1cFixtureOptions = {}): DemoFixture {
     { entity_id: ids.lanMode, state: opts.signed ? 'off' : 'on', attributes: { friendly_name: n('Developer LAN mode'), device_class: 'running' }, reg: reg('developer_lan_mode', diag) },
     { entity_id: ids.mqttEncryption, state: 'on', attributes: { friendly_name: n('MQTT encryption'), device_class: 'running' }, reg: reg('mqtt_encryption', diag) },
     {
+      entity_id: ids.hybrid,
+      state: opts.hybrid ? 'on' : 'off',
+      attributes: { friendly_name: n('Hybrid MQTT control blocked'), device_class: 'running' },
+      reg: reg('hybrid_mode_blocks_control', diag),
+    },
+    // the 2.4 releases keep the account's filament inventory in a sensor on the printer
+    ...(opts.release === '2.4'
+      ? [
+          {
+            entity_id: ids.inventory,
+            state: '14',
+            attributes: { friendly_name: n('Filament inventory'), state_class: 'measurement', icon: 'mdi:database', total_remaining_g: 9420 },
+            reg: reg('filament_inventory'),
+          },
+        ]
+      : []),
+    {
       entity_id: ids.mqttMode,
       state: 'local',
       attributes: { friendly_name: n('MQTT connection mode'), device_class: 'enum', options: ['bambu_cloud', 'local'] },
@@ -532,8 +584,10 @@ export function x1cFixture(opts: X1cFixtureOptions = {}): DemoFixture {
     { entity_id: ids.extActive, state: 'off', attributes: { friendly_name: `${printerName}_ExternalSpool Active`, device_class: 'running' }, reg: extReg('active_ams') },
   ];
 
-  /** The controls the integration doesn't set up while the printer wants signed commands. */
+  /** The controls the integration doesn't set up while the printer wants signed commands, and those it doesn't in hybrid mode. */
   const controls = new Set([ids.coolingFan, ids.auxFan, ids.chamberFan, ids.pause, ids.resume, ids.stop, ids.refresh, ids.nozzleSet, ids.bedSet, ids.speedSel]);
+  const temps = new Set([ids.nozzleSet, ids.bedSet]);
+  const gone = (id: string) => (opts.signed && controls.has(id)) || (opts.hybrid && temps.has(id));
 
   const trays = units.map((t) => t.map((f) => (f ? { ...f } : undefined)));
   /** The slots with a spool in them, across every unit. */
@@ -653,10 +707,13 @@ export function x1cFixture(opts: X1cFixtureOptions = {}): DemoFixture {
         via_device_id: 'demo_bambu_x1c',
         identifiers: [['bambu_lab', `${SERIAL}_ExternalSpool`]],
       }),
-      // the account's filament inventory in Bambu Cloud, a device of its own
-      demoDevice('demo_bambu_inventory', 'Bambu Lab', 'Filament Manager', 'Filament Inventory', { identifiers: [['bambu_lab', 'filament_inventory_demo']] }),
+      // the account's filament inventory in Bambu Cloud, a device of its own (from the 3.0 releases)
+      ...(opts.release === '2.4'
+        ? []
+        : [demoDevice('demo_bambu_inventory', 'Bambu Lab', 'Filament Manager', 'Filament Inventory', { identifiers: [['bambu_lab', 'filament_inventory_demo']] })]),
     ],
-    entities: opts.signed ? entities.filter((e) => !controls.has(e.entity_id)) : entities,
+    entities: entities.filter((e) => !gone(e.entity_id)),
+    services: { bambu_lab: opts.release === '2.4' ? ACTIONS_24 : ACTIONS_30 },
     service(ctx, domain, service, data) {
       const id = data.entity_id as string;
       hold = Math.max(hold, 0);
@@ -692,6 +749,8 @@ export function x1cFixture(opts: X1cFixtureOptions = {}): DemoFixture {
       if (domain === 'bambu_lab') {
         // refused: the integration logs it and raises a repair, and the action returns as if it had run
         if (opts.signed && !['force_filament_sync', 'get_filament_data', 'clear_file_cache', 'delete_cached_file'].includes(service)) return true;
+        // in hybrid mode the printer ignores the G-code the integration sends it
+        if (opts.hybrid && GCODE_ACTIONS.has(service)) return true;
         const idle = phase === 'idle' || phase === 'finish' || phase === 'failed';
         if (service === 'load_filament' && idle) {
           if (id === ids.ext) setActive(ctx, 'ext');

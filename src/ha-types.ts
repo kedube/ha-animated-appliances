@@ -54,6 +54,10 @@ export interface DeviceRegistryEntry {
   identifiers?: Array<[string, string]>;
   connections?: Array<[string, string]>;
   config_entries?: string[];
+  /** The config entry that set the device up, where it has several. */
+  primary_config_entry?: string | null;
+  /** The device's own web page, which the integration gives it. */
+  configuration_url?: string | null;
   entry_type?: string | null;
   disabled_by?: string | null;
 }
