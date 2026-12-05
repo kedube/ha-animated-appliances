@@ -14,6 +14,8 @@ import { wallConnectorFixture } from '../src/cards/tesla/fixture';
 import { vitalwalkFixture } from '../src/cards/vitalwalk/fixture';
 import { x1cFixture } from '../src/cards/bambu/fixture';
 import { saturnFixture } from '../src/cards/elegoo/fixture';
+import { SONOS_ERA_DEVICE, sonosFixture } from '../src/cards/sonos/fixture';
+import { xboxFixture } from '../src/cards/xbox/fixture';
 
 export interface DemoEntry {
   type: string;
@@ -23,6 +25,8 @@ export interface DemoEntry {
 }
 
 const energy = energyFixture('electric');
+// One household for both Sonos cards: the One in the kitchen (the fixture's device), the Era 300 in the living room.
+const sonos = sonosFixture({ main: 'one', simulate: true });
 
 const isoDaysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
 
@@ -52,6 +56,9 @@ export const DEMO_FIXTURES: DemoEntry[] = [
   { type: 'vitalwalk-apollo-11-card', fixture: vitalwalkFixture({ simulate: true }) },
   { type: 'bambu-x1-carbon-card', fixture: x1cFixture({ simulate: true }) },
   { type: 'elegoo-saturn-4-ultra-card', fixture: saturnFixture({ simulate: true }) },
+  { type: 'sonos-one-card', fixture: sonos },
+  { type: 'sonos-era-300-card', fixture: sonos, config: { device: SONOS_ERA_DEVICE } },
+  { type: 'xbox-series-x-card', fixture: xboxFixture() },
   { type: 'door-lock-card', fixture: levelLockFixture() },
   {
     type: 'door-lock-card',

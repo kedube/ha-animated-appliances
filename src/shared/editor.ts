@@ -10,6 +10,12 @@ export interface EditorRole {
 export interface EditorSpec {
   /** Integration domains offered in the device picker. */
   integrations: string[];
+  /**
+   * The device picker's filter, in place of every device of `integrations`,
+   * where an integration's devices are more than the card draws (an Xbox
+   * network account beside the consoles).
+   */
+  devices?: Array<{ integration: string; manufacturer?: string; model?: string }>;
   roles: EditorRole[];
   /** Additional card-specific fields (ha-form schema entries). */
   extra?: Array<Record<string, unknown>>;
@@ -76,7 +82,7 @@ export function defineEditor(tag: string, spec: EditorSpec): void {
     }
 
     private schema() {
-      const filter = spec.integrations.map((integration) => ({ integration }));
+      const filter = spec.devices ?? spec.integrations.map((integration) => ({ integration }));
       return [
         { name: 'device', selector: { device: { filter } } },
         { name: 'name', selector: { text: {} } },

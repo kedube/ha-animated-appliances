@@ -27,6 +27,12 @@ import { drawScene as drawEl, linearRgb as elRgb, type Layer as ElLayer, type Sc
 import { composite as elComposite } from '../src/cards/elegoo/stage';
 import { printerStageStyles as elStageStyles, renderPrinter as renderSaturn } from '../src/cards/elegoo/render';
 import { PLATE_HOME, S4U_REFS, VB as ELVB, plateY, stageCam as elStageCam } from '../src/cards/elegoo/model';
+import { drawScene as drawSn, type SceneState as SnState } from '../src/cards/sonos/gl';
+import { renderSpeaker, speakerStageStyles } from '../src/cards/sonos/render';
+import { SONOS_REFS, STAGE_CAMS as SN_CAMS, VB as SNVB, type SpeakerKind } from '../src/cards/sonos/model';
+import { drawScene as drawXb, type SceneState as XbState } from '../src/cards/xbox/gl';
+import { consoleStageStyles, renderConsole } from '../src/cards/xbox/render';
+import { STAGE_CAM as XB_CAM, VB as XBVB, XBOX_REFS } from '../src/cards/xbox/model';
 
 const params = new URLSearchParams(location.search);
 const device = params.get('device') ?? 'levoit';
@@ -216,6 +222,52 @@ const elState = (): ElState => {
   };
 };
 
+// The Sonos speakers are 3D models too: state.trace names a reference in SONOS_REFS (or `stage`, the
+// card's own view, composited; state.kind picks the speaker); state.cam (with state.w/state.h and
+// state.kind) is a free camera. state.finish, state.dark; state.svg false leaves out the printing;
+// state.solid draws it untinted, state.ss supersampled (as the card does).
+if (state.cam && device === 'sonos') SONOS_REFS.cam = { w: state.w ?? 1200, h: state.h ?? 900, kind: state.kind ?? 'one', cam: makeCamera(state.cam) };
+const snKind = (): SpeakerKind => (state.trace && state.trace !== 'stage' ? SONOS_REFS[state.trace].kind : (state.kind ?? 'one'));
+table.sonos = () => {
+  const k = state.trace ?? 'stage';
+  const dens = Number(state.density ?? 3);
+  const kind = snKind();
+  const ref = k === 'stage' ? { w: SNVB[0] * dens, h: SNVB[1] * dens } : SONOS_REFS[k];
+  const cam = k === 'stage' ? SN_CAMS[kind] : SONOS_REFS[k].cam;
+  const size: [number, number] = k === 'stage' ? [SNVB[0], SNVB[1]] : [ref.w, ref.h];
+  const view = { kind, finish: state.finish ?? 'white', dark: !!state.dark, light: state.light ?? 'off', mic: state.mic ?? 'off', sound: 0 };
+  const css = document.createElement('style');
+  css.textContent = `#host { position: relative; }
+    #host canvas, #host svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+    #host canvas.sn-back, #host canvas.sn-obj { display: none; }
+    ${speakerStageStyles}`;
+  document.head.appendChild(css);
+  const top = state.svg === false ? '' : renderSpeaker(view, 'tr', true, { cam, size });
+  return [html`<canvas id="s3d" width=${ref.w} height=${ref.h}></canvas>${top}`, ref];
+};
+
+// The Xbox Series X is a 3D model too: state.trace names a reference in XBOX_REFS (or `stage`, the
+// card's own view, composited); state.cam (with state.w/state.h) is a free camera. state.dark,
+// state.power ('on', 'off', 'starting'); state.svg false leaves out what's on its front and side;
+// state.solid draws it untinted, state.ss supersampled (as the card does).
+if (state.cam && device === 'xbox') XBOX_REFS.cam = { w: state.w ?? 1200, h: state.h ?? 900, cam: makeCamera(state.cam) };
+table.xbox = () => {
+  const k = state.trace ?? 'stage';
+  const dens = Number(state.density ?? 3);
+  const ref = k === 'stage' ? { w: XBVB[0] * dens, h: XBVB[1] * dens } : XBOX_REFS[k];
+  const cam = k === 'stage' ? XB_CAM : XBOX_REFS[k].cam;
+  const size: [number, number] = k === 'stage' ? [XBVB[0], XBVB[1]] : [ref.w, ref.h];
+  const view = { dark: !!state.dark, power: state.power ?? 'on' };
+  const css = document.createElement('style');
+  css.textContent = `#host { position: relative; }
+    #host canvas, #host svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+    #host canvas.xb-back, #host canvas.xb-obj { display: none; }
+    ${consoleStageStyles}`;
+  document.head.appendChild(css);
+  const top = state.svg === false ? '' : renderConsole(view, 'tr', true, { cam, size });
+  return [html`<canvas id="x3d" width=${ref.w} height=${ref.h}></canvas>${top}`, ref];
+};
+
 const [tpl, ref] = table[device]();
 host.style.width = `${ref.w}px`;
 host.style.height = `${ref.h}px`;
@@ -313,6 +365,66 @@ if (device === 'elegoo') {
   } else elComposite(cam, st, g, w, h, dens, state.floor !== false);
   document.body.dataset.ms = String(Math.round(performance.now() - t0));
 }
+if (device === 'sonos') {
+  const k = state.trace ?? 'stage';
+  const cv = host.querySelector('#s3d') as HTMLCanvasElement;
+  const g = cv.getContext('2d')!;
+  const st: SnState = { kind: snKind(), finish: state.finish ?? 'white', dark: !!state.dark };
+  const t0 = performance.now();
+  const full = { x: 0, y: 0, w: cv.width, h: cv.height };
+  if (k === 'stage') {
+    const dens = Number(state.density ?? 3);
+    drawSn(SN_CAMS[st.kind], st, 'backdrop', { x: 0, y: 0, w: SNVB[0], h: SNVB[1] }, dens * 0.6, g, full);
+    drawSn(SN_CAMS[st.kind], st, 'objects', { x: 0, y: 0, w: SNVB[0], h: SNVB[1] }, dens * 2, g, full, false);
+  } else {
+    const r = SONOS_REFS[k];
+    if (state.backdrop) drawSn(r.cam, st, 'backdrop', { x: 0, y: 0, w: r.w, h: r.h }, 1, g, full);
+    drawSn(r.cam, st, state.solid ? 'objects' : 'trace', { x: 0, y: 0, w: r.w, h: r.h }, Number(state.ss ?? 1), g, full, !state.backdrop);
+  }
+  document.body.dataset.ms = String(Math.round(performance.now() - t0));
+}
+if (device === 'xbox') {
+  const k = state.trace ?? 'stage';
+  const cv = host.querySelector('#x3d') as HTMLCanvasElement;
+  const g = cv.getContext('2d')!;
+  const st: XbState = { dark: !!state.dark };
+  const t0 = performance.now();
+  const full = { x: 0, y: 0, w: cv.width, h: cv.height };
+  if (k === 'stage') {
+    const dens = Number(state.density ?? 3);
+    drawXb(XB_CAM, st, 'backdrop', { x: 0, y: 0, w: XBVB[0], h: XBVB[1] }, dens * 0.6, g, full);
+    drawXb(XB_CAM, st, 'objects', { x: 0, y: 0, w: XBVB[0], h: XBVB[1] }, dens * 2, g, full, false);
+  } else {
+    const r = XBOX_REFS[k];
+    if (state.backdrop) drawXb(r.cam, st, 'backdrop', { x: 0, y: 0, w: r.w, h: r.h }, 1, g, full);
+    drawXb(r.cam, st, state.solid ? 'objects' : 'trace', { x: 0, y: 0, w: r.w, h: r.h }, Number(state.ss ?? 1), g, full, !state.backdrop);
+  }
+  document.body.dataset.ms = String(Math.round(performance.now() - t0));
+}
+// The console's silhouette for a camera, as an alpha mask (camera fitting).
+(window as any).xbMask = (w: number, h: number, o: Parameters<typeof makeCamera>[0]) => {
+  const cv = document.createElement('canvas');
+  cv.width = w;
+  cv.height = h;
+  const g = cv.getContext('2d', { willReadFrequently: true })!;
+  drawXb(makeCamera(o), { dark: false }, 'mask', { x: 0, y: 0, w, h }, 1, g, { x: 0, y: 0, w, h });
+  const d = g.getImageData(0, 0, w, h).data;
+  const out = new Uint8Array(w * h);
+  for (let i = 0; i < out.length; i++) out[i] = d[i * 4 + 3] > 128 ? 1 : 0;
+  return Array.from(out);
+};
+// A Sonos speaker's silhouette for a camera, as an alpha mask (camera fitting).
+(window as any).snMask = (w: number, h: number, kind: SpeakerKind, o: Parameters<typeof makeCamera>[0]) => {
+  const cv = document.createElement('canvas');
+  cv.width = w;
+  cv.height = h;
+  const g = cv.getContext('2d', { willReadFrequently: true })!;
+  drawSn(makeCamera(o), { kind, finish: 'white', dark: false }, 'mask', { x: 0, y: 0, w, h }, 1, g, { x: 0, y: 0, w, h });
+  const d = g.getImageData(0, 0, w, h).data;
+  const out = new Uint8Array(w * h);
+  for (let i = 0; i < out.length; i++) out[i] = d[i * 4 + 3] > 128 ? 1 : 0;
+  return Array.from(out);
+};
 // The walking pad's silhouette for a camera, as an alpha mask (camera fitting).
 (window as any).vwMask = (w: number, h: number, o: Parameters<typeof makeCamera>[0], st: Record<string, unknown> = {}) => {
   const cv = document.createElement('canvas');

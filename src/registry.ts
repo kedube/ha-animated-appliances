@@ -14,6 +14,8 @@ import { TeslaWallConnectorCard } from './cards/tesla/card';
 import { VitalWalkCard } from './cards/vitalwalk/card';
 import { BambuX1CarbonCard } from './cards/bambu/card';
 import { ElegooSaturnCard } from './cards/elegoo/card';
+import { SonosEra300Card, SonosOneCard } from './cards/sonos/card';
+import { XBOX_ACCOUNT_MODEL, XBOX_CONSOLE_MODELS, XboxSeriesXCard } from './cards/xbox/card';
 import { DoorLockCard } from './cards/lock/card';
 import { DoorLockCardEditor } from './cards/lock/editor';
 
@@ -691,6 +693,113 @@ export const CARDS: CardDef[] = [
         resin_color: 'The colour the print is drawn in. ELEGOO’s standard grey if empty.',
         history_hours: 'Hours of the vat’s and the UV light’s temperatures in the chart (24 by default, 0 hides it).',
         live_camera: 'Play the camera on the card whenever the card is on screen, not only once you tap Camera. The printer allows few video streams at once (its Video Stream Max sensor says how many).',
+      },
+    },
+  },
+  {
+    type: 'sonos-one-card',
+    ctor: SonosOneCard,
+    name: 'Sonos One',
+    description:
+      'Animated Sonos One or One SL (Sonos integration): a ray-traced 3D model on a sideboard in white or black, its status and microphone lights, what’s playing with its cover, the track’s progress, play, pause, skip, shuffle, repeat and volume, your Sonos favorites, grouping with other rooms, the queue, bass, treble, balance and loudness, a sleep timer, its alarms, its settings and its details.',
+    editor: {
+      integrations: ['sonos'],
+      roles: [
+        { name: 'player', label: 'Media player', domain: ['media_player'] },
+        { name: 'bass', label: 'Bass', domain: ['number'] },
+        { name: 'treble', label: 'Treble', domain: ['number'] },
+        { name: 'balance', label: 'Balance', domain: ['number'] },
+        { name: 'loudness', label: 'Loudness', domain: ['switch'] },
+        { name: 'crossfade', label: 'Crossfade', domain: ['switch'] },
+        { name: 'status_light', label: 'Status light', domain: ['switch'] },
+        { name: 'touch_controls', label: 'Touch controls', domain: ['switch'] },
+        { name: 'microphone', label: 'Microphone', domain: ['binary_sensor'] },
+        { name: 'cancel_announcement', label: 'Cancel announcement', domain: ['button'] },
+      ],
+      extra: [
+        {
+          name: 'finish',
+          selector: {
+            select: {
+              mode: 'dropdown',
+              options: [
+                { value: 'white', label: 'White' },
+                { value: 'black', label: 'Black' },
+              ],
+            },
+          },
+        },
+      ],
+      labels: { device: 'Speaker', finish: 'Colour' },
+      helpers: { finish: 'Match your speaker: white (as it’s drawn unless you say) or black.' },
+    },
+  },
+  {
+    type: 'sonos-era-300-card',
+    ctor: SonosEra300Card,
+    name: 'Sonos Era 300',
+    description:
+      'Animated Sonos Era 300 (Sonos integration): a ray-traced 3D model on a sideboard in white or black, sound spreading round it and rising off its top as it plays, its status and microphone lights, what’s playing with its cover, the track’s progress, play, pause, skip, shuffle, repeat and volume, your Sonos favorites, grouping with other rooms, the queue, bass, treble, balance and loudness, a sleep timer, its alarms, its settings and its details.',
+    editor: {
+      integrations: ['sonos'],
+      roles: [
+        { name: 'player', label: 'Media player', domain: ['media_player'] },
+        { name: 'bass', label: 'Bass', domain: ['number'] },
+        { name: 'treble', label: 'Treble', domain: ['number'] },
+        { name: 'balance', label: 'Balance', domain: ['number'] },
+        { name: 'loudness', label: 'Loudness', domain: ['switch'] },
+        { name: 'crossfade', label: 'Crossfade', domain: ['switch'] },
+        { name: 'status_light', label: 'Status light', domain: ['switch'] },
+        { name: 'touch_controls', label: 'Touch controls', domain: ['switch'] },
+        { name: 'microphone', label: 'Microphone', domain: ['binary_sensor'] },
+        { name: 'cancel_announcement', label: 'Cancel announcement', domain: ['button'] },
+      ],
+      extra: [
+        {
+          name: 'finish',
+          selector: {
+            select: {
+              mode: 'dropdown',
+              options: [
+                { value: 'white', label: 'White' },
+                { value: 'black', label: 'Black' },
+              ],
+            },
+          },
+        },
+      ],
+      labels: { device: 'Speaker', finish: 'Colour' },
+      helpers: { finish: 'Match your speaker: white (as it’s drawn unless you say) or black.' },
+    },
+  },
+  {
+    type: 'xbox-series-x-card',
+    ctor: XboxSeriesXCard,
+    name: 'Xbox Series X',
+    description:
+      'Animated Xbox Series X (Xbox integration): a ray-traced 3D model on a sideboard, its power button lit while it’s on and warm air rising off its vent, what’s running with its art and your progress in it, play, pause, skip, volume and mute, your games and apps to start, a controller and a keyboard, your Xbox network account (presence, Gamerscore, friends, party and its pictures), friends you follow in Home Assistant, its storage and its details.',
+    editor: {
+      integrations: ['xbox'],
+      devices: XBOX_CONSOLE_MODELS.map((model) => ({ integration: 'xbox', model })),
+      roles: [
+        { name: 'player', label: 'Media player', domain: ['media_player'] },
+        { name: 'remote', label: 'Remote', domain: ['remote'] },
+        { name: 'online', label: 'Gamer online (binary sensor named after the gamertag)', domain: ['binary_sensor'] },
+        { name: 'in_game', label: 'In game', domain: ['binary_sensor'] },
+        { name: 'status', label: 'Status', domain: ['sensor'] },
+        { name: 'gamerscore', label: 'Gamerscore', domain: ['sensor'] },
+        { name: 'now_playing', label: 'Now playing', domain: ['sensor'] },
+        { name: 'last_online', label: 'Last online', domain: ['sensor'] },
+        { name: 'following', label: 'Following', domain: ['sensor'] },
+        { name: 'followers', label: 'Followers', domain: ['sensor'] },
+        { name: 'friends', label: 'Friends', domain: ['sensor'] },
+        { name: 'in_party', label: 'In party', domain: ['sensor'] },
+        { name: 'join_restrictions', label: 'Party join restrictions', domain: ['sensor'] },
+      ],
+      extra: [{ name: 'account', selector: { device: { filter: [{ integration: 'xbox', model: XBOX_ACCOUNT_MODEL }] } } }],
+      labels: { device: 'Console', account: 'Xbox network account' },
+      helpers: {
+        account: 'Whose presence, Gamerscore and friends the card shows. Empty: the account Home Assistant signed in with.',
       },
     },
   },

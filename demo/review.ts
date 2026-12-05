@@ -19,6 +19,8 @@ import { wallConnectorFixture, wcIds } from '../src/cards/tesla/fixture';
 import { vitalwalkFixture, vwIds } from '../src/cards/vitalwalk/fixture';
 import { DEMO_EXT, DEMO_OBJECTS, amsIds, demoPickImage, demoTrays, x1cFixture, x1cIds } from '../src/cards/bambu/fixture';
 import { DEMO_FILE, DEMO_LAYERS, LAYER_S, saturnFixture, saturnIds } from '../src/cards/elegoo/fixture';
+import { mediaAttrs as sonosMedia, sonosFixture, sonosIds } from '../src/cards/sonos/fixture';
+import { xboxFixture, xboxIds, xboxShow } from '../src/cards/xbox/fixture';
 import { LOCK_IMAGES } from './lock-images';
 
 interface Scenario {
@@ -1878,6 +1880,265 @@ const DEVICES: Device[] = [
         facts: ['animations: false', 'jammed'],
         config: { animations: false },
         setup: (h) => h.set('lock.front_door', 'jammed'),
+      },
+    ],
+  },
+  {
+    id: 'sonos-one',
+    type: 'sonos-one-card',
+    title: 'Sonos One',
+    integration: 'Sonos (core)',
+    blurb:
+      'A 3D model drawn with WebGL on a sideboard, fitted to Sonos’s pictures of the One (119.7 × 119.7 × 161.45 mm): the rounded-square body, its grille of staggered slots stopping short of the smooth top band and the base, the touch panel on top with its ring of dots, play/pause, the volume marks, the status light and (but on the One SL) the microphone’s light, and SONOS on the front. The status light is white while the speaker is on, green while it’s muted and dark when it’s turned off in the app; the microphone’s light is white while the microphone is on. Rings spread over the sideboard while it plays, faster the louder it is. White or black (finish). The card plays, pauses, skips and seeks; sets the volume and mute; shuffles and repeats; plays favorites; groups and ungroups speakers; lists, plays from and clears the queue; sets bass, treble, balance and loudness, the sleep timer, crossfade, the status light and the touch controls; cancels announcements; turns alarms on and off; and lists the speaker’s details.',
+    fixture: () => sonosFixture({ main: 'one', simulate: true }),
+    states: [
+      {
+        name: 'Playing',
+        note: 'Album art and the track; the status light white; rings over the sideboard; the microphone’s light white.',
+        facts: ['state: playing', 'volume_level: 0.28', 'status_light: on', 'microphone: on'],
+      },
+      {
+        name: 'Paused',
+        note: 'The status light stays white (it shows the speaker is on, playing or not); no rings.',
+        facts: ['state: paused'],
+        setup: (h) => h.set(sonosIds('one').player, 'paused'),
+      },
+      {
+        name: 'Muted',
+        note: 'The status light green, as Sonos shows a muted speaker; Muted beside the status; no rings.',
+        facts: ['is_volume_muted: true'],
+        setup: (h) => h.set(sonosIds('one').player, undefined, { is_volume_muted: true }),
+      },
+      {
+        name: 'Status light off',
+        note: 'Turned off in the app: no light on top, though it plays.',
+        facts: ['switch status_light: off'],
+        setup: (h) => h.set(sonosIds('one').statusLight, 'off'),
+      },
+      {
+        name: 'Microphone off',
+        note: 'The microphone’s light (by the microphone mark) goes dark.',
+        facts: ['binary_sensor microphone: off'],
+        setup: (h) => h.set(sonosIds('one').mic, 'off'),
+      },
+      {
+        name: 'One SL',
+        note: 'The One SL has no microphone: no microphone mark or light on top, and none in Details.',
+        facts: ['model: One SL', 'no microphone sensor'],
+        fixture: () => {
+          const fx = sonosFixture({ main: 'one' });
+          fx.device = { ...fx.device, model: 'One SL', model_id: 'S38' };
+          fx.entities = fx.entities.filter((e) => e.entity_id !== sonosIds('one').mic);
+          return fx;
+        },
+      },
+      {
+        name: 'Black',
+        note: 'finish: black: the black One, its printing and touch marks grey.',
+        facts: ['finish: black'],
+        config: { finish: 'black' },
+      },
+      {
+        name: 'Grouped',
+        note: 'Playing with the Living Room: Group shows both rooms on.',
+        facts: ['group_members: kitchen, living_room'],
+        setup: (h) => {
+          const g = { group_members: [sonosIds('one').player, sonosIds('era300').player] };
+          h.set(sonosIds('one').player, undefined, g);
+          h.set(sonosIds('era300').player, 'playing', { ...sonosMedia(0, 73), ...g });
+        },
+        config: { show_controls: true },
+        ui: (card) => tap(card, 'button.chip', 'Group'),
+      },
+      {
+        name: 'Favorites',
+        note: 'The Sonos favorites, to play on the whole group.',
+        facts: ['sensor.sonos_favorites: 5'],
+        config: { show_controls: true },
+        ui: (card) => tap(card, 'button.chip', 'Favorites'),
+      },
+      {
+        name: 'Offline',
+        note: 'Unavailable: the lights out and the controls off.',
+        facts: ['state: unavailable'],
+        setup: (h) => h.set(sonosIds('one').player, 'unavailable'),
+      },
+    ],
+  },
+  {
+    id: 'sonos-era-300',
+    type: 'sonos-era-300-card',
+    title: 'Sonos Era 300',
+    integration: 'Sonos (core)',
+    blurb:
+      'A 3D model drawn with WebGL on a sideboard, fitted to Sonos’s pictures of the Era 300 (260 × 185 × 160 mm): the hourglass body, its smooth band, the domed front with its holes in racetrack rings and the perforated shell behind, the touch panel on top (the volume groove with its − and + marks, play/pause and the arrows either side, the voice button and its light, the status light) and SONOS printed down the front. The status light is white while the speaker is on, green while it’s muted and dark when it’s turned off in the app; the light by the voice button is lit while the microphone is on. Rings spread over the sideboard while it plays. White or black (finish). The same controls as the One’s card.',
+    fixture: () => sonosFixture({ main: 'era300', simulate: true }),
+    states: [
+      {
+        name: 'Idle',
+        note: 'Nothing playing: the status light white, the voice light on.',
+        facts: ['state: idle', 'status_light: on', 'microphone: on'],
+      },
+      {
+        name: 'Playing',
+        note: 'Album art and the track; rings over the sideboard.',
+        facts: ['state: playing'],
+        setup: (h) => h.set(sonosIds('era300').player, 'playing', sonosMedia(2, 40)),
+      },
+      {
+        name: 'Muted',
+        note: 'The status light green.',
+        facts: ['is_volume_muted: true'],
+        setup: (h) => {
+          h.set(sonosIds('era300').player, 'playing', { ...sonosMedia(2, 40), is_volume_muted: true });
+        },
+      },
+      {
+        name: 'Microphone off',
+        note: 'The microphone switched off on the back: the voice light out.',
+        facts: ['binary_sensor microphone: off'],
+        setup: (h) => h.set(sonosIds('era300').mic, 'off'),
+      },
+      {
+        name: 'Black',
+        note: 'finish: black.',
+        facts: ['finish: black'],
+        config: { finish: 'black' },
+        setup: (h) => h.set(sonosIds('era300').player, 'playing', sonosMedia(2, 40)),
+      },
+      {
+        name: 'Sound',
+        note: 'Bass, treble and balance, and loudness.',
+        facts: ['number bass / treble / balance', 'switch loudness'],
+        config: { show_controls: true },
+        ui: (card) => tap(card, 'button.chip', 'Sound'),
+      },
+      {
+        name: 'Settings',
+        note: 'Crossfade, the status light, the touch controls; Cancel announcement waits until it’s enabled.',
+        facts: ['switch crossfade / status_light / touch_controls', 'button cancel_announcement'],
+        config: { show_controls: true },
+        ui: (card) => tap(card, 'button.chip', 'Settings'),
+      },
+      {
+        name: 'Offline',
+        note: 'Unavailable: the lights out and the controls off.',
+        facts: ['state: unavailable'],
+        setup: (h) => h.set(sonosIds('era300').player, 'unavailable'),
+      },
+    ],
+  },
+  {
+    id: 'xbox-series-x',
+    type: 'xbox-series-x-card',
+    title: 'Xbox Series X',
+    integration: 'Xbox (core)',
+    blurb:
+      'A 3D model drawn with WebGL on a sideboard, fitted to Microsoft’s CAD drawing and pictures of the Series X (151 × 151 × 301 mm): the black tower on its round foot, the top’s dished vent of 144 holes with the green inside the middle ones, the power button with the Xbox logo, the disc slot and its eject button, the pairing button and the USB port, and XBOX on the left side. The logo is lit white while the console’s on, pulses while it wakes, and goes dark in standby; warm air rises off the vent while it’s on, more of it in a game. The card turns the console on and off; shows what’s running with its art, the gamer’s rich presence and their achievements in it; plays, pauses and skips in apps; steps the volume and mutes; starts installed games and apps; presses the controller’s buttons; types text; and shows the signed-in Xbox network account (presence, Gamerscore, friends, followers, party, last online, the game’s details and pictures), friends added to the integration, the storage and the details, with a restart.',
+    fixture: () => xboxFixture(),
+    states: [
+      {
+        name: 'In a game',
+        note: 'The logo lit; the game’s art and name, the rich presence and the achievements; warm air off the vent.',
+        facts: ['state: on', 'media_content_type: game', 'binary_sensor in_game: on', 'now_playing: Starfall Odyssey'],
+      },
+      {
+        name: 'Home',
+        note: 'At the Home screen: Home and the gamertag; less warm air.',
+        facts: ['state: on', 'media_title: Home'],
+        setup: (h) => xboxShow(h, 'Home'),
+      },
+      {
+        name: 'App playing',
+        note: 'Video in an app: Playing, previous / pause / next.',
+        facts: ['state: playing', 'media_content_type: app'],
+        config: { show_controls: true },
+        setup: (h) => xboxShow(h, 'CineStream', 'playing'),
+      },
+      {
+        name: 'Paused and muted',
+        note: 'Paused in the app; muted from Home Assistant: Muted in the status and an info line.',
+        facts: ['state: paused', 'is_volume_muted: true'],
+        config: { show_controls: true },
+        setup: (h) => xboxShow(h, 'TuneWave', 'paused', true),
+      },
+      {
+        name: 'Off',
+        note: 'Standby: the logo dark, no warm air; where the gamer was last seen.',
+        facts: ['state: off', 'binary_sensor online: off'],
+        setup: (h) => xboxShow(h, undefined),
+      },
+      {
+        name: 'Waking',
+        note: 'Turned on from the card: the logo pulses until the console reports it’s on (the tile goes back to Off after 30 s, as the card stops waiting).',
+        facts: ['media_player.turn_on'],
+        config: { show_controls: true },
+        setup: (h) => xboxShow(h, undefined),
+        ui: (card) => tap(card, 'button.power', ''),
+      },
+      {
+        name: 'Games & apps',
+        note: 'What’s installed, from the media browser: tap one to start it; the one running is ringed.',
+        facts: ['media_player/browse_media', 'play_media'],
+        config: { show_controls: true },
+        ui: (card) => tap(card, 'button.chip', 'Games & apps'),
+      },
+      {
+        name: 'Controller',
+        note: 'The d-pad, View, the Xbox button, Menu and A B X Y, then Back and Home, through the remote.',
+        facts: ['remote.send_command: Up … Nexus, GoBack, GoHome'],
+        config: { show_controls: true },
+        ui: (card) => tap(card, 'button.chip', 'Controller'),
+      },
+      {
+        name: 'Keyboard',
+        note: 'Types into the box on the console’s screen (sent as text:…, so a lone A types A).',
+        facts: ['remote.send_command: text:…'],
+        config: { show_controls: true },
+        ui: (card) => tap(card, 'button.chip', 'Keyboard'),
+      },
+      {
+        name: 'Account',
+        note: 'The signed-in gamer: gamerpic, presence, Gamerscore, friends, party, the game’s details and progress, the pictures, and a friend added to the integration.',
+        facts: ['Xbox Network device', 'image ×9', 'friend subentry'],
+        config: { show_controls: true },
+        ui: (card) => tap(card, 'button.chip', 'PixelVoyager'),
+      },
+      {
+        name: 'Storage nearly full',
+        note: 'Under 10 % free on the internal drive: an alert, the readout in amber, its bar amber.',
+        facts: ['Free space - Internal: 38.5 GiB'],
+        config: { show_controls: true, show_stats: true },
+        setup: (h) => h.set('sensor.game_room_free_space_internal', '38.5'),
+        ui: (card) => tap(card, 'button.chip', 'Storage'),
+      },
+      {
+        name: 'Details',
+        note: 'The model, the console’s name and ID, the gamer signed in; Restart asks twice.',
+        facts: ['identifiers: xbox', 'remote.send_command: Reboot'],
+        config: { show_controls: true },
+        ui: (card) => tap(card, 'button.chip', 'Details'),
+      },
+      {
+        name: 'No account',
+        note: 'Without the gamer’s device: the console alone, no account or Gamerscore.',
+        facts: ['no Xbox Network device'],
+        config: { show_stats: true },
+        fixture: () => {
+          const fx = xboxFixture();
+          fx.extraDevices = [];
+          fx.entities = fx.entities.filter((e) => !e.reg?.device_id);
+          return fx;
+        },
+      },
+      {
+        name: 'Offline',
+        note: 'Unavailable: the logo dark and the controls off.',
+        facts: ['state: unavailable'],
+        setup: (h) => {
+          h.set(xboxIds().player, 'unavailable', { entity_picture: null });
+          h.set(xboxIds().remote, 'unavailable');
+        },
       },
     ],
   },
