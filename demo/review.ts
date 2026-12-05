@@ -21,6 +21,7 @@ import { DEMO_EXT, DEMO_OBJECTS, amsIds, demoPickImage, demoTrays, x1cFixture, x
 import { DEMO_FILE, DEMO_LAYERS, LAYER_S, saturnFixture, saturnIds } from '../src/cards/elegoo/fixture';
 import { mediaAttrs as sonosMedia, sonosFixture, sonosIds } from '../src/cards/sonos/fixture';
 import { xboxFixture, xboxIds, xboxShow } from '../src/cards/xbox/fixture';
+import { RACHIO_SCHEDULES, rachioFixture, rachioIds, rachioShow } from '../src/cards/rachio/fixture';
 import { LOCK_IMAGES } from './lock-images';
 
 interface Scenario {
@@ -2138,6 +2139,127 @@ const DEVICES: Device[] = [
         setup: (h) => {
           h.set(xboxIds().player, 'unavailable', { entity_picture: null });
           h.set(xboxIds().remote, 'unavailable');
+        },
+      },
+    ],
+  },
+  {
+    id: 'rachio-3',
+    type: 'rachio-3-card',
+    title: 'Rachio 3',
+    integration: 'Rachio (core)',
+    blurb:
+      'A 3D model drawn with WebGL on the garage wall the Tesla Wall Connector hangs on, fitted to Rachio’s pictures of the 8- and 16-zone controllers (231 × 140 mm; 27.7 mm deep, as its picture from the front left shows, against the 1.4 in Rachio lists): the navy back, the dark seam, the white faceplate with its rounded superelliptic corners, the button in its dished rim with the logo and the icons round it, the light bar’s slot with the zone numbers under it, and the zone wires’ cable and the power cord out of the bottom. The light bar lights as the controller does: a pulse over the zone watering, a light bouncing while paused, splashes for a rain delay, dim for standby, white and blinking amber offline, breathing when idle, and a flash for each command it takes. The card starts a zone for the time picked and stops it, waters several zones in a row, runs a schedule now, pauses and resumes, turns standby and a 24-hour rain delay on and off, sets a zone’s moisture level, and shows the rain sensor and the controller’s details.',
+    fixture: () => rachioFixture(),
+    states: [
+      {
+        name: 'Watering',
+        note: 'The morning schedule on its second zone: the pulse over 2 on the bar, the zone ringed in the list, how long it’s been watering, Stop in the header.',
+        facts: ['switch Back Lawn: on', 'switch Morning Lawns Schedule: on'],
+        config: { show_controls: true },
+      },
+      {
+        name: 'Quick run',
+        note: 'Started from the card for 15 min: the time left, counting down, and its bar under the name.',
+        facts: ['rachio.start_watering: duration 15'],
+        config: { show_controls: true },
+        setup: (h) => rachioShow(h, undefined),
+        ui: async (card) => {
+          await tap(card, '.dur button', '15');
+          await tap(card, '.zone .round', '');
+          await new Promise((r) => setTimeout(r, 600));
+        },
+      },
+      {
+        name: 'Paused',
+        note: 'Paused from the card (60 min, the integration’s default): the light bouncing along the bar, Paused, when it carries on, Resume in the header.',
+        facts: ['rachio.pause_watering: devices Garden, duration 60'],
+        config: { show_controls: true },
+        ui: async (card) => {
+          await tap(card, '.transport .round', '');
+          await new Promise((r) => setTimeout(r, 600));
+        },
+      },
+      {
+        name: 'Idle',
+        note: 'Nothing watering: the bar breathing; the zones with their plant type and shade, each ready to water for the time picked.',
+        facts: ['zones: off'],
+        config: { show_controls: true, show_stats: true },
+        setup: (h) => rachioShow(h, undefined),
+      },
+      {
+        name: 'Rain delay',
+        note: 'A 24-hour rain delay on: splashes of light on the bar; an info line; the chip lit.',
+        facts: ['switch rain_delay: on'],
+        config: { show_controls: true },
+        setup: (h) => {
+          rachioShow(h, undefined);
+          h.set(rachioIds().rain_delay, 'on');
+        },
+      },
+      {
+        name: 'Rain sensor wet',
+        note: 'The rain sensor tripped: splashes of light, an info line, Wet in amber.',
+        facts: ['binary_sensor rain: on'],
+        config: { show_stats: true },
+        setup: (h) => {
+          rachioShow(h, undefined);
+          h.set(rachioIds().rain, 'on');
+        },
+      },
+      {
+        name: 'Standby',
+        note: 'Hibernating: the bar dim and still, Standby in the hero and an info line.',
+        facts: ['switch standby: on'],
+        setup: (h) => {
+          rachioShow(h, undefined);
+          h.set(rachioIds().standby, 'on');
+        },
+      },
+      {
+        name: 'Run several',
+        note: 'Zones to water one after another (all picked to begin with), each for the time picked; Rachio’s own sequence.',
+        facts: ['rachio.start_multiple_zone_schedule'],
+        config: { show_controls: true },
+        setup: (h) => rachioShow(h, undefined),
+        ui: (card) => tap(card, 'button.chip', 'Run several'),
+      },
+      {
+        name: 'Schedules',
+        note: 'Fixed and Flex schedules: their summary and length, the one running lit, a disabled one greyed; Run now.',
+        facts: RACHIO_SCHEDULES.map((x) => `${x.name}: ${x.type}${x.enabled ? '' : ', disabled'}`),
+        config: { show_controls: true },
+        ui: (card) => tap(card, 'button.chip', 'Schedules'),
+      },
+      {
+        name: 'Moisture',
+        note: 'Set a zone’s moisture level in Rachio’s water balance; Rachio doesn’t report it back, and the card says so.',
+        facts: ['rachio.set_zone_moisture_percent'],
+        config: { show_controls: true },
+        setup: (h) => rachioShow(h, undefined),
+        ui: (card) => tap(card, 'button.chip', 'Moisture'),
+      },
+      {
+        name: 'Details',
+        note: 'The model, its name in Rachio, connectivity, rain sensor, standby and rain delay; the serial number and MAC; the Rachio app.',
+        facts: ['identifiers: rachio', 'connections: mac', 'GENERATION3_8ZONE'],
+        config: { show_controls: true },
+        ui: (card) => tap(card, 'button.chip', 'Details'),
+      },
+      {
+        name: '16 zones',
+        note: 'A 16-zone controller (from its model): 16 numbers under the bar, over its terminals, and twelve zones.',
+        facts: ['GENERATION3_16ZONE'],
+        fixture: () => rachioFixture({ zones16: true }),
+      },
+      {
+        name: 'Offline',
+        note: 'Lost its Wi-Fi: the bar’s first part white and the next blinking amber, Offline, the controls off but Details.',
+        facts: ['binary_sensor connectivity: off'],
+        config: { show_controls: true },
+        setup: (h) => {
+          rachioShow(h, undefined);
+          h.set(rachioIds().online, 'off');
         },
       },
     ],

@@ -16,6 +16,7 @@ import { BambuX1CarbonCard } from './cards/bambu/card';
 import { ElegooSaturnCard } from './cards/elegoo/card';
 import { SonosEra300Card, SonosOneCard } from './cards/sonos/card';
 import { XBOX_ACCOUNT_MODEL, XBOX_CONSOLE_MODELS, XboxSeriesXCard } from './cards/xbox/card';
+import { Rachio3Card } from './cards/rachio/card';
 import { DoorLockCard } from './cards/lock/card';
 import { DoorLockCardEditor } from './cards/lock/editor';
 
@@ -800,6 +801,42 @@ export const CARDS: CardDef[] = [
       labels: { device: 'Console', account: 'Xbox network account' },
       helpers: {
         account: 'Whose presence, Gamerscore and friends the card shows. Empty: the account Home Assistant signed in with.',
+      },
+    },
+  },
+  {
+    type: 'rachio-3-card',
+    ctor: Rachio3Card,
+    name: 'Rachio 3',
+    description:
+      'Animated Rachio 3 smart sprinkler controller (Rachio integration): a ray-traced 3D model on the garage wall, its light bar lit as the controller lights it (the zone watering, paused, rain delay, standby, offline), each zone to water for the time you pick or stop, several zones in a row, the schedules to run now, pause and resume, standby, a 24-hour rain delay, a zone’s moisture level, the rain sensor and the controller’s details.',
+    editor: {
+      integrations: ['rachio'],
+      roles: [
+        { name: 'online', label: 'Connectivity', domain: ['binary_sensor'] },
+        { name: 'rain', label: 'Rain sensor', domain: ['binary_sensor'] },
+        { name: 'standby', label: 'Standby', domain: ['switch'] },
+        { name: 'rain_delay', label: 'Rain delay', domain: ['switch'] },
+      ],
+      extra: [
+        {
+          name: 'zones',
+          selector: {
+            select: {
+              mode: 'dropdown',
+              options: [
+                { value: '8', label: '8 zones' },
+                { value: '16', label: '16 zones' },
+              ],
+            },
+          },
+        },
+        { name: 'duration', selector: { number: { min: 1, max: 180, step: 1, mode: 'box', unit_of_measurement: 'min' } } },
+      ],
+      labels: { device: 'Controller', zones: 'Faceplate', duration: 'Run time' },
+      helpers: {
+        zones: 'The zone numbers under the light bar: from the controller’s model unless you say.',
+        duration: 'How long a zone waters when started from the card, until you pick another time (10 min unless you say).',
       },
     },
   },

@@ -189,7 +189,9 @@ export class DemoHass {
       if (!fx || handled.has(fx)) continue;
       handled.add(fx);
       await new Promise((r) => setTimeout(r, 120)); // feel like a network round trip
-      run(fx, { ...data, entity_id: id });
+      // the fixture's own entities among them, in order (Rachio's start_multiple_zone_schedule runs them all)
+      const mine = ids.filter((i) => this.owners.get(i) === fx);
+      run(fx, { ...data, entity_id: id, ...(mine.length > 1 ? { entity_ids: mine } : {}) });
     }
     // an integration's action that names a device (a printer, its AMS…) instead of an entity
     if (!ids.length) {
@@ -205,6 +207,15 @@ export class DemoHass {
     if (!ids.length && typeof data.entry_id === 'string') {
       const fx = this.fixtures.find((f) => f.device.config_entries?.includes(data.entry_id) || f.device.primary_config_entry === data.entry_id);
       if (fx && !handled.has(fx)) {
+        handled.add(fx);
+        await new Promise((r) => setTimeout(r, 120));
+        run(fx, data);
+      }
+    }
+    // one that names none of them (Rachio's pause_watering names its controller): the integration's own
+    if (!ids.length && data.device_id === undefined && data.entry_id === undefined) {
+      for (const fx of this.fixtures) {
+        if (fx.platform !== domain || handled.has(fx)) continue;
         handled.add(fx);
         await new Promise((r) => setTimeout(r, 120));
         run(fx, data);

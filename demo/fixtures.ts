@@ -16,6 +16,7 @@ import { x1cFixture } from '../src/cards/bambu/fixture';
 import { saturnFixture } from '../src/cards/elegoo/fixture';
 import { SONOS_ERA_DEVICE, sonosFixture } from '../src/cards/sonos/fixture';
 import { xboxFixture } from '../src/cards/xbox/fixture';
+import { rachioFixture } from '../src/cards/rachio/fixture';
 
 export interface DemoEntry {
   type: string;
@@ -59,6 +60,7 @@ export const DEMO_FIXTURES: DemoEntry[] = [
   { type: 'sonos-one-card', fixture: sonos },
   { type: 'sonos-era-300-card', fixture: sonos, config: { device: SONOS_ERA_DEVICE } },
   { type: 'xbox-series-x-card', fixture: xboxFixture() },
+  { type: 'rachio-3-card', fixture: rachioFixture() },
   { type: 'door-lock-card', fixture: levelLockFixture() },
   {
     type: 'door-lock-card',

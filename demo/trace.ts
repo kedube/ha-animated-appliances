@@ -33,6 +33,9 @@ import { SONOS_REFS, STAGE_CAMS as SN_CAMS, VB as SNVB, type SpeakerKind } from 
 import { drawScene as drawXb, type SceneState as XbState } from '../src/cards/xbox/gl';
 import { consoleStageStyles, renderConsole } from '../src/cards/xbox/render';
 import { STAGE_CAM as XB_CAM, VB as XBVB, XBOX_REFS } from '../src/cards/xbox/model';
+import { drawScene as drawRc, type SceneState as RcState } from '../src/cards/rachio/gl';
+import { controllerStageStyles, renderController, type ControllerView } from '../src/cards/rachio/render';
+import { RACHIO_REFS, STAGE_CAM as RC_CAM, VB as RCVB } from '../src/cards/rachio/model';
 
 const params = new URLSearchParams(location.search);
 const device = params.get('device') ?? 'levoit';
@@ -268,6 +271,29 @@ table.xbox = () => {
   return [html`<canvas id="x3d" width=${ref.w} height=${ref.h}></canvas>${top}`, ref];
 };
 
+// The Rachio 3 is a 3D model too: state.trace names a reference in RACHIO_REFS (or `stage`, the
+// card's own view, composited); state.cam (with state.w/state.h) is a free camera. state.dark,
+// state.light (a light code: 'idle', 'running'…), state.zone, state.zones (8 or 16); state.svg false
+// leaves out the overlay; state.solid draws it untinted, state.ss supersampled (as the card does),
+// state.bare without its cables.
+if (state.cam && device === 'rachio') RACHIO_REFS.cam = { w: state.w ?? 1200, h: state.h ?? 900, cam: makeCamera(state.cam) };
+table.rachio = () => {
+  const k = state.trace ?? 'stage';
+  const dens = Number(state.density ?? 3);
+  const ref = k === 'stage' ? { w: RCVB[0] * dens, h: RCVB[1] * dens } : RACHIO_REFS[k];
+  const cam = k === 'stage' ? RC_CAM : RACHIO_REFS[k].cam;
+  const size: [number, number] = k === 'stage' ? [RCVB[0], RCVB[1]] : [ref.w, ref.h];
+  const view: ControllerView = { dark: !!state.dark, zones: state.zones ?? (k === 'quarter' ? 16 : 8), light: state.light ?? 'running', zone: state.zone ?? 2 };
+  const css = document.createElement('style');
+  css.textContent = `#host { position: relative; }
+    #host canvas, #host svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+    #host canvas.rc-back, #host canvas.rc-obj { display: none; }
+    ${controllerStageStyles}`;
+  document.head.appendChild(css);
+  const top = state.svg === false ? '' : renderController(view, 'tr', true, { cam, size });
+  return [html`<canvas id="r3d" width=${ref.w} height=${ref.h}></canvas>${top}`, ref];
+};
+
 const [tpl, ref] = table[device]();
 host.style.width = `${ref.w}px`;
 host.style.height = `${ref.h}px`;
@@ -401,6 +427,36 @@ if (device === 'xbox') {
   }
   document.body.dataset.ms = String(Math.round(performance.now() - t0));
 }
+if (device === 'rachio') {
+  const k = state.trace ?? 'stage';
+  const cv = host.querySelector('#r3d') as HTMLCanvasElement;
+  const g = cv.getContext('2d')!;
+  const st: RcState = { dark: !!state.dark, bare: state.bare ?? k !== 'stage' };
+  const t0 = performance.now();
+  const full = { x: 0, y: 0, w: cv.width, h: cv.height };
+  if (k === 'stage') {
+    const dens = Number(state.density ?? 3);
+    drawRc(RC_CAM, st, 'backdrop', { x: 0, y: 0, w: RCVB[0], h: RCVB[1] }, dens * 0.6, g, full);
+    drawRc(RC_CAM, st, 'objects', { x: 0, y: 0, w: RCVB[0], h: RCVB[1] }, dens * 2, g, full, false);
+  } else {
+    const r = RACHIO_REFS[k];
+    if (state.backdrop) drawRc(r.cam, st, 'backdrop', { x: 0, y: 0, w: r.w, h: r.h }, 1, g, full);
+    drawRc(r.cam, st, state.solid ? 'objects' : 'trace', { x: 0, y: 0, w: r.w, h: r.h }, Number(state.ss ?? 1), g, full, !state.backdrop);
+  }
+  document.body.dataset.ms = String(Math.round(performance.now() - t0));
+}
+// The controller's silhouette for a camera, as an alpha mask (camera fitting).
+(window as any).rcMask = (w: number, h: number, o: Parameters<typeof makeCamera>[0]) => {
+  const cv = document.createElement('canvas');
+  cv.width = w;
+  cv.height = h;
+  const g = cv.getContext('2d', { willReadFrequently: true })!;
+  drawRc(makeCamera(o), { dark: false, bare: true }, 'mask', { x: 0, y: 0, w, h }, 1, g, { x: 0, y: 0, w, h });
+  const d = g.getImageData(0, 0, w, h).data;
+  const out = new Uint8Array(w * h);
+  for (let i = 0; i < out.length; i++) out[i] = d[i * 4 + 3] > 128 ? 1 : 0;
+  return Array.from(out);
+};
 // The console's silhouette for a camera, as an alpha mask (camera fitting).
 (window as any).xbMask = (w: number, h: number, o: Parameters<typeof makeCamera>[0]) => {
   const cv = document.createElement('canvas');
