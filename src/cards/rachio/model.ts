@@ -1,4 +1,4 @@
-import { makeCamera, smoothPath, type Camera, type V3 } from '../../shared/space';
+import { makeCamera, type Camera, type V3 } from '../../shared/space';
 
 /**
  * The Rachio 3 smart sprinkler controller as a 3D model in millimetres: x to
@@ -82,36 +82,6 @@ export const R3 = {
 /** The faceplate's front (z), and the lower half's, set back from it. */
 export const FRONT_Z = R3.d;
 
-/**
- * The cables: the zone wires' cable (a grey jacket) and the power adapter's
- * thin black cord, both out through the opening in the middle of the bottom
- * and down the wall, out of sight below.
- */
-const BOTTOM = -R3.h / 2;
-export const CABLE = {
-  zone: {
-    r: 3.6,
-    pts: smoothPath([
-      [-4, BOTTOM + 14, 9],
-      [-4, BOTTOM - 4, 6.5],
-      [-3, BOTTOM - 60, 4.2],
-      [-1, BOTTOM - 180, 3.8],
-      [0, BOTTOM - 420, 3.8],
-    ]),
-  },
-  power: {
-    r: 1.7,
-    pts: smoothPath([
-      [6, BOTTOM + 14, 13],
-      [7, BOTTOM - 3, 11],
-      [14, BOTTOM - 40, 10],
-      [32, BOTTOM - 120, 14],
-      [44, BOTTOM - 260, 20],
-      [48, BOTTOM - 420, 22],
-    ]),
-  },
-};
-
 /** Where zone n's number sits on the front (x), for a faceplate of 8 or 16 zones. */
 export function zoneX(n: number, zones: 8 | 16): number {
   const z = zones === 16 ? R3.numbers.z16 : R3.numbers.z8;
@@ -124,13 +94,12 @@ export function zoneX(n: number, zones: 8 | 16): number {
 export const VB: [number, number] = [400, 300];
 
 /**
- * The card's camera: from the front left and a little above, as you'd come up
- * to it in the garage, the controller to the right of the stage to leave the
- * left for what's watering. From here the front shows with its button and
- * light bar, and the left side with the navy housing, the seam and the
- * faceplate's white edge.
+ * The card's camera: square on and close up, as you'd stand in front of it,
+ * a touch above so the top edge just shows. The controller fills the right
+ * and the bottom of the stage, below and beside what's watering, its light
+ * bar and zone numbers large enough to read.
  */
-export const STAGE_CAM: Camera = makeCamera({ target: [0, -8, 18], azimuth: -26, elevation: 12, distance: 1400, scale: 0.93, at: [284, 142] });
+export const STAGE_CAM: Camera = makeCamera({ target: [0, 0, FRONT_Z], azimuth: 0, elevation: 2, distance: 1400, scale: 1.2, at: [250, 188] });
 
 /** The garage: the wall the controller hangs on (z) and the floor (y), well below. */
 export const WALL_Z = 0;

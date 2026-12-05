@@ -274,8 +274,7 @@ table.xbox = () => {
 // The Rachio 3 is a 3D model too: state.trace names a reference in RACHIO_REFS (or `stage`, the
 // card's own view, composited); state.cam (with state.w/state.h) is a free camera. state.dark,
 // state.light (a light code: 'idle', 'running'…), state.zone, state.zones (8 or 16); state.svg false
-// leaves out the overlay; state.solid draws it untinted, state.ss supersampled (as the card does),
-// state.bare without its cables.
+// leaves out the overlay; state.solid draws it untinted, state.ss supersampled (as the card does).
 if (state.cam && device === 'rachio') RACHIO_REFS.cam = { w: state.w ?? 1200, h: state.h ?? 900, cam: makeCamera(state.cam) };
 table.rachio = () => {
   const k = state.trace ?? 'stage';
@@ -431,7 +430,7 @@ if (device === 'rachio') {
   const k = state.trace ?? 'stage';
   const cv = host.querySelector('#r3d') as HTMLCanvasElement;
   const g = cv.getContext('2d')!;
-  const st: RcState = { dark: !!state.dark, bare: state.bare ?? k !== 'stage' };
+  const st: RcState = { dark: !!state.dark };
   const t0 = performance.now();
   const full = { x: 0, y: 0, w: cv.width, h: cv.height };
   if (k === 'stage') {
@@ -451,7 +450,7 @@ if (device === 'rachio') {
   cv.width = w;
   cv.height = h;
   const g = cv.getContext('2d', { willReadFrequently: true })!;
-  drawRc(makeCamera(o), { dark: false, bare: true }, 'mask', { x: 0, y: 0, w, h }, 1, g, { x: 0, y: 0, w, h });
+  drawRc(makeCamera(o), { dark: false }, 'mask', { x: 0, y: 0, w, h }, 1, g, { x: 0, y: 0, w, h });
   const d = g.getImageData(0, 0, w, h).data;
   const out = new Uint8Array(w * h);
   for (let i = 0; i < out.length; i++) out[i] = d[i * 4 + 3] > 128 ? 1 : 0;

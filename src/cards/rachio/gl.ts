@@ -1,8 +1,8 @@
 import { CAMERA_GLSL, GlScene, type Region } from '../../shared/gl-scene';
-import { f, tube, type Camera } from '../../shared/space';
+import { f, type Camera } from '../../shared/space';
 import { NOISE_GLSL, SDF_GLSL } from '../../shared/room-glsl';
 import { GARAGE_LIGHT_GLSL, garageBackdropGlsl } from '../../shared/garage-glsl';
-import { CABLE, FLOOR_Y, FRONT_Z, R3, WALL_Z } from './model';
+import { FLOOR_Y, FRONT_Z, R3, WALL_Z } from './model';
 
 /**
  * The scene, ray-marched on the GPU: a Rachio 3 on the garage wall, in the
@@ -13,8 +13,7 @@ import { CABLE, FLOOR_Y, FRONT_Z, R3, WALL_Z } from './model';
  * white faceplate with its front edge rounded. Across the faceplate runs the
  * light bar's slot, under the upper half's lip; past its ends the two halves
  * meet in a step. The button sits in a round hole with a narrow gap round it:
- * a flat rim and a shallow dish inside. Out of the opening in the bottom come
- * the zone wires' cable and the power cord. The step's crease and the gap are
+ * a flat rim and a shallow dish inside. The step's crease and the gap are
  * narrower than a pixel at the card's size; shadeObj draws them from the
  * pixel's footprint there. What's printed or lit on the front (the light, the
  * zone numbers, the icons and the logo) is drawn over the picture (render.ts).
@@ -32,25 +31,16 @@ precision mediump float;
 ${CAMERA_GLSL}
 uniform float uDark;
 uniform float uLayer;
-uniform float uBare;
 
 #define M_FACE 1.0
 #define M_BUTTON 2.0
 #define M_HOUSING 3.0
 #define M_SEAM 4.0
 #define M_BAR 5.0
-#define M_ZONE 6.0
-#define M_POWER 7.0
 
 ${NOISE_GLSL}
 
 ${SDF_GLSL}
-float sdSeg(vec3 p, vec3 a, vec3 b) {
-  vec3 pa = p - a;
-  vec3 ba = b - a;
-  float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
-  return length(pa - ba * h);
-}
 vec2 opU(vec2 a, vec2 b) {
   return a.x < b.x ? a : b;
 }
@@ -128,18 +118,9 @@ vec2 mapController(vec3 p) {
   return opU(res, vec2(mapButton(p), M_BUTTON));
 }
 
-// ---- the cables -------------------------------------------------------------------------------------
-${tube('cableZ', CABLE.zone.pts, CABLE.zone.r)}
-${tube('cableP', CABLE.power.pts, CABLE.power.r)}
-
 vec2 mapObj(vec3 p) {
-  vec2 res = vec2(1e5, 0.0);
   float bb = sdBox(p - vec3(0.0, 0.0, ZF * 0.5), vec3(HW + 1.0, HH + 1.0, ZF * 0.5 + 1.0));
-  res = bb < 8.0 ? mapController(p) : vec2(bb, M_FACE);
-  if (uBare > 0.5) return res;
-  if (cableZBox(p) < res.x) res = opU(res, vec2(cableZ(p), M_ZONE));
-  if (cablePBox(p) < res.x) res = opU(res, vec2(cableP(p), M_POWER));
-  return res;
+  return bb < 8.0 ? mapController(p) : vec2(bb, M_FACE);
 }
 
 vec3 calcNormal(vec3 p, float e) {
@@ -149,8 +130,8 @@ vec3 calcNormal(vec3 p, float e) {
 
 /** Ray march; returns (t, material), material 0 for a miss. */
 vec2 march(vec3 ro, vec3 rd, float tmin, float tmax, float pix) {
-  // skip to the bounding box of the controller and its cables
-  vec3 bmin = vec3(-HW - 2.0, ${f(-R3.h / 2 - 440)}, -1.0);
+  // skip to the controller's bounding box
+  vec3 bmin = vec3(-HW - 2.0, -HH - 2.0, -1.0);
   vec3 bmax = vec3(HW + 2.0, HH + 2.0, ZF + 2.0);
   vec3 inv = 1.0 / rd;
   vec3 t0 = (bmin - ro) * inv;
@@ -235,12 +216,6 @@ vec3 shadeObj(vec3 p, vec3 n, vec3 rd, float m, float fp) {
   } else if (m == M_BAR) {
     alb = vec3(0.45, 0.5, 0.55);
     rough = 0.3;
-  } else if (m == M_ZONE) {
-    alb = vec3(0.15, 0.15, 0.155);
-    rough = 0.5;
-  } else if (m == M_POWER) {
-    alb = vec3(0.014);
-    rough = 0.38;
   }
   // The crease past the slot's ends, where the halves meet, is narrower than a pixel at the card's
   // size: left to the step's normals and shadow it would land on some pixels and miss the rest, a
@@ -315,13 +290,11 @@ void main() {
 
 export interface SceneState {
   dark: boolean;
-  /** Without the cables (the reference photos have none). */
-  bare?: boolean;
 }
 
 export type Layer = 'backdrop' | 'objects' | 'trace' | 'mask';
 
-const scene = new GlScene('rachio', FRAG, ['uDark', 'uLayer', 'uBare'] as const);
+const scene = new GlScene('rachio', FRAG, ['uDark', 'uLayer'] as const);
 
 export const glAvailable = () => scene.available();
 export const onRestore = (cb: () => void) => scene.onRestore(cb);
@@ -342,7 +315,6 @@ export function drawScene(
     (gl, u) => {
       gl.uniform1f(u.uDark, st.dark ? 1 : 0);
       gl.uniform1f(u.uLayer, layer === 'backdrop' ? 0 : layer === 'objects' ? 1 : layer === 'trace' ? 2 : 3);
-      gl.uniform1f(u.uBare, st.bare || layer === 'trace' || layer === 'mask' ? 1 : 0);
     },
     region,
     density,

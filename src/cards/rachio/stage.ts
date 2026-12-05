@@ -5,7 +5,7 @@ const ctx2d = (c: HTMLCanvasElement) => c.getContext('2d');
 
 /**
  * Paints one card's stage: the garage wall (with the controller's shadow) into
- * `canvas.rc-back`, and the controller with its cables into `canvas.rc-obj`.
+ * `canvas.rc-back`, and the controller into `canvas.rc-obj`.
  * Nothing on the stage moves (the light bar is drawn over it), so each layer
  * is drawn once, supersampled, and again only when its size or the theme
  * changes.

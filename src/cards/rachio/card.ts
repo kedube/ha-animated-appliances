@@ -6,7 +6,7 @@ import { ApplianceCard, type AlertItem, type BaseConfig, type StatItem } from '.
 import { findDevices, type RoleSpecs } from '../../shared/discovery';
 import { cardStyles } from '../../shared/styles';
 import { heroStyles } from '../../shared/hero';
-import { duration, factStyles, factsRow, type Fact } from '../../shared/printer';
+import { duration, factStyles, factsRow, sentence, type Fact } from '../../shared/printer';
 import { icon } from '../../shared/controls';
 import { stubFor } from '../../shared/stub';
 import {
@@ -72,6 +72,13 @@ export function rachioModel(model: string | null | undefined): { gen?: number; z
   const name = gen === 3 ? 'Rachio 3' : gen === 2 ? 'Rachio (2nd gen)' : gen === 1 ? 'Rachio Iro' : 'Rachio';
   return { gen, zones, label: `${name} · ${zones} zones` };
 }
+
+/**
+ * A zone's plant type or shade as the Rachio app writes it. The integration
+ * passes the shade as Rachio's code ("LOTS_OF_SUN" → "Lots of sun"); the plant
+ * type comes as the app's own text ("Cool Season Grass") and stays as it is.
+ */
+export const zoneText = (s: string): string => (/^[A-Z0-9]+(?:_[A-Z0-9]+)*$/.test(s) ? sentence(s.toLowerCase()) : s);
 
 /** A name the way the integration's switches carry it, less the controller's name before it (and " Schedule" after a schedule's). */
 export function bareName(full: string, prefixes: string[], suffix?: RegExp): string {
@@ -1057,7 +1064,7 @@ export class Rachio3Card extends ApplianceCard<Role, RachioConfig> {
         const on = !paused && this.zoneOn(z);
         const isPaused = paused?.id === z.id;
         const pic = (e?.attributes.entity_picture as string | undefined) || undefined;
-        const kind = [e?.attributes.Type, e?.attributes.Shade].filter((x) => typeof x === 'string' && x).join(' · ');
+        const kind = [e?.attributes.Type, e?.attributes.Shade].filter((x): x is string => typeof x === 'string' && !!x).map(zoneText).join(' · ');
         const sub = isPaused ? 'Paused' : on ? this.runText(z) : kind || `Zone ${z.n}`;
         return html`<div class="zone ${on || isPaused ? 'on' : ''} ${ok ? '' : 'off'}">
           <button class="pic ${pic ? '' : 'bare'}" title=${`${z.name}: zone ${z.n}`} aria-label=${`${z.name} details`} @click=${() => this.moreInfo(z.id)}>

@@ -11,7 +11,8 @@ import { demoDevice, type DemoCtx, type DemoEntity, type DemoFixture } from '../
  *  - a switch for each enabled zone, named after the zone (not after the
  *    controller: these don't take the device's name, so their ids and names
  *    start with it under Home Assistant's entity naming), with the zone's
- *    number, the last webhook's summary, its shade, plant type and slope, and
+ *    number, the last webhook's summary, its shade (Rachio's code, such as
+ *    LOTS_OF_SUN), plant type and slope, and
  *    its picture;
  *  - a switch for each schedule, fixed and Flex ("<name> Schedule"): its
  *    summary, whether it's enabled, how long it runs and its type.
@@ -26,6 +27,7 @@ interface Zone {
   n: number;
   name: string;
   type: string;
+  /** Rachio's code, as the integration passes it on. */
   shade: string;
   slope: string;
   /** The picture's sky and ground. */
@@ -34,12 +36,12 @@ interface Zone {
 
 /** The enabled zones (the integration adds no entity for a disabled one). */
 export const RACHIO_ZONES: Zone[] = [
-  { n: 1, name: 'Front Lawn', type: 'Cool Season Grass', shade: 'Lots of sun', slope: 'Flat', art: ['#9fd4f2', '#4f9a3c'] },
-  { n: 2, name: 'Back Lawn', type: 'Cool Season Grass', shade: 'Some shade', slope: 'Slight', art: ['#b6dcf0', '#3f8a35'] },
-  { n: 3, name: 'Side Yard', type: 'Cool Season Grass', shade: 'Mostly shade', slope: 'Flat', art: ['#c3d6e0', '#5b8a45'] },
-  { n: 4, name: 'Vegetable Beds', type: 'Annuals', shade: 'Lots of sun', slope: 'Flat', art: ['#a7d8f0', '#7a5a3a'] },
-  { n: 5, name: 'Flower Beds', type: 'Perennials', shade: 'Some shade', slope: 'Moderate', art: ['#bfe0f2', '#c45a8a'] },
-  { n: 6, name: 'Hedges', type: 'Shrubs', shade: 'Lots of sun', slope: 'Flat', art: ['#b0d8ee', '#2f6a3a'] },
+  { n: 1, name: 'Front Lawn', type: 'Cool Season Grass', shade: 'LOTS_OF_SUN', slope: 'Flat', art: ['#9fd4f2', '#4f9a3c'] },
+  { n: 2, name: 'Back Lawn', type: 'Cool Season Grass', shade: 'SOME_SHADE', slope: 'Slight', art: ['#b6dcf0', '#3f8a35'] },
+  { n: 3, name: 'Side Yard', type: 'Cool Season Grass', shade: 'SOME_SHADE', slope: 'Flat', art: ['#c3d6e0', '#5b8a45'] },
+  { n: 4, name: 'Vegetable Beds', type: 'Annuals', shade: 'LOTS_OF_SUN', slope: 'Flat', art: ['#a7d8f0', '#7a5a3a'] },
+  { n: 5, name: 'Flower Beds', type: 'Perennials', shade: 'SOME_SHADE', slope: 'Moderate', art: ['#bfe0f2', '#c45a8a'] },
+  { n: 6, name: 'Hedges', type: 'Shrubs', shade: 'LOTS_OF_SUN', slope: 'Flat', art: ['#b0d8ee', '#2f6a3a'] },
 ];
 
 interface Schedule {
@@ -103,7 +105,7 @@ export function rachioFixture(opts: { zones16?: boolean } = {}): DemoFixture {
           n: 9 + i,
           name,
           type: i === 1 ? 'Fruit Trees' : i === 3 ? 'Annuals' : 'Shrubs',
-          shade: 'Lots of sun',
+          shade: 'LOTS_OF_SUN',
           slope: i === 5 ? 'Steep' : 'Flat',
           art: ['#a9d6ef', '#47803c'] as [string, string],
         })),

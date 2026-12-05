@@ -9,7 +9,8 @@ export { VB };
 /**
  * What the controller's light bar shows, after Rachio's light codes:
  *  - idle: blue, breathing slowly;
- *  - running: a bright pulse over the running zone's number;
+ *  - running: a bright light pulsing over the running zone's number, the
+ *    rest of the bar dark;
  *  - paused: a blue light bouncing from end to end;
  *  - rain: a rain delay: drops of light splashing out from random spots;
  *  - standby: solid dim blue (the controller's hibernating);
@@ -111,12 +112,12 @@ function barLight(v: ControllerView, cam: Camera, id: (n: string) => string): SV
       outer = svg`<path class="rc-breathe" d=${barOutline(cam, 1.2)} fill=${LIT.hi} opacity=${halo} filter=${`url(#${id('halo')})`} />`;
       break;
     case 'running':
-      inner = svg`${band(LIT.blue, 0.95)}${spot(zx, 26, LIT.hi, 'rc-pulse')}${spot(zx, 9, LIT.core, 'rc-pulse')}`;
+      // the light spreads a little along the diffuser either side of the zone, and beats there
+      inner = svg`<g class="rc-beat">${spot(zx, 34, LIT.blue, '', 0.55)}${spot(zx, 18, LIT.hi)}${spot(zx, 7, LIT.core)}</g>`;
       // at night the pulse lights the faceplate round it; by day it's lost in the daylight
       outer = v.dark
-        ? svg`<g transform=${local}><ellipse class="rc-pulse" cx=${f2(zx)} cy="0" rx="16" ry="5" fill=${LIT.hi} opacity=${halo}
-            filter=${`url(#${id('halo-mm')})`} /></g>
-            <path d=${barOutline(cam, 1.2)} fill=${LIT.hi} opacity=${halo * 0.6} filter=${`url(#${id('halo')})`} />`
+        ? svg`<g transform=${local}><ellipse class="rc-beat" cx=${f2(zx)} cy="0" rx="16" ry="5" fill=${LIT.hi} opacity=${halo}
+            filter=${`url(#${id('halo-mm')})`} /></g>`
         : svg``;
       break;
     case 'paused':
@@ -252,6 +253,11 @@ export const controllerStageStyles = `
   @keyframes rc-breathe {
     0%, 100% { opacity: 0.22; }
     50% { opacity: 0.9; }
+  }
+  .rc-beat { animation: rc-beat 1.6s ease-in-out infinite; }
+  @keyframes rc-beat {
+    0%, 100% { opacity: 0.18; }
+    50% { opacity: 1; }
   }
   .rc-pulse { animation: rc-pulse 1.5s ease-in-out infinite; }
   @keyframes rc-pulse {
