@@ -96,5 +96,5 @@ jobs:
         run: |
           args=(--verify-tag --title "$TAG" --generate-notes --latest)
           if [ -n "$NOTES" ]; then args+=(--notes "$NOTES"); fi
-          gh release create "$TAG" dist/ha-animated-appliances.js "${args[@]}"
+          gh release create "$TAG" dist/ha-animated-appliances.js THIRD-PARTY-LICENSES.md "${args[@]}"
           echo "### Released [$TAG]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG)" >> "$GITHUB_STEP_SUMMARY"

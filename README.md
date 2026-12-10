@@ -1,6 +1,6 @@
 # Animated Appliances for Home Assistant
 
-True-to-life, animated dashboard cards for specific devices. Each card draws the real product: its shape, materials, display and indicator lights. The drawing moves with the device's live state: mist rising from the humidifier, warm air leaving the dehumidifier, the Dyson loop turning as it oscillates, the meter's test LED pulsing at the actual load, the TV screen powering on, the heat alarm's LED flashing, the Nest Protect's light ring pulsing as it warns, the water valve's lever turning, the Wall Connector's light bar streaming as the car charges, the walking pad's belt running at the treadmill's speed, the X1-Carbon's toolhead tracing each layer as its bed drops, the resin printer's platform rising from the vat under the UV light's glow, sound rippling across the sideboard from a Sonos speaker as its status light shows, warm air rising off the Xbox's vent as its logo glows, the sprinkler controller's light bar pulsing over the zone that's watering, the scale's display playing each weigh-in, a puddle spreading round the leak sensor, and a lock's thumbturn turning as it locks.
+True-to-life, animated dashboard cards for specific devices. Each card draws the real product: its shape, materials, display and indicator lights. The drawing moves with the device's live state: mist rising from the humidifier, warm air leaving the dehumidifier, the Dyson loop turning as it oscillates, the meter's test LED pulsing at the actual load, the TV screen powering on, the heat alarm's LED flashing, the Nest Protect's light ring pulsing as it warns, the water valve's lever turning, the Wall Connector's light bar streaming as the car charges, the walking pad's belt running at the treadmill's speed, the X1-Carbon's toolhead tracing each layer as its bed drops, the resin printer's platform rising from the vat under the UV light's glow, sound rippling across the sideboard from a Sonos speaker as its status light shows, warm air rising off the Xbox's vent as its logo glows, the sprinkler controller's light bar pulsing over the zone that's watering, the scale's display playing each weigh-in, a puddle spreading round the leak sensor, a standing desk's legs telescoping as it rises, a garage door rolling up as its opener's light comes on, and a lock's thumbturn turning as it locks.
 
 ![All cards, dark theme](docs/screenshots/showcase-dark.png)
 
@@ -25,15 +25,17 @@ True-to-life, animated dashboard cards for specific devices. Each card draws the
 | `custom:sonos-era-300-card` | Sonos Era 300, white or black | Home Assistant **Sonos** (core) | A 3D model on a sideboard: rings spread across the wood and arcs rise off the top from the up-firing drivers while it plays, the status light, the voice light; the domed front with its racetrack grille and the touch panel's groove as on the real speaker |
 | `custom:xbox-series-x-card` | Xbox Series X (another Xbox works too, drawn as a Series X) | Home Assistant **Xbox** (core) | A 3D model on a sideboard: the Xbox logo on the power button lit while it's on, warm air rising off the top's vent, more of it in a game; the dished vent with the green inside its middle holes as on the real console; what's running beside it, with its art and your progress in it |
 | `custom:rachio-3-card` | Rachio 3 smart sprinkler controller, 8 or 16 zones (an earlier Rachio works too, drawn as a Rachio 3) | Home Assistant **Rachio** (core) | A 3D model on the garage wall the Wall Connector hangs on: its light bar lit as the controller lights it, a pulse over the number of the zone that's watering, a light bouncing along it while paused, splashes of light for a rain delay; the zone watering beside it, with how long it's been watering or has left |
+| `custom:standing-desk-card` | UPLIFT V2 2-leg standing desk with a DeskUp Pro (RJ12) controller | Home Assistant **ESPHome** (core), with the [DeskUp Pro firmware](https://github.com/kedube/DeskUp-Pro-Controller-RJ12) | A 3D model of the desk in your desktop's colour and size: the 3-stage legs telescope as it rises, smoothed to the desk's real speed; a copy of UPLIFT's Advanced keypad with its height display and memory presets; a height scale you drag to pick where it stops |
+| `custom:garage-door-card` | Any garage door opener: ratgdo or Konnected blaQ, Chamberlain or LiftMaster on MyQ, or any garage door, with its camera | Home Assistant **ESPHome** (core), MyQ (`myq`), or any `cover` | The door, drawn in your door's style and colour, rolls up and down with yours and stops where it does; the garage lights up with the opener's light; Stop, the light, the camera's snapshots and live view with hold-to-talk, and chips for an obstruction, motion and vehicles |
 | `custom:door-lock-card` | Level Lock Pro or Lock+, Schlage Encode Plus (Century or Camelot), or any lock as a generic deadbolt | Any `lock` entity: **Matter**, **Schlage** (core), Z-Wave JS… | The thumbturn or key plug turns on a spring and lands with a jolt and a glint, the status ring and the keypad's lock key change colour, a jam shakes; or your own pictures for each state |
 
-Every card adapts to light and dark themes and honours the system's reduce-motion setting. The appliance cards switch to a side-by-side layout when they are wide, and stop animating while they are off screen or the tab is hidden; the door lock card has layouts of its own (vertical, horizontal, compact).
+Every card adapts to light and dark themes and honours the system's reduce-motion setting (the standing desk has no animation of its own to reduce: it moves only as your desk does). The appliance cards switch to a side-by-side layout when they are wide, and stop animating while they are off screen or the tab is hidden; the door lock card has layouts of its own (vertical, horizontal, compact), and the garage door card a compact one.
 
 ## Install
 
 The cards are a single JavaScript file that runs in your browser, so installing them doesn't need a Home Assistant restart. Each card also needs the integration for its device (see the table above).
 
-Using the separate Door Lock Card? It's part of Animated Appliances now: see [Moving from Door Lock Card](#moving-from-door-lock-card).
+Using the separate Door Lock Card or Standing Desk Card, or the MyQ integration's door card? They're part of Animated Appliances now: see [Moving from Door Lock Card](#moving-from-door-lock-card), [Moving from Standing Desk Card](#moving-from-standing-desk-card) and [Moving from the MyQ door card](#moving-from-the-myq-door-card).
 
 ### From Home Assistant (2026.11 and newer)
 
@@ -95,11 +97,11 @@ lovelace:
 
 If the card finds a matching device it binds to it; otherwise the preview shows a simulated device. The visual editor has a device picker and optional entity overrides.
 
-Every card finds its entities from **one device**, using the integration's own entity keys, so renamed entity IDs still work. You only need `entities:` overrides for template or YAML entities.
+Every card finds its entities from **one device**, using the integration's own entity keys, so renamed entity IDs still work. You only need `entities:` overrides for template or YAML entities. Two cards go by other things: the standing desk by the entity IDs its controller's firmware gives them, so renamed ones need overrides, and the garage door by the names of the opener's entities (MyQ's by their keys), with its camera also found in the door's area.
 
 ### Options shared by every card
 
-The door lock card has its own set of options instead; see [Door locks](#door-locks-level-lock-pro-schlage-encode-plus-any-lock).
+The standing desk, garage door and door lock cards have their own sets of options instead; see [Standing desk](#standing-desk-uplift-v2-with-a-deskup-pro-controller), [Garage doors](#garage-doors-ratgdo-konnected-blaq-myq-any-garage-door) and [Door locks](#door-locks-level-lock-pro-schlage-encode-plus-any-lock).
 
 | Option | Default | Description |
 | --- | --- | --- |
@@ -622,6 +624,195 @@ duration: 15    # optional: the minutes a zone waters when started from the card
 * **1st generation:** a Rachio Iro can't pause, so the card leaves **Pause** out.
 * **Roles:** `online` (*Connectivity*), `rain`, `standby`, `rain_delay`. The zones and schedules are found on their own, by their attributes.
 
+### Standing desk (UPLIFT V2 with a DeskUp Pro controller)
+
+![Standing desk card: a bamboo desktop on a black UPLIFT V2 frame, with the height scale and the keypad, light theme](docs/screenshots/standing-desk.png)
+
+```yaml
+type: custom:standing-desk-card
+device: <the DeskUp Pro from the ESPHome integration>    # auto-detected
+presets: 4
+desktop_color: bamboo
+frame_color: black
+```
+
+This card was the separate Standing Desk Card. It keeps its name (`custom:standing-desk-card`) and its options, so cards made with Standing Desk Card work unchanged. It has its own options instead of the ones the other cards share; `device`, `name`, `entities` and `demo` work as they do there.
+
+* **Controller:** a DeskUp Pro (RJ12) running the [DeskUp Pro firmware](https://github.com/kedube/DeskUp-Pro-Controller-RJ12), added to Home Assistant through the **ESPHome** integration. Without `device`, the card takes the first DeskUp Pro it finds.
+* **The picture:** a 3D model drawn with WebGL in your browser, following UPLIFT's published V2 2-leg frame and keypad spec sheets. The 3-stage legs telescope as the desk rises, and between Home Assistant's updates the movement is smoothed to the desk's real speed. Without WebGL the keypad still works, but the 3D view is hidden.
+* **Your desk:** desktop presets (bamboo, walnut, oak and more) or any colour with a laminate, wood-grain or bamboo surface, at your desktop's width, depth and thickness; the frame in black, white, gray, industrial or any colour.
+* **The keypad:** a copy of UPLIFT's Advanced keypad: the live height display, ▲ and ▼, 2, 3 or 4 memory presets to match your controller, and M.
+* **Exact heights:** drag the height scale beside the desk and an outline shows where the desktop will stop, or tap the display and type a height.
+* **Units:** inches or centimetres, following Home Assistant's unit system unless `unit` is set.
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `device` | first DeskUp Pro found | Device ID of the controller. |
+| `presets` | `4` | Memory presets your controller supports: `2`, `3` or `4`. |
+| `name` | — | Title shown above the desk. |
+| `unit` | `auto` | `auto` (follows Home Assistant's unit system), `in` or `cm`. |
+| `desktop_color` | `bamboo` | `bamboo`, `dark-bamboo`, `walnut`, `dark-walnut`, `oak`, `maple`, `rubberwood`, `cherry`, `white`, `gray`, `black`, or a hex color in quotes, such as `"#2f5d50"`. Without quotes, YAML reads `#` as the start of a comment and the card shows an error. |
+| `desktop_finish` | from the preset | Surface for hex colors: `laminate`, `wood` or `bamboo`. |
+| `desktop_width` | `60` | Width in inches, or with a unit: `"152cm"`. |
+| `desktop_depth` | `30` | Depth in inches, or with a unit. Depths under 27″ use UPLIFT's shorter feet. |
+| `desktop_thickness` | `1` | Thickness in inches, or with a unit. |
+| `frame_color` | `black` | `black`, `white`, `gray`, `industrial`, or a hex color in quotes. |
+| `frame_finish` | from the preset | `powder` (powder coat) or `metallic`. |
+| `keypad_color` | `black` | `black`, `white` or `gray`. |
+| `keypad_side` | `right` | Which end of the desk the keypad is mounted on: `left` or `right`. |
+| `show_scale` | `true` | Show the draggable height scale. |
+| `allow_preset_save` | `true` | Allow saving presets with M. Turn it off to stop presets from being overwritten from the dashboard. |
+| `show_idle` | `false` | Show the controller's idle timer under the keypad. |
+| `hold_repeat_ms` | `250` | How often a nudge is sent while ▲/▼ is held. |
+| `entities` | — | Per-role entity overrides (below). |
+| `demo` | `false` | A simulated DeskUp Pro instead of a real one. The card picker shows one when there's no desk yet. |
+
+The card finds the controller's entities by the entity IDs the DeskUp Pro firmware gives them, such as `number.deskup_pro_controller_desk_height`: any device name in front works, as long as the end is the firmware's. If you renamed any entity IDs, map them under `entities`:
+
+```yaml
+type: custom:standing-desk-card
+entities:
+  height: number.my_desk_target
+  stop: button.my_desk_halt
+```
+
+| Role | DeskUp Pro entity |
+| --- | --- |
+| `height` | Desk Height (number; this is how exact heights are set) |
+| `height_sensor` | Desk Height (sensor; used if the number is missing) |
+| `status` | Desk Status (Raising / Lowering / Idle) |
+| `nudge_up`, `nudge_down`, `stop` | Desk Nudge Up, Desk Nudge Down, Desk Stop |
+| `min_height`, `max_height` | Min Height, Max Height (these set the scale's range) |
+| `preset_1` … `preset_4` | Desk M1 … Desk M4 |
+| `save_preset_1` … `save_preset_4` | Set Desk M1 … Set Desk M4 |
+| `preset_1_height` … `preset_4_height` | Desk M1 Height … Desk M4 Height |
+| `idle_time` | Idle Time |
+
+| Control | What it does |
+| --- | --- |
+| ▲ / ▼ tap | Nudges the desk (about 1 cm). |
+| ▲ / ▼ hold | Keeps sending nudges, then Stop when you let go. If the connection drops mid-hold, the nudges stop arriving and the desk stops by itself. A hold also ends if the desk goes offline, the browser window loses focus, or it lasts 20 seconds. |
+| 1–4 | Moves to that memory preset. |
+| M, then 1–4 | Saves the current height to that preset (within 4 seconds). The display shows `S-` and then `S-1`, like the real keypad. |
+| Any key while the desk is moving to a preset or target | Stops the desk. |
+| Tap the display | Type a height and press **Go**. |
+| Drag (or tap) the height scale | Pick a height. An outline shows where the desktop will stop, and the desk moves when you let go. With the keyboard, focus the scale, use the arrow keys, Page Up/Down or Home/End (lowest/highest), then press Enter. |
+| Numbered markers on the scale | Show where your presets are. Tap one to go there. |
+
+* **Set the travel range.** The scale runs between the controller's **Min Height** and **Max Height** settings, kept within the Desk Height number's own limits (Home Assistant rejects heights outside them). For an UPLIFT V2 with a 1″ desktop, the physical range is 25.3–50.9″ (64.3–129.3 cm).
+* **Presets only nudge the desk?** UPLIFT control boxes can be set to Constant-Touch memory mode, where a preset only moves the desk while the button is held. Switch to One-Touch mode using UPLIFT's [control box programming guide](https://checkout.upliftdesk.com/content/Programming-UPLIFT-Control-Box-R01.pdf).
+* **Height off by a millimetre or two?** Adjust **Offset Up by** and **Offset Down by** in the controller's configuration.
+
+#### Moving from Standing Desk Card
+
+Standing Desk Card is now part of Animated Appliances, and new versions come out here.
+
+1. Install Animated Appliances ([above](#install)).
+2. Remove Standing Desk Card: in the Marketplace or HACS open **Standing Desk Card** and select **Uninstall**, or, if you copied it by hand, delete its entry (`/local/standing-desk-card.js`) under **Settings → Dashboards → ⋮ → Resources**.
+3. Reload your browser.
+
+Your cards keep working as they are. If both are still installed, the one that loads first is used and the browser console says that `custom:standing-desk-card` is already defined.
+
+### Garage doors (ratgdo, Konnected blaQ, MyQ, any garage door)
+
+![Garage door cards: a ratgdo door 40 % open with its light on, a MyQ carriage-house door in walnut, and a compact card, dark theme](docs/screenshots/garage-door.png)
+
+```yaml
+# ratgdo or Konnected blaQ on ESPHome. The light, the remote lock, the sensors
+# and the camera in the same area are found on their own.
+type: custom:garage-door-card
+entity: cover.garage_door
+```
+
+```yaml
+# A MyQ door, drawn as a double carriage-house door in walnut, that moves only after a second tap
+type: custom:garage-door-card
+entity: cover.detached_garage
+confirm: true
+appearance:
+  width: double
+  style: carriage
+  color: walnut
+  windows: arched
+  trim: charcoal
+```
+
+```yaml
+# Compact row for a dashboard sidebar, with another camera and no light button
+type: custom:garage-door-card
+entity: cover.shop_door
+compact: true
+camera: camera.driveway
+light: none
+```
+
+This card was the MyQ integration's dashboard door card, made to work with any garage door. It takes the door's `cover` and finds the rest from the cover's device: the opener's light, the remote lockout, the obstruction, motion and vehicle sensors, the cycle count and a camera. It has its own options instead of the ones the other cards share.
+
+* **Openers:**
+  * **ratgdo** on its ESPHome firmware: *Light*, *Lock remotes*, *Obstruction*, *Motion*, *Motor*, *Button* and *Openings*; a ratgdo32 disco's *Vehicle detected*, *Vehicle arriving* and *Vehicle leaving*; and *Query status*, which **Check now** presses.
+  * **Konnected blaQ** (GDO blaQ) on its ESPHome firmware: *Garage Light*, *Lock*, *Obstruction*, *Motion*, *Motor*, *Wall Button* and *Garage Openings*.
+  * **MyQ** (Chamberlain and LiftMaster openers, through the MyQ integration): *Disable remotes* (or *Remotes disabled* where it can't be changed), *Fault*, *Safety sensor alignment* (as the obstruction), *Backup battery*, *Door cycles*, and the MyQ camera linked to the opener. MyQ says when a door stopped partway but not how far, so the card draws it partly open and says *Partly open*.
+  * **Any other garage door or gate** (a `cover` from Tailwind, Meross, a Shelly, a template…): the card finds a light, a lock and sensors on the same device by their names. Name anything else under `entities`.
+* **The picture:** your door: single or double width; raised panel, long panel, shaker, carriage house, farmhouse, flush, plank or full-view glass; painted, aluminum or wood-look colours, or any colour; windows, glass, decorative handles and hinges, and trim. Set it in the card editor's **Customize** section, with a preview you can open and light. The door rolls up and down as yours does and stops where it does, at the position the opener reports when it reports one (ratgdo and blaQ do), and the garage behind it lights up while the opener's light is on.
+* **Controls:** **Open** and **Close**. While a door that can stop is moving, **Stop** takes the place of the button for the way it's going. A door stopped partway can still open the rest of the way. The bulb button turns the opener's light on and off. With `confirm: true`, Open and Close move the door only after a second tap within 4 seconds; Stop never waits.
+* **Status:** the state (*Opening*, *40% open*, *Partly open*…), and how long the door has been open or when it last changed. After `open_warning` minutes open (30 unless set), the door gets an amber outline.
+* **Chips:** *Obstruction*, *Remotes disabled*, a fault (with MyQ's fault codes), the backup battery (amber when MyQ reports it bad or disconnected), *Vehicle arriving*, *Vehicle leaving* or *Vehicle parked*, and *Motion*, each while it applies. Tap one for its entity.
+* **Camera:** a camera on the opener's own device, one linked to it (MyQ links its cameras to their opener), or else the only camera in the door's area. Name another with `camera`, or set `camera: none`. The camera button on the picture swaps the door for the camera's snapshots, every 10 seconds (30 for a MyQ camera, whose cloud caches them) or every `camera_refresh` seconds, and **Live** plays its live video in Home Assistant's own player. The card remembers, in each browser, which view you left each door on. When a door stops moving, a fresh snapshot pops up in the corner of the picture for 20 seconds, so you can see where it ended up; tap it for the camera. Snapshots load only while the card is on screen.
+* **Talk:** with `talk: true`, or on its own for a MyQ camera with *Enable microphone* and *Mute microphone* buttons, the live view gets **Hold to talk**: hold it and speak, up to 30 seconds a press. It needs a camera whose live view uses WebRTC and takes sound back, Home Assistant opened over HTTPS, and your permission to use the microphone.
+* **Details:** each entity the card found, with its state (tap one to open it), and **Recent activity**: the door's changes over the last 7 days from the logbook, with what moved it when Home Assistant knows. **Check now** asks the opener for its state (ratgdo's *Query status*) or has the integration read it again. ESPHome and other integrations that push their state have nothing to read again, so it's left out for them unless there's a query button.
+* **Compact:** `compact: true` makes a short row, with the door beside its controls. It shows only the button the door needs next (with Stop while a door that can stop is moving), and the camera button beside the name opens Home Assistant's camera dialog.
+* **Simulated door:** with no garage door in Home Assistant, the card picker shows a simulated ratgdo with its camera (`demo: true`); `demo: myq` simulates a MyQ opener.
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `entity` | **required** | A `cover.*` entity. Or use `device` (a device registry ID) and the card takes that device's garage door. |
+| `name` | device name | Card title. |
+| `camera` | auto | A `camera.*` entity, or `none` for no camera. |
+| `light` | auto | A `light` or `switch` for the bulb button to turn on and off, or `none` for no button. |
+| `talk` | auto | `true` adds **Hold to talk** to the camera's live view, `false` leaves it out. On by default only for MyQ cameras that talk. |
+| `compact` | `false` | A short row, with the door beside its controls. |
+| `confirm` | `false` | Open and Close move the door only after a second tap. |
+| `open_warning` | `30` | Minutes before an open door gets an amber outline; `0` turns it off. |
+| `camera_refresh` | `10` (MyQ: `30`) | Seconds between camera snapshots. |
+| `appearance` | a white raised-panel door | The door's look (below). The card editor's **Customize** section sets it. |
+| `entities` | — | Per-role overrides (below). `none` leaves a role out. |
+| `demo` | `false` | A simulated door: `true` for a ratgdo with its camera, `myq` for a MyQ opener. |
+
+`appearance` keys, all optional:
+
+| Key | Default | Values |
+| --- | --- | --- |
+| `width` | `single` | `single`, `double`. |
+| `style` | `traditional` | `traditional` (raised panel), `long_panel`, `shaker`, `carriage` (carriage house), `farmhouse`, `modern` (flush), `plank`, `glass` (full-view glass). |
+| `color` | `white` | Painted: `white`, `almond`, `sandstone`, `clay`, `gray`, `charcoal`, `black`, `brown`, `bronze`, `green`, `navy`, `red`. Metal: `aluminum`. Wood look: `light_oak`, `cedar`, `walnut`, `mahogany`, `espresso`, `driftwood`. Or a hex color in quotes, such as `"#7a8590"`. |
+| `windows` | `none` | `none`, `plain`, `grid` or `arched` on the panel styles; `none`, `plain` or `side` on `modern` and `plank`. A full-view glass door is all window. |
+| `glass` | `tinted` | `tinted`, `clear`, `frosted`. |
+| `hardware` | `true` | Decorative handles and hinges, on `carriage` and `farmhouse` doors. |
+| `trim` | `white` | One of the painted colors, or a hex color in quotes. |
+
+**Roles** for `entities`: `light`, `remotes` (a lock, locked while the remotes are off, or a switch, on while they're off), `remotes_state` (a binary sensor that only shows it), `obstruction`, `motion`, `motor`, `wall_button`, `openings`, `fault`, `battery_backup`, `vehicle`, `vehicle_arriving`, `vehicle_leaving`, `query` (a button that asks the opener for its state), `talk_on` and `talk_off` (buttons pressed before and after talking), `camera`. The cover is the card's own `entity`.
+
+```yaml
+type: custom:garage-door-card
+entity: cover.garage_door
+entities:
+  obstruction: binary_sensor.garage_photo_eye
+  motion: none
+```
+
+#### Moving from the MyQ door card
+
+The MyQ integration's dashboard door card is this card now. The integration itself (the sign-in, the door's entities and the cameras) isn't part of Animated Appliances: MyQ doors still need it.
+
+1. Install Animated Appliances ([above](#install)).
+2. In each card, change `type: custom:myq-door-card` to `type: custom:garage-door-card`. `entity` and `compact` work as they are.
+3. Set each door's look again in the card editor's **Customize** section. The MyQ card kept it in the integration, shared by every viewer; this card keeps it in the card's `appearance`.
+4. The integration's **Confirm before opening or closing** and **Highlight doors left open** settings are now each card's `confirm` and `open_warning`.
+
+While the MyQ integration is installed, it loads its own door card on every page, so `custom:myq-door-card` stays its card: that's why step 2 changes the type. Animated Appliances takes that name only when nothing else has it.
+
+Talking through a MyQ camera built into an opener (a TC camera) went through the integration's speaker, which this card doesn't use: its live view works, without **Hold to talk**. The integration's live view card (`custom:myq-live-card`) isn't part of Animated Appliances.
+
 ### Door locks (Level Lock Pro, Schlage Encode Plus, any lock)
 
 ![Door lock cards: Level Lock Pro and Schlage Encode Plus, dark theme](docs/screenshots/door-lock.png)
@@ -793,7 +984,7 @@ The demo page runs every card against a simulated Home Assistant that copies eac
 | `npm run build` | Bundle `src/` into `dist/ha-animated-appliances.js` |
 | `npm run watch` | Rebuild on change |
 | `npm run typecheck` | TypeScript, strict |
-| `npm test` | Tests for the release-numbering rules |
+| `npm test` | Unit tests (`test/`): the standing desk's entities, keypad, scale, units and editor; the garage door's entity discovery; and the release-numbering rules |
 | `npm run check` | Typecheck + tests + build + headless smoke test of every card |
 | `npm run shots -- --card=levoit --theme=dark --width=440 --out=x.png` | Screenshot one card |
 | `node scripts/trace.mjs --device=tv --ref=photo.png --out=x.png` | Lay a drawing over its reference product photo to check the outline lines up |
@@ -811,10 +1002,10 @@ The workflow builds and tests the cards with the new number, commits the version
 
 `node scripts/version.mjs next minor` previews the next number without changing anything. npm only accepts three-part versions, so `package.json` stores 1.00 as `1.0.0` and 1.07 as `1.7.0`; the build, tags and releases use the two-digit form.
 
-Layout: `src/shared/` holds the card base (entity discovery, optimistic updates, animation loop, particle engine, controls), and `src/cards/<device>/` holds each device's `render.ts` (SVG drawing), `card.ts` (logic) and `fixture.ts` (simulated device). The door lock card in `src/cards/lock/` is its own element, carried over from Door Lock Card, with its own `editor.ts`; its `render.ts` renders each lock pixel by pixel into a canvas. The Zooz valve, the Tesla Wall Connector, the VitalWalk walking pad, the two 3D printers, the Sonos speakers, the Xbox and the Rachio are 3D models ray-marched on the GPU (`gl.ts`, sharing `src/shared/space.ts` and `src/shared/gl-scene.ts`), with a `model.ts` of their measurements. The speakers and the Xbox share their room (the sideboard, the wall and the light) through `src/shared/room-glsl.ts`, and the Wall Connector and the Rachio their garage through `src/shared/garage-glsl.ts`.
+Layout: `src/shared/` holds the card base (entity discovery, optimistic updates, animation loop, particle engine, controls), and `src/cards/<device>/` holds each device's `render.ts` (SVG drawing), `card.ts` (logic) and `fixture.ts` (simulated device). The door lock card in `src/cards/lock/` is its own element, carried over from Door Lock Card, with its own `editor.ts`; its `render.ts` renders each lock pixel by pixel into a canvas. The standing desk (`src/cards/desk/`) and the garage door (`src/cards/garage/`) are their own elements too, with their own editors, carried over from Standing Desk Card and the MyQ integration's door card. The desk is a three.js model (`scene/`) with a Lit keypad. The garage door's `scene.ts` draws the door as layered SVG images, `discovery.ts` finds the opener's entities, `camera.ts` shows the camera and talks through it, and `i18n/` holds its strings in 14 languages. The Zooz valve, the Tesla Wall Connector, the VitalWalk walking pad, the two 3D printers, the Sonos speakers, the Xbox and the Rachio are 3D models ray-marched on the GPU (`gl.ts`, sharing `src/shared/space.ts` and `src/shared/gl-scene.ts`), with a `model.ts` of their measurements. The speakers and the Xbox share their room (the sideboard, the wall and the light) through `src/shared/room-glsl.ts`, and the Wall Connector and the Rachio their garage through `src/shared/garage-glsl.ts`.
 
 ## Notes
 
 * **How the drawings were made:** they are hand-built from product photos, manuals, regulatory filings and spec sheets. No product images are included.
-* **Trademarks:** product names and marks belong to their owners. This project isn't affiliated with Levoit, Govee, Dyson, Landis+Gyr, Honeywell, Itron, Samsung, National Grid, Leviton, Kidde, Google (Nest), Zooz, Withings, Aqara, Tesla, VitalWalk, Bambu Lab, ELEGOO, Sonos, Microsoft (Xbox), Rachio, Level Home or Allegion (Schlage).
-* **License:** AGPL-3.0.
+* **Trademarks:** product names and marks belong to their owners. This project isn't affiliated with Levoit, Govee, Dyson, Landis+Gyr, Honeywell, Itron, Samsung, National Grid, Leviton, Kidde, Google (Nest), Zooz, Withings, Aqara, Tesla, VitalWalk, Bambu Lab, ELEGOO, Sonos, Microsoft (Xbox), Rachio, Level Home, Allegion (Schlage), UPLIFT Desk, SmartHomeGuys (DeskUp), the Chamberlain Group (Chamberlain, LiftMaster, MyQ), ratgdo or Konnected. The standing desk uses no UPLIFT artwork or logos.
+* **License:** AGPL-3.0. The release file bundles three.js (MIT), Lit (BSD-3-Clause) and Material Design Icons (`@mdi/js`, Pictogrammers Free License); their licences are in [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md), which is attached to each release too.

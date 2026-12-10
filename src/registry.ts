@@ -19,6 +19,11 @@ import { XBOX_ACCOUNT_MODEL, XBOX_CONSOLE_MODELS, XboxSeriesXCard } from './card
 import { Rachio3Card } from './cards/rachio/card';
 import { DoorLockCard } from './cards/lock/card';
 import { DoorLockCardEditor } from './cards/lock/editor';
+import { KEYPAD_TYPE, StandingDeskCard } from './cards/desk/card';
+import { StandingDeskCardEditor } from './cards/desk/editor';
+import { StandingDeskKeypad } from './cards/desk/keypad-element';
+import { CARD_TYPE as GARAGE_TYPE, GarageDoorCard } from './cards/garage/card';
+import { GarageDoorCardEditor } from './cards/garage/editor';
 
 export interface CardDef {
   type: string;
@@ -27,6 +32,10 @@ export interface CardDef {
   description: string;
   /** The shared device editor's spec, or a card's own editor element. */
   editor: EditorSpec | CustomElementConstructor;
+  /** Other elements the card draws with (the desk's keypad). */
+  elements?: Record<string, CustomElementConstructor>;
+  /** Older names the card also answers to, left out of the card picker. */
+  aliases?: string[];
 }
 
 export const CARDS: CardDef[] = [
@@ -847,5 +856,24 @@ export const CARDS: CardDef[] = [
     description:
       'Animated smart lock: a Level Lock Pro or Lock+, Schlage Encode Plus (Century or Camelot) or generic deadbolt rendered in any finish, outside or inside, or your own pictures for each state.',
     editor: DoorLockCardEditor,
+  },
+  {
+    type: 'standing-desk-card',
+    ctor: StandingDeskCard,
+    name: 'Standing Desk',
+    description:
+      'A 3D standing desk (UPLIFT V2 frame) that moves with yours: raise, lower, type or drag to a height, and send it to memory presets, through a DeskUp Pro ESPHome controller.',
+    editor: StandingDeskCardEditor,
+    elements: { [KEYPAD_TYPE]: StandingDeskKeypad },
+  },
+  {
+    type: GARAGE_TYPE,
+    ctor: GarageDoorCard,
+    name: 'Garage Door',
+    description:
+      'A garage door that opens, closes and lights up with yours, with Stop, its camera (live view and hold-to-talk), and obstruction, motion and vehicle sensors: ratgdo or Konnected blaQ on ESPHome, MyQ, or any garage door cover.',
+    editor: GarageDoorCardEditor,
+    // The MyQ integration's own card, which this one replaces.
+    aliases: ['myq-door-card'],
   },
 ];

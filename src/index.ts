@@ -5,13 +5,23 @@ import { CARDS } from './registry';
 declare const __VERSION__: string;
 
 for (const card of CARDS) {
+  // Elements the card draws with go first, so the card finds them when it renders.
+  for (const [tag, ctor] of Object.entries(card.elements ?? {})) {
+    if (!customElements.get(tag)) customElements.define(tag, ctor);
+  }
   const existing = customElements.get(card.type);
   if (!existing) customElements.define(card.type, card.ctor);
   else if (existing !== card.ctor) {
-    // Another dashboard resource got there first (for door-lock-card, most likely the standalone Door Lock Card).
+    // Another dashboard resource got there first: most likely the card's old standalone release
+    // (Door Lock Card, Standing Desk Card), which is used until it's removed.
     console.warn(
       `[animated-appliances] custom:${card.type} is already defined by another dashboard resource, so that one is used. Remove it to use the card from Animated Appliances.`,
     );
+  }
+  // An older name (a card that moved here under a new one). A name is defined only once, and
+  // by one class, so each alias gets its own subclass; if something else has it, that stays.
+  for (const alias of card.aliases ?? []) {
+    if (!customElements.get(alias)) customElements.define(alias, class extends (card.ctor as typeof HTMLElement) {});
   }
   const editorTag = `${card.type}-editor`;
   if (typeof card.editor === 'function') {

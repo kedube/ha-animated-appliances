@@ -22,6 +22,8 @@ const builds = [
     entryPoints: ['src/index.ts'],
     outfile: 'dist/ha-animated-appliances.js',
     minify: !watch,
+    // Lit (BSD-3-Clause) and three.js (MIT) ask that their notices travel with the code.
+    legalComments: 'eof',
     banner: {
       js: `/*! ha-animated-appliances ${version} | AGPL-3.0-only | https://github.com/kedube/ha-animated-appliances */`,
     },

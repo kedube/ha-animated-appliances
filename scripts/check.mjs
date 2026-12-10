@@ -116,6 +116,153 @@ async function run(theme) {
       }
     }
 
+    /** Whether a WebGL canvas drew anything: copied small, enough of it is not transparent. */
+    const drew = (gl) => {
+      const c = document.createElement('canvas');
+      c.width = 64;
+      c.height = 64;
+      const g = c.getContext('2d');
+      g.drawImage(gl, 0, 0, 64, 64);
+      const d = g.getImageData(0, 0, 64, 64).data;
+      let n = 0;
+      for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n++;
+      return n > 200;
+    };
+
+    /**
+     * The standing desk (carried over from Standing Desk Card): its 3D desk draws, a memory key
+     * on the keypad sends the desk to that preset, and the scale's keys send a height.
+     */
+    async function checkDesk(card, res) {
+      const root = card.shadowRoot;
+      res.found = !root.querySelector('.setup') && !root.querySelector('.warning');
+      res.svg = !!(await until(() => root.querySelector('.scale svg .track'), 6000));
+      const canvas = await until(() => root.querySelector('.gl canvas'), 6000) && root.querySelector('.gl canvas');
+      res.canvas = !!canvas;
+      res.gl = !!canvas && (await until(() => drew(canvas), 6000));
+      const height = 'sensor.deskup_pro_controller_desk_height';
+      const status = 'sensor.deskup_pro_controller_desk_status';
+      const before = Number(hass.states[height]?.state);
+      const m2 = card.shadowRoot.querySelector('standing-desk-keypad')?.shadowRoot?.querySelector('button[aria-label="Memory 2"]');
+      if (!m2) {
+        res.problem = 'no Memory 2 key';
+        return;
+      }
+      m2.click();
+      res.clicked++;
+      if (!(await until(() => Number(hass.states[height].state) > before + 2, 8000))) {
+        res.problem = 'Memory 2 did not raise the desk';
+        return;
+      }
+      // Home picks the lowest height on the scale; Enter sends the desk there.
+      const scale = root.querySelector('.scale');
+      for (const key of ['Home', 'Enter']) scale.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+      res.clicked += 2;
+      if (!(await until(() => hass.states[status].state === 'Lowering', 6000))) res.problem = 'the scale did not send the desk down';
+    }
+
+    /**
+     * The garage door card (carried over from the MyQ card): the door picture loads, Open moves
+     * the door (Stop halts a door that can stop, partway), Close brings it back, the light switch
+     * works and lights the picture, the camera shows a picture, and Details lists the door's entities.
+     */
+    async function checkGarage(card, res) {
+      const root = card.shadowRoot;
+      res.found = !root.querySelector('.card-message');
+      const layers = () => [...root.querySelectorAll('.scene img')].filter((img) => !img.hidden);
+      res.svg = (await until(() => layers().length >= 4 && layers().every((img) => img.complete && img.naturalWidth > 0), 8000)) || false;
+      res.canvas = true;
+      const config = card._config ?? {};
+      const cover = config.entity ?? Object.values(hass.entities).find((e) => e.device_id === config.device && e.entity_id.startsWith('cover.'))?.entity_id;
+      if (!cover || !res.found) {
+        res.problem = 'no garage door';
+        return;
+      }
+      const state = () => hass.states[cover].state;
+      const press = async (action) => {
+        const button = root.querySelector(`.action[data-action="${action}"]:not([hidden])`);
+        if (!button || button.disabled) return false;
+        button.click();
+        // A card set to confirm asks for a second tap.
+        if (button.classList.contains('confirming')) button.click();
+        res.clicked++;
+        return true;
+      };
+      if (state() !== 'closed' && !(await until(() => state() === 'closed', 15000))) {
+        res.problem = `the door was ${state()}, not closed`;
+        return;
+      }
+      if (!(await press('open'))) {
+        res.problem = 'no Open button';
+        return;
+      }
+      if (!(await until(() => state() === 'opening', 5000))) {
+        res.problem = 'Open did not move the door';
+        return;
+      }
+      const stoppable = (hass.states[cover].attributes.supported_features & 8) !== 0;
+      if (stoppable) {
+        await until(() => Number(hass.states[cover].attributes.current_position) >= 15, 5000);
+        if (!(await press('stop'))) {
+          res.problem = 'a moving door that can stop showed no Stop';
+          return;
+        }
+        const partway = () => state() === 'open' && hass.states[cover].attributes.current_position < 100;
+        if (!(await until(partway, 4000))) {
+          res.problem = 'Stop did not stop the door';
+          return;
+        }
+        // A compact card shows the state beside the time; a full card on the picture.
+        const text = root.querySelector(card._config?.compact ? '.status-text' : '.pill span:last-child')?.textContent ?? '';
+        if (!(await until(() => /\d/.test(root.querySelector(card._config?.compact ? '.status-text' : '.pill span:last-child')?.textContent ?? ''), 2000))) {
+          res.problem = `a door stopped partway read "${text}", without how far open`;
+          return;
+        }
+      }
+      if (!(await press('close'))) {
+        res.problem = 'no Close button';
+        return;
+      }
+      if (!(await until(() => state() === 'closing' || state() === 'closed', 5000))) {
+        res.problem = 'Close did not move the door';
+        return;
+      }
+      if (stoppable && !(await until(() => state() === 'closed', 10000))) {
+        res.problem = 'the door never closed';
+        return;
+      }
+      const light = root.querySelector('.action.light:not([hidden])');
+      if (light) {
+        const id = Object.values(hass.entities).find((e) => e.device_id === hass.entities[cover].device_id && e.entity_id.startsWith('light.'))?.entity_id;
+        const was = hass.states[id]?.state;
+        light.click();
+        res.clicked++;
+        const lit = () => hass.states[id].state !== was && root.querySelector('.scene').classList.contains('lit') === (hass.states[id].state === 'on');
+        if (!(await until(lit, 4000))) res.problem = 'the light switch did not switch the light';
+      }
+      const camera = root.querySelector('.camera-toggle:not([hidden])');
+      if (camera && !card._config?.compact) {
+        // A camera fetches pictures only while it is on screen.
+        card.scrollIntoView({ block: 'center' });
+        await sleep(100);
+        camera.click();
+        res.clicked++;
+        if (!(await until(() => root.querySelector('.camera.has-image:not([hidden])'), 8000))) res.problem = 'the camera showed no picture';
+        root.querySelector('.camera-toggle').click();
+      }
+      root.querySelector('.details-toggle').click();
+      res.clicked++;
+      const rows = root.querySelectorAll('.detail-row').length;
+      if (rows < 5) res.problem = `Details listed ${rows} entities`;
+      root.querySelector('.details-toggle').click();
+      const check = root.querySelector('.check:not([hidden])');
+      if (check) {
+        check.click();
+        res.clicked++;
+        if (!(await until(() => root.querySelector('.check svg')?.dataset.icon === 'mdi:check', 4000))) res.problem = 'Check now did not check the door';
+      }
+    }
+
     const out = [];
     for (const card of document.querySelectorAll('#grid section > *')) {
       const root = card.shadowRoot;
@@ -126,19 +273,19 @@ async function run(theme) {
         out.push(res);
         continue;
       }
+      if (name === 'standing-desk-card') {
+        await checkDesk(card, res);
+        out.push(res);
+        continue;
+      }
+      if (name === 'garage-door-card') {
+        await checkGarage(card, res);
+        out.push(res);
+        continue;
+      }
       // A WebGL stage must have drawn something.
       const gl = root?.querySelector('canvas.vz-obj, canvas.wc-obj, canvas.vw-obj, canvas.bl-obj, canvas.el-obj, canvas.sn-obj, canvas.xb-obj, canvas.rc-obj');
-      if (gl) {
-        const c = document.createElement('canvas');
-        c.width = 64;
-        c.height = 64;
-        const g = c.getContext('2d');
-        g.drawImage(gl, 0, 0, 64, 64);
-        const d = g.getImageData(0, 0, 64, 64).data;
-        let n = 0;
-        for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n++;
-        res.gl = n > 200;
-      }
+      if (gl) res.gl = drew(gl);
       // Power off and on again.
       const power = root?.querySelector('button.power');
       if (power) {

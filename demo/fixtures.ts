@@ -17,6 +17,8 @@ import { saturnFixture } from '../src/cards/elegoo/fixture';
 import { SONOS_ERA_DEVICE, sonosFixture } from '../src/cards/sonos/fixture';
 import { xboxFixture } from '../src/cards/xbox/fixture';
 import { rachioFixture } from '../src/cards/rachio/fixture';
+import { deskFixture } from '../src/cards/desk/fixture';
+import { myqFixture, ratgdoFixture } from '../src/cards/garage/fixture';
 
 export interface DemoEntry {
   type: string;
@@ -28,6 +30,9 @@ export interface DemoEntry {
 const energy = energyFixture('electric');
 // One household for both Sonos cards: the One in the kitchen (the fixture's device), the Era 300 in the living room.
 const sonos = sonosFixture({ main: 'one', simulate: true });
+
+// Two garage door cards share the ratgdo: the full card and a compact one move together.
+const ratgdo = ratgdoFixture();
 
 const isoDaysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
 
@@ -67,4 +72,12 @@ export const DEMO_FIXTURES: DemoEntry[] = [
     fixture: schlageLockFixture(),
     config: { lock_style: 'century', finish: 'satin_nickel', show_buttons: true, confirm: 'unlock' },
   },
+  { type: 'standing-desk-card', fixture: deskFixture(), wide: true },
+  { type: 'garage-door-card', fixture: ratgdo, wide: true, config: { appearance: { width: 'double', windows: 'grid' } } },
+  {
+    type: 'garage-door-card',
+    fixture: myqFixture(),
+    config: { confirm: true, appearance: { style: 'carriage', color: 'walnut', windows: 'arched', trim: 'charcoal' } },
+  },
+  { type: 'garage-door-card', fixture: ratgdo, config: { compact: true, appearance: { width: 'double', windows: 'grid' } } },
 ];
