@@ -22,6 +22,8 @@ export interface DemoCtx {
   set(entityId: string, state?: string, attributes?: Record<string, any>): void;
   /** Seconds since the simulation started. */
   time: number;
+  /** Make a state look as if it has held for `ms` (the demo's hours passing in seconds). */
+  backdate?(entityId: string, ms: number): void;
 }
 
 export interface DemoFixture {
@@ -95,6 +97,7 @@ export class DemoHass {
       get: (id) => this.states[id],
       set: (id, state, attributes) => this.set(id, state, attributes),
       time: (Date.now() - this.t0) / 1000,
+      backdate: (id, ms) => this.backdate(id, ms),
     };
   }
 

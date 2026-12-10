@@ -24,6 +24,7 @@ import { StandingDeskCardEditor } from './cards/desk/editor';
 import { StandingDeskKeypad } from './cards/desk/keypad-element';
 import { CARD_TYPE as GARAGE_TYPE, GarageDoorCard } from './cards/garage/card';
 import { GarageDoorCardEditor } from './cards/garage/editor';
+import { DRYER_TYPE, GeDryerCard, GeWasherCard, WASHER_TYPE } from './cards/ge-laundry/card';
 
 export interface CardDef {
   type: string;
@@ -875,5 +876,87 @@ export const CARDS: CardDef[] = [
     editor: GarageDoorCardEditor,
     // The MyQ integration's own card, which this one replaces.
     aliases: ['myq-door-card'],
+  },
+  {
+    type: WASHER_TYPE,
+    ctor: GeWasherCard,
+    name: 'GE Front Load Washer',
+    description:
+      'A ray-traced GE GFW650 front-load smart washer (GE Home / SmartHQ integration) seen from the front: the clothes tumbling in the window as it fills, washes, rinses and spins, suds and water, the door locked, open or the load left inside, Tumble Care, its display and lights as the washer shows them, time left, cycle and options, SmartDispense, remote start, Sabbath mode and everything the integration reports.',
+    editor: {
+      integrations: ['ge_home'],
+      roles: [
+        { name: 'machine', label: 'Machine state', domain: ['sensor'] },
+        { name: 'cycle', label: 'Cycle', domain: ['sensor'] },
+        { name: 'sub', label: 'Sub-cycle', domain: ['sensor'] },
+        { name: 'remaining', label: 'Time remaining', domain: ['sensor'] },
+        { name: 'delay', label: 'Delay time remaining', domain: ['sensor'] },
+        { name: 'end', label: 'End of cycle', domain: ['binary_sensor'] },
+        { name: 'door', label: 'Door', domain: ['binary_sensor'] },
+        { name: 'lock', label: 'Door lock', domain: ['binary_sensor'] },
+        { name: 'remote', label: 'Remote start', domain: ['binary_sensor'] },
+        { name: 'start', label: 'Start cycle', domain: ['button'] },
+        { name: 'soil', label: 'Soil', domain: ['sensor'] },
+        { name: 'wash_temp', label: 'Wash temperature', domain: ['sensor'] },
+        { name: 'spin', label: 'Spin', domain: ['sensor'] },
+        { name: 'rinse', label: 'Rinse', domain: ['sensor'] },
+        { name: 'timesaver', label: 'Time Saver', domain: ['binary_sensor'] },
+        { name: 'powersteam', label: 'Power Steam', domain: ['binary_sensor'] },
+        { name: 'prewash', label: 'PreWash', domain: ['binary_sensor'] },
+        { name: 'tumblecare', label: 'Tumble Care', domain: ['binary_sensor'] },
+        { name: 'loads_left', label: 'SmartDispense loads left', domain: ['sensor'] },
+        { name: 'dispense_tank', label: 'SmartDispense tank', domain: ['sensor'] },
+        { name: 'tank', label: 'Bulk tank', domain: ['sensor'] },
+        { name: 'tank_selected', label: 'Tank selected', domain: ['sensor'] },
+        { name: 'sabbath', label: 'Sabbath mode', domain: ['switch'] },
+        { name: 'power', label: 'Power', domain: ['sensor'] },
+        { name: 'energy', label: 'Energy', domain: ['sensor'] },
+        { name: 'hot_water', label: 'Hot water', domain: ['sensor'] },
+        { name: 'cold_water', label: 'Cold water', domain: ['sensor'] },
+      ],
+      extra: [{ name: 'remind_after', selector: { number: { min: 0, max: 720, step: 5, mode: 'box', unit_of_measurement: 'min' } } }],
+      labels: { device: 'Washer', remind_after: 'Remind after' },
+      helpers: { remind_after: 'How long a finished load can sit before the card warns (30 min unless you say).' },
+    },
+  },
+  {
+    type: DRYER_TYPE,
+    ctor: GeDryerCard,
+    name: 'GE Front Load Dryer',
+    description:
+      'A ray-traced GE GFD65 front-load smart gas dryer (GE Home / SmartHQ integration) seen from the front: the clothes tumbling as they dry, steam, cool down, Wrinkle Care, the door open or the load left inside, its display and lights as the dryer shows them, time left, cycle, dryness and heat, a blocked vent, remote start, Sabbath mode and everything the integration reports.',
+    editor: {
+      integrations: ['ge_home'],
+      roles: [
+        { name: 'machine', label: 'Machine state', domain: ['sensor'] },
+        { name: 'cycle', label: 'Cycle', domain: ['sensor'] },
+        { name: 'sub', label: 'Sub-cycle', domain: ['sensor'] },
+        { name: 'remaining', label: 'Time remaining', domain: ['sensor'] },
+        { name: 'delay', label: 'Delay time remaining', domain: ['sensor'] },
+        { name: 'end', label: 'End of cycle', domain: ['binary_sensor'] },
+        { name: 'door', label: 'Door', domain: ['binary_sensor'] },
+        { name: 'remote', label: 'Remote start', domain: ['binary_sensor'] },
+        { name: 'start', label: 'Start cycle', domain: ['button'] },
+        { name: 'vent', label: 'Blocked vent', domain: ['binary_sensor'] },
+        { name: 'dryness_new', label: 'Dryness', domain: ['sensor'] },
+        { name: 'dryness', label: 'Dryness (older models)', domain: ['sensor'] },
+        { name: 'dry_temp_new', label: 'Temperature', domain: ['sensor'] },
+        { name: 'dry_temp', label: 'Temperature (older models)', domain: ['sensor'] },
+        { name: 'wrinkle', label: 'Wrinkle Care', domain: ['sensor'] },
+        { name: 'tumble', label: 'Tumble status', domain: ['sensor'] },
+        { name: 'ecodry', label: 'EcoDry', domain: ['sensor'] },
+        { name: 'sheets', label: 'Dryer sheets', domain: ['sensor'] },
+        { name: 'sheet_config', label: 'Dryer sheets a load', domain: ['sensor'] },
+        { name: 'washerlink', label: 'Washer Link', domain: ['binary_sensor'] },
+        { name: 'level_disabled', label: 'Level sensor disabled', domain: ['binary_sensor'] },
+        { name: 'sabbath', label: 'Sabbath mode', domain: ['switch'] },
+        { name: 'power', label: 'Power', domain: ['sensor'] },
+        { name: 'energy', label: 'Energy', domain: ['sensor'] },
+        { name: 'gas', label: 'Gas', domain: ['sensor'] },
+      ],
+      extra: [{ name: 'remind_after', selector: { number: { min: 0, max: 720, step: 5, mode: 'box', unit_of_measurement: 'min' } } }],
+      labels: { device: 'Dryer', remind_after: 'Remind after' },
+      helpers: { remind_after: 'How long a finished load can sit before the card warns (30 min unless you say).' },
+    },
   },
 ];

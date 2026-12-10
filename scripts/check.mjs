@@ -284,7 +284,7 @@ async function run(theme) {
         continue;
       }
       // A WebGL stage must have drawn something.
-      const gl = root?.querySelector('canvas.vz-obj, canvas.wc-obj, canvas.vw-obj, canvas.bl-obj, canvas.el-obj, canvas.sn-obj, canvas.xb-obj, canvas.rc-obj');
+      const gl = root?.querySelector('canvas.vz-obj, canvas.wc-obj, canvas.vw-obj, canvas.bl-obj, canvas.el-obj, canvas.sn-obj, canvas.xb-obj, canvas.rc-obj, canvas.ge-body');
       if (gl) res.gl = drew(gl);
       // Power off and on again.
       const power = root?.querySelector('button.power');

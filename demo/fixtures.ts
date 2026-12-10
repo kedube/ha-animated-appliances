@@ -19,6 +19,7 @@ import { xboxFixture } from '../src/cards/xbox/fixture';
 import { rachioFixture } from '../src/cards/rachio/fixture';
 import { deskFixture } from '../src/cards/desk/fixture';
 import { myqFixture, ratgdoFixture } from '../src/cards/garage/fixture';
+import { dryerFixture, washerFixture } from '../src/cards/ge-laundry/fixture';
 
 export interface DemoEntry {
   type: string;
@@ -80,4 +81,6 @@ export const DEMO_FIXTURES: DemoEntry[] = [
     config: { confirm: true, appearance: { style: 'carriage', color: 'walnut', windows: 'arched', trim: 'charcoal' } },
   },
   { type: 'garage-door-card', fixture: ratgdo, config: { compact: true, appearance: { width: 'double', windows: 'grid' } } },
+  { type: 'ge-gfw650-washer-card', fixture: washerFixture() },
+  { type: 'ge-gfd65-dryer-card', fixture: dryerFixture() },
 ];

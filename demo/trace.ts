@@ -36,6 +36,13 @@ import { STAGE_CAM as XB_CAM, VB as XBVB, XBOX_REFS } from '../src/cards/xbox/mo
 import { drawScene as drawRc, type SceneState as RcState } from '../src/cards/rachio/gl';
 import { controllerStageStyles, renderController, type ControllerView } from '../src/cards/rachio/render';
 import { RACHIO_REFS, STAGE_CAM as RC_CAM, VB as RCVB } from '../src/cards/rachio/model';
+import { drawScene as drawGe, type SceneState as GeState } from '../src/cards/ge-laundry/gl';
+import { LAUNDRY_REFS, STAGE_CAMS as GE_CAMS, VB as GEVB, type Kind as GeKind } from '../src/cards/ge-laundry/model';
+import { Tumbler } from '../src/cards/ge-laundry/tumble';
+import { laundryStageStyles, renderLaundry } from '../src/cards/ge-laundry/render';
+import { displayView } from '../src/cards/ge-laundry/display';
+import { interpret } from '../src/cards/ge-laundry/state';
+import { project } from '../src/shared/space';
 
 const params = new URLSearchParams(location.search);
 const device = params.get('device') ?? 'levoit';
@@ -293,6 +300,28 @@ table.rachio = () => {
   return [html`<canvas id="r3d" width=${ref.w} height=${ref.h}></canvas>${top}`, ref];
 };
 
+// The GE washer and dryer are 3D models too (device ge-washer or ge-dryer): state.trace names a
+// reference in LAUNDRY_REFS (or `stage`, the card's own view); state.cam (with state.w/state.h) is a
+// free camera. state.door (degrees open), state.load (garments, 0 for none), state.water (mm above
+// the axis), state.suds, state.wet, state.steam, state.lamp (0–1), state.spin (seconds of tumbling
+// before the picture), state.dark; state.layers ('backdrop,drum,body,door' by default) picks layers.
+// state.print lays the console's print, the knob's pointer and the display over it (the card's SVG),
+// for state.machine, state.cycle and state.left (minutes), to check them against GE's pictures.
+const geKind: GeKind | undefined = device === 'ge-washer' ? 'washer' : device === 'ge-dryer' ? 'dryer' : undefined;
+if (geKind && state.cam) LAUNDRY_REFS.cam = { kind: geKind, w: state.w ?? 1200, h: state.h ?? 1250, cam: makeCamera(state.cam) };
+for (const id of ['ge-washer', 'ge-dryer']) {
+  table[id] = () => {
+    const k = state.trace ?? 'stage';
+    const dens = Number(state.density ?? 3);
+    const ref = k === 'stage' ? { w: GEVB[0] * dens, h: GEVB[1] * dens } : LAUNDRY_REFS[k];
+    const css = document.createElement('style');
+    css.textContent = `#host { position: relative; }
+      #host canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }`;
+    document.head.appendChild(css);
+    return [html`<canvas id="ge3d" width=${ref.w} height=${ref.h}></canvas>`, ref];
+  };
+}
+
 const [tpl, ref] = table[device]();
 host.style.width = `${ref.w}px`;
 host.style.height = `${ref.h}px`;
@@ -444,6 +473,74 @@ if (device === 'rachio') {
   }
   document.body.dataset.ms = String(Math.round(performance.now() - t0));
 }
+if (geKind) {
+  const k = state.trace ?? 'stage';
+  const cv = host.querySelector('#ge3d') as HTMLCanvasElement;
+  const g = cv.getContext('2d')!;
+  const tb = new Tumbler(geKind, Number(state.load ?? 9));
+  const water = state.water === undefined ? undefined : Number(state.water);
+  for (let i = 0; i < Number(state.spin ?? 0) * 60; i++) tb.step(1 / 60, { omega: Number(state.omega ?? 5.2), water, doorShut: !state.door });
+  const drum = tb.state({
+    blur: Number(state.blur ?? 0),
+    water,
+    slope: Number(state.slope ?? 0),
+    waves: Number(state.waves ?? 0),
+    suds: Number(state.suds ?? 0),
+    wet: Number(state.wet ?? 0),
+    steam: Number(state.steam ?? 0),
+    lamp: Number(state.lamp ?? 0),
+    time: Number(state.time ?? 0),
+  });
+  const st: GeState = { dark: !!state.dark, door: Number(state.door ?? 0), drum: Number(state.load ?? 9) > 0 ? drum : undefined };
+  const t0 = performance.now();
+  const full = { x: 0, y: 0, w: cv.width, h: cv.height };
+  const stage = k === 'stage';
+  const cam = stage ? GE_CAMS[geKind] : LAUNDRY_REFS[k].cam;
+  const region = stage ? { x: 0, y: 0, w: GEVB[0], h: GEVB[1] } : { x: 0, y: 0, w: cv.width, h: cv.height };
+  const dens = stage ? Number(state.density ?? 3) : Number(state.ss ?? 1);
+  const layers = String(state.layers ?? (stage || state.backdrop ? 'backdrop,drum,body,door' : 'drum,body,door')).split(',');
+  let first = true;
+  for (const l of layers) {
+    drawGe(geKind, cam, st, l as Parameters<typeof drawGe>[3], region, dens, g, full, first);
+    first = false;
+  }
+  if (state.print) {
+    const now = Date.now();
+    const ls = interpret(geKind, { machine: state.machine ?? 'Standby', cycle: state.cycle, remaining: state.left === undefined ? undefined : Number(state.left) * 60 }, now);
+    const display = displayView(ls, { online: true }, now);
+    const css = document.createElement('style');
+    css.textContent = `${laundryStageStyles} #host svg.ge-top { position: absolute; inset: 0; width: 100%; height: 100%; }`;
+    document.head.appendChild(css);
+    const over = document.createElement('div');
+    over.style.cssText = 'position:absolute;inset:0';
+    host.appendChild(over);
+    const size: [number, number] = stage ? [GEVB[0], GEVB[1]] : [cv.width, cv.height];
+    const view = { kind: geKind, dark: !!state.dark, display, knob: ls.knob ?? 0, power: display.awake, start: 'off' as const, label: '' };
+    render(renderLaundry(view, 'tr', true, { cam, size }), over);
+  }
+  document.body.dataset.ms = String(Math.round(performance.now() - t0));
+}
+// The washer's or dryer's silhouette for a camera, as an alpha mask (camera fitting): the body, door shut.
+(window as any).geMask = (kind: GeKind, w: number, h: number, o: Parameters<typeof makeCamera>[0]) => {
+  const cv = document.createElement('canvas');
+  cv.width = w;
+  cv.height = h;
+  const g = cv.getContext('2d', { willReadFrequently: true })!;
+  const cam = makeCamera(o);
+  const full = { x: 0, y: 0, w, h };
+  drawGe(kind, cam, { dark: false, door: 0 }, 'mask', full, 1, g, full);
+  drawGe(kind, cam, { dark: false, door: 0 }, 'drum', full, 1, g, full, false);
+  drawGe(kind, cam, { dark: false, door: 0 }, 'door', full, 1, g, full, false);
+  const d = g.getImageData(0, 0, w, h).data;
+  const out = new Uint8Array(w * h);
+  for (let i = 0; i < out.length; i++) out[i] = d[i * 4 + 3] > 128 ? 1 : 0;
+  return Array.from(out);
+};
+// Model points to pixels for a camera (camera fitting).
+(window as any).geProject = (o: Parameters<typeof makeCamera>[0], pts: [number, number, number][]) => {
+  const cam = makeCamera(o);
+  return pts.map((p) => project(cam, p).slice(0, 2));
+};
 // The controller's silhouette for a camera, as an alpha mask (camera fitting).
 (window as any).rcMask = (w: number, h: number, o: Parameters<typeof makeCamera>[0]) => {
   const cv = document.createElement('canvas');
