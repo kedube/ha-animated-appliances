@@ -1,4 +1,5 @@
 import type { HomeAssistant } from '../ha-types';
+import { locale, t } from '../i18n';
 
 /**
  * Discovery helpers for the utility-meter cards:
@@ -67,7 +68,7 @@ export function describeLdataPanel(hass: HomeAssistant, panelId: string): LdataP
   const ids = entitiesOf(hass, panelId);
   const panel: LdataPanel = {
     deviceId: panelId,
-    name: dev?.name_by_user || dev?.name || 'Panel',
+    name: dev?.name_by_user || dev?.name || t('Panel'),
     powerSource: 'none',
     breakers: [],
     daily: pick(ids, 'sensor', 'daily_consumption'),
@@ -148,7 +149,7 @@ export function ngAccountDevice(hass: HomeAssistant, meterId: string): string | 
  */
 export function nextReadText(nextRead?: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(nextRead ?? '');
-  if (!m) return 'Read monthly · usage from bills';
+  if (!m) return t('Read monthly · usage from bills');
   const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  return `Read monthly · next read ${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`;
+  return t('Read monthly · next read {date}', { date: d.toLocaleDateString(locale(), { month: 'short', day: 'numeric' }) });
 }

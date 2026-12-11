@@ -2,6 +2,7 @@
 import '../src/index';
 import { CARDS } from '../src/registry';
 import { DemoHass } from '../src/shared/demo';
+import { LANGUAGES, resolveLanguage } from '../src/i18n';
 import { DASHBOARD_PROPS } from './dashboard';
 import { DEMO_FIXTURES } from './fixtures';
 import { LOCK_IMAGES } from './lock-images';
@@ -30,6 +31,19 @@ document.documentElement.classList.toggle('dark', dark);
 
 const hass = new DemoHass();
 hass.darkMode = dark;
+// ?lang=de: the simulated user's language (the browser's when not given)
+const lang = params.get('lang');
+if (lang) hass.language = lang;
+const picker = document.getElementById('lang') as HTMLSelectElement | null;
+if (picker) {
+  picker.value = LANGUAGES.find((l) => l === resolveLanguage(hass.language)) ?? 'en';
+  picker.addEventListener('change', () => {
+    hass.setLanguage(picker.value);
+    const url = new URL(location.href);
+    url.searchParams.set('lang', picker.value);
+    history.replaceState(null, '', url);
+  });
+}
 for (const fx of new Set(DEMO_FIXTURES.map((f) => f.fixture))) hass.add(fx);
 
 const grid = document.getElementById('grid')!;

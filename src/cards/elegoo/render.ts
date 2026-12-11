@@ -2,6 +2,7 @@ import { html, svg, nothing } from 'lit';
 import type { TemplateResult } from 'lit';
 import { SCREEN, VAT, VB, frontFrame, leftFrame, screenFrame, stageAt, type Frame2 } from './model';
 import { scaleAt, type Camera } from '../../shared/space';
+import { t } from '../../i18n';
 
 export { VB };
 
@@ -240,7 +241,7 @@ export function renderPrinter(v: ResinView, uid: string, webgl: boolean): Templa
     ${webgl ? uvGlow(cam, uid, [W, H]) : nothing}
     <canvas class="el-obj"></canvas>
     <svg class="el-top ${v.dark ? 'el-dark' : ''}" viewBox=${`0 0 ${W} ${H}`} preserveAspectRatio="xMidYMid meet" role="img"
-      aria-label="ELEGOO Saturn 4 Ultra 16K resin 3D printer" font-family=${FONT}>
+      aria-label=${t('ELEGOO Saturn 4 Ultra 16K resin 3D printer')} font-family=${FONT}>
       ${webgl
         ? svg`
           <g class="el-print" transform=${inPx(leftFrame(cam, -100, 0.4), -100)}>${coverLeft(uid)}</g>
@@ -251,7 +252,7 @@ export function renderPrinter(v: ResinView, uid: string, webgl: boolean): Templa
             ${glare(uid)}
             ${glassMark}
           </g>`
-        : svg`<text x=${W / 2} y=${H / 2} text-anchor="middle" font-size="12" fill="currentColor" opacity="0.6">3D view needs WebGL</text>`}
+        : svg`<text x=${W / 2} y=${H / 2} text-anchor="middle" font-size="12" fill="currentColor" opacity="0.6">${t('3D view needs WebGL')}</text>`}
     </svg>`;
 }
 

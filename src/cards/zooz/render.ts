@@ -1,5 +1,6 @@
 import { html, svg } from 'lit';
 import type { TemplateResult } from 'lit';
+import { t } from '../../i18n';
 import { puddleDefs, puddleLayers, type PuddleSpec } from '../../shared/puddle';
 import { BUTTON, DRIP_AT, FLOOR_Y, PROBE, PUDDLE_C, STAGE_CAM, VB, probePoint, project, scaleAt, topAt, type V3 } from './model';
 
@@ -192,7 +193,7 @@ export function renderZooz(v: ZoozView, uid: string, webgl: boolean): TemplateRe
     </svg>
     <canvas class="vz-obj"></canvas>
     <svg class="vz-top" viewBox=${vb} preserveAspectRatio="xMidYMid meet" role="img"
-      aria-label="Zooz Titan valve actuator clamped over a ball valve on a copper water line">
+      aria-label=${t('Zooz Titan valve actuator clamped over a ball valve on a copper water line')}>
       <defs>
         ${led
           ? svg`<radialGradient id=${id('led')} cx="0.5" cy="0.5" r="0.5">
@@ -229,7 +230,7 @@ export function renderZooz(v: ZoozView, uid: string, webgl: boolean): TemplateRe
       <ellipse class="vz-bead" cx=${DRIP.x} cy=${DRIP.y} rx="0" ry="0" fill=${url('bead')} />
       ${webgl
         ? svg``
-        : svg`<text x=${VB[0] / 2} y=${VB[1] / 2} text-anchor="middle" font-size="12" fill="currentColor" opacity="0.6">3D view needs WebGL</text>`}
+        : svg`<text x=${VB[0] / 2} y=${VB[1] / 2} text-anchor="middle" font-size="12" fill="currentColor" opacity="0.6">${t('3D view needs WebGL')}</text>`}
     </svg>`;
 }
 

@@ -1,5 +1,6 @@
 import { html, svg } from 'lit';
 import type { SVGTemplateResult, TemplateResult } from 'lit';
+import { t } from '../../i18n';
 
 /** Samsung S95B QD-OLED (2022): LaserSlim panel on the Space Carbon blade stand. */
 export interface TvView {
@@ -208,7 +209,7 @@ export function renderTv(v: TvView, uid: string): TemplateResult {
     ? `${L - REF_PANEL.x * px} ${T - REF_PANEL.y * px} ${TV_REF.w * px} ${TV_REF.h * px}`
     : `0 0 ${VB[0]} ${VB[1]}`;
   return html`<svg viewBox=${viewBox} preserveAspectRatio="xMidYMid meet" role="img"
-    class=${v.on ? 'tv-on' : 'tv-off'} aria-label="Samsung S95B OLED TV">
+    class=${v.on ? 'tv-on' : 'tv-off'} aria-label=${t('Samsung S95B OLED TV')}>
     <defs>
       <radialGradient id=${id('a')}><stop offset="0" stop-color="#ff2d9b" stop-opacity="0.95" /><stop offset="1" stop-color="#ff2d9b" stop-opacity="0" /></radialGradient>
       <radialGradient id=${id('b')}><stop offset="0" stop-color="#00e5ff" stop-opacity="0.95" /><stop offset="1" stop-color="#00e5ff" stop-opacity="0" /></radialGradient>

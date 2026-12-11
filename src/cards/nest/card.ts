@@ -27,6 +27,7 @@ import { heroStyles } from '../../shared/hero';
 import { icon, type SegmentOption } from '../../shared/controls';
 import { stubFor } from '../../shared/stub';
 import { isAvailable, type HomeAssistant } from '../../ha-types';
+import { language, locale, msg, t, tx } from '../../i18n';
 import { VB, nestStageStyles, renderNest, type NestView, type RingLook } from './render';
 import { nestProtectFixture } from './fixture';
 
@@ -76,18 +77,18 @@ const PROTECT = /topaz|nest protect/;
 const GUIDED_WINDOW_MS = 120_000;
 const RESULT_MS = 60_000;
 
-/** The integration's self-test sensors (disabled by default): what each one checks. */
+/** The integration's self-test sensors (disabled by default): what each one checks (Wi-Fi is a name). */
 const COMPONENT_TESTS: Record<string, string> = {
-  component_smoke_test_passed: 'smoke sensor',
-  component_co_test_passed: 'CO sensor',
-  component_speaker_test_passed: 'speaker',
-  component_buzzer_test_passed: 'horn',
+  component_smoke_test_passed: msg('smoke sensor'),
+  component_co_test_passed: msg('CO sensor'),
+  component_speaker_test_passed: msg('speaker'),
+  component_buzzer_test_passed: msg('horn'),
   component_wifi_test_passed: 'Wi-Fi',
-  component_led_test_passed: 'light ring',
-  component_pir_test_passed: 'motion sensor',
-  component_hum_test_passed: 'humidity sensor',
-  component_als_test_passed: 'light sensor',
-  component_temp_test_passed: 'temperature sensor',
+  component_led_test_passed: msg('light ring'),
+  component_pir_test_passed: msg('motion sensor'),
+  component_hum_test_passed: msg('humidity sensor'),
+  component_als_test_passed: msg('light sensor'),
+  component_temp_test_passed: msg('temperature sensor'),
 };
 
 /** After an alarm the ring pulses green while it clears ("The smoke alarm is over in the hallway"); Google gives no length. */
@@ -135,6 +136,16 @@ export class NestProtectCard extends ApplianceCard<Role, NestConfig> {
       .hero .big.dim {
         color: var(--aa-fg2);
       }
+      /* A translation is often longer than "All clear", and the alarm's top is level with the headline's foot: it
+         takes two lines, in the room left of the alarm's side (at 43.5 % of the stage). */
+      .hero:not(:lang(en)) {
+        max-width: calc(40.5% - 16px);
+      }
+      .hero:not(:lang(en)) .big {
+        white-space: normal;
+        text-wrap: balance;
+        line-height: 1.05;
+      }
       .np-voice {
         position: absolute;
         left: 16px;
@@ -161,9 +172,6 @@ export class NestProtectCard extends ApplianceCard<Role, NestConfig> {
       }
       .np-voice.alarm.co svg {
         animation: np-t4 5s linear infinite;
-      }
-      .np-voice q {
-        quotes: '“' '”';
       }
       /* Temporal-3 for smoke (three 0.5 s beeps, then 1.5 s quiet) and temporal-4 for CO (four 0.1 s beeps, then 5 s). */
       @keyframes np-t3 {
@@ -206,7 +214,7 @@ export class NestProtectCard extends ApplianceCard<Role, NestConfig> {
 
   protected readonly primaryRole = 'smoke' as const;
   protected readonly viewBox = VB;
-  protected readonly defaultName = 'Nest Protect';
+  protected readonly defaultName = msg('Nest Protect');
   protected readonly roleSpecs: RoleSpecs<Role> = {
     // The integration's keys first; device classes and names for a HomeKit bridge.
     smoke: {
@@ -453,21 +461,22 @@ export class NestProtectCard extends ApplianceCard<Role, NestConfig> {
   /**
    * The room, as the integrations name the device: "Nest Protect (Hallway)"
    * (Nest Protect), or "Hallway(Downstairs Hallway)" (Starling: Nest's room,
-   * then your own label). Without brackets, the area, else the device name.
+   * then your own label). Without brackets, the area, else the device name;
+   * no label when there is neither.
    */
-  private deviceNames(): { label: string; before?: string } {
+  private deviceNames(): { label?: string; before?: string } {
     const h = this.h;
     const dev = this.deviceId ? h?.devices?.[this.deviceId] : undefined;
     const name = dev?.name_by_user || dev?.name || '';
     const m = /^(.*?)\s*\(([^)]+)\)\s*$/.exec(name);
     if (m) return { label: m[2].trim(), before: m[1].trim() };
     const area = dev?.area_id ? h?.areas?.[dev.area_id]?.name : undefined;
-    return { label: area || name.replace(/nest protect/i, '').trim() || 'here' };
+    return { label: area || name.replace(/nest protect/i, '').trim() || undefined };
   }
 
   /** The room to show: the label in brackets ("Downstairs Hallway", or "Hallway" from "Nest Protect (Hallway)"). */
   private room(): string {
-    return this.deviceNames().label;
+    return this.deviceNames().label ?? t('here');
   }
 
   /**
@@ -477,11 +486,11 @@ export class NestProtectCard extends ApplianceCard<Role, NestConfig> {
    */
   private spokenRoom(): string {
     const n = this.deviceNames();
-    return n.before && !/nest protect/i.test(n.before) ? n.before : n.label;
+    return n.before && !/nest protect/i.test(n.before) ? n.before : (n.label ?? '');
   }
 
   private hazardName(z: Hazard, long = false): string {
-    return z === 'co' ? (long ? 'carbon monoxide' : 'CO') : z === 'smoke' ? 'smoke' : 'heat';
+    return z === 'co' ? (long ? t('carbon monoxide') : 'CO') : z === 'smoke' ? t('smoke') : t('heat');
   }
 
   private monthYear(d: Date): string {
@@ -566,23 +575,29 @@ export class NestProtectCard extends ApplianceCard<Role, NestConfig> {
   // ---- header / stats / alerts ------------------------------------------------------------------------
 
   protected statusText(): string {
-    if (!this.ent('smoke')) return 'Not found';
+    if (!this.ent('smoke')) return t('Not found');
     const m = this.mode();
     const z = this.hazards();
-    const what = z.map((x) => this.hazardName(x)).join(' and ');
+    // The hazards as a list in the user's language: "CO and smoke".
+    // "and" in the language the words are in: the user's own variant of it (en-GB's "smoke and heat"), or the cards'
+    // language when theirs has no translation
+    const lang = language();
+    const tag = locale().toLowerCase().startsWith(lang.split('-')[0].toLowerCase()) ? locale() : lang;
+    const hazards = new Intl.ListFormat(tag, { type: 'conjunction' }).format(z.map((x) => this.hazardName(x)));
     switch (m) {
       case 'offline':
-        return this.st('smoke') === 'unknown' ? 'Waiting for the first report' : 'Offline';
+        return this.st('smoke') === 'unknown' ? t('Waiting for the first report') : t('Offline');
       case 'emergency':
-        return `Emergency · ${what}${this.hushed() ? ' · hushed' : ''}`;
+        return this.hushed() ? t('Emergency · {hazards} · hushed', { hazards }) : t('Emergency · {hazards}', { hazards });
       case 'heads_up':
-        return `Heads-Up · ${what}${this.hushed() ? ' · hushed' : ''}`;
+        // Heads-Up is Nest's name for its early warning: it stays as Google writes it.
+        return this.hushed() ? t('Heads-Up · {hazards} · hushed', { hazards }) : t('Heads-Up · {hazards}', { hazards });
       case 'testing':
-        return 'Testing';
+        return t('Testing');
     }
-    if (this.guidedRunning()) return 'Test · waiting for the Protect';
-    const parts = [this.needsAttention() ? 'Needs attention' : 'All clear'];
-    if (this.ent('line_power')) parts.push(this.st('line_power') === 'off' ? 'on batteries' : 'wired');
+    if (this.guidedRunning()) return t('Test · waiting for the Protect');
+    const parts = [this.needsAttention() ? t('Needs attention') : t('All clear')];
+    if (this.ent('line_power')) parts.push(this.st('line_power') === 'off' ? t('on batteries') : t('wired'));
     return parts.join(' · ');
   }
 
@@ -590,47 +605,83 @@ export class NestProtectCard extends ApplianceCard<Role, NestConfig> {
     const out: AlertItem[] = [];
     if (!this.ent('smoke')) return out;
     const m = this.mode();
-    const room = this.room();
+    const room = this.deviceNames().label;
     const z = this.hazards();
     const peak = this.num('co_peak');
     const level = this.num('co_level');
-    const coNow = peak ? ` (peak ${this.fmt(peak)} ppm)` : level ? ` (${this.fmt(level)} ppm now)` : '';
     if (m === 'emergency') {
       if (z.includes('co')) {
         out.push({
           icon: mdiMoleculeCo,
           tone: 'error',
-          text: `Emergency: carbon monoxide in the ${room}${coNow}. Get everyone into fresh air and call the fire department; don't go back in until it's checked.`,
+          text: !room
+            ? peak
+              ? t(
+                  "Emergency: carbon monoxide (peak {ppm} ppm). Get everyone into fresh air and call the fire department; don't go back in until it's checked.",
+                  { ppm: this.fmt(peak) },
+                )
+              : level
+                ? t(
+                    "Emergency: carbon monoxide ({ppm} ppm now). Get everyone into fresh air and call the fire department; don't go back in until it's checked.",
+                    { ppm: this.fmt(level) },
+                  )
+                : t("Emergency: carbon monoxide. Get everyone into fresh air and call the fire department; don't go back in until it's checked.")
+            : peak
+              ? t(
+                  "Emergency: carbon monoxide in the {room} (peak {ppm} ppm). Get everyone into fresh air and call the fire department; don't go back in until it's checked.",
+                  { room, ppm: this.fmt(peak) },
+                )
+              : level
+                ? t(
+                    "Emergency: carbon monoxide in the {room} ({ppm} ppm now). Get everyone into fresh air and call the fire department; don't go back in until it's checked.",
+                    { room, ppm: this.fmt(level) },
+                  )
+                : t(
+                    "Emergency: carbon monoxide in the {room}. Get everyone into fresh air and call the fire department; don't go back in until it's checked.",
+                    { room },
+                  ),
         });
       }
       if (z.includes('smoke') || z.includes('heat')) {
         out.push({
           icon: z.includes('smoke') ? mdiSmokeDetectorVariantAlert : mdiFire,
           tone: 'error',
-          text: `Emergency: ${z.includes('smoke') ? 'smoke' : 'heat'} in the ${room}. If there's a fire, get everyone out and call the fire department from outside.`,
+          text: !room
+            ? z.includes('smoke')
+              ? t("Emergency: smoke. If there's a fire, get everyone out and call the fire department from outside.")
+              : t("Emergency: heat. If there's a fire, get everyone out and call the fire department from outside.")
+            : z.includes('smoke')
+              ? t("Emergency: smoke in the {room}. If there's a fire, get everyone out and call the fire department from outside.", { room })
+              : t("Emergency: heat in the {room}. If there's a fire, get everyone out and call the fire department from outside.", { room }),
         });
       }
     } else if (m === 'heads_up') {
       out.push({
         icon: z.includes('co') ? mdiMoleculeCo : mdiSmokeDetectorVariantAlert,
         tone: 'warn',
-        text: z.includes('co')
-          ? `Heads-Up: carbon monoxide is building up in the ${room}. Open windows, turn off fuel-burning appliances and get fresh air.`
-          : `Heads-Up: there's smoke in the ${room}, not yet at alarm level. Find what's causing it. Pressing the Protect's button hushes a Heads-Up.`,
+        text: !room
+          ? z.includes('co')
+            ? t('Heads-Up: carbon monoxide is building up. Open windows, turn off fuel-burning appliances and get fresh air.')
+            : t("Heads-Up: there's smoke, not yet at alarm level. Find what's causing it. Pressing the Protect's button hushes a Heads-Up.")
+          : z.includes('co')
+            ? t('Heads-Up: carbon monoxide is building up in the {room}. Open windows, turn off fuel-burning appliances and get fresh air.', { room })
+            : t("Heads-Up: there's smoke in the {room}, not yet at alarm level. Find what's causing it. Pressing the Protect's button hushes a Heads-Up.", { room }),
       });
     } else if (m === 'testing') {
       out.push({
         icon: ICON_INFO,
         tone: 'info',
         text: this.guidedRunning()
-          ? 'Test received: the Protect is running its Safety Checkup. The horn sounds, and every Protect in the home speaks.'
-          : 'The Protect is running a manual test (Safety Checkup).',
+          ? t('Test received: the Protect is running its Safety Checkup. The horn sounds, and every Protect in the home speaks.')
+          : t('The Protect is running a manual test (Safety Checkup).'),
       });
     } else if (m === 'offline') {
       out.push({
         icon: mdiWifiOff,
         tone: 'warn',
-        text: "The Protect isn't reporting to Nest, so this card can't see it. It still detects and sounds on its own; after 48 hours without the internet it glows yellow.",
+        text: t(
+          "The Protect isn't reporting to Nest, so this card can't see it. It still detects and sounds on its own; after 48 hours without the internet it glows yellow.",
+        ),
       });
     }
     if (this.hushed() && (m === 'emergency' || m === 'heads_up')) {
@@ -639,8 +690,8 @@ export class NestProtectCard extends ApplianceCard<Role, NestConfig> {
         tone: 'info',
         text:
           m === 'emergency'
-            ? 'Hushed: the horn is silenced and the ring keeps pulsing red. It sounds again if the smoke or CO gets worse.'
-            : 'Hushed: the Heads-Up is silenced and the ring keeps pulsing yellow. The alarm still sounds if levels reach an emergency.',
+            ? t('Hushed: the horn is silenced and the ring keeps pulsing red. It sounds again if the smoke or CO gets worse.')
+            : t('Hushed: the Heads-Up is silenced and the ring keeps pulsing yellow. The alarm still sounds if levels reach an emergency.'),
       });
     }
     const g = this.guided;
@@ -649,28 +700,31 @@ export class NestProtectCard extends ApplianceCard<Role, NestConfig> {
         out.push({
           icon: mdiGestureTapButton,
           tone: 'info',
-          text: 'Press the button on the Protect, and press it again when it says "Press to test". The card waits up to 2 minutes for the test.',
+          // "Press to test" is what the Protect says; a Protect speaks the user's language, so it is translated with the rest.
+          text: t('Press the button on the Protect, and press it again when it says "Press to test". The card waits up to 2 minutes for the test.'),
         });
       } else if (g.done === 'pass') {
-        out.push({ icon: ICON_INFO, tone: 'info', text: `Test passed at ${this.clock(g.at ?? Date.now())}: the Protect reported its test to Home Assistant.` });
+        out.push({
+          icon: ICON_INFO,
+          tone: 'info',
+          text: t('Test passed at {time}: the Protect reported its test to Home Assistant.', { time: this.clock(g.at ?? Date.now()) }),
+        });
       } else {
-        out.push({ icon: ICON_WARN, tone: 'warn', text: "No test reached Home Assistant. If the Protect tested, check its Wi-Fi; if it didn't, check its batteries and power." });
+        out.push({ icon: ICON_WARN, tone: 'warn', text: t("No test reached Home Assistant. If the Protect tested, check its Wi-Fi; if it didn't, check its batteries and power.") });
       }
     }
     if (this.wired() && this.st('line_power') === 'off') {
-      out.push({ icon: mdiPowerPlugOff, tone: 'warn', text: 'No line power: the Protect is running on its backup batteries.' });
+      out.push({ icon: mdiPowerPlugOff, tone: 'warn', text: t('No line power: the Protect is running on its backup batteries.') });
     }
     if (this.batteryLow()) {
       const p = this.num('battery');
-      out.push({
-        icon: mdiBatteryAlertVariantOutline,
-        tone: 'warn',
-        text: `Batteries low${p !== undefined ? ` (${this.fmt(p)} %)` : ''}. Replace them soon with ${this.wired() ? '3' : '6'} Energizer Ultimate Lithium AA (L91), the only ones Google approves.`,
-      });
+      out.push({ icon: mdiBatteryAlertVariantOutline, tone: 'warn', text: this.batteryText(p === undefined ? undefined : this.fmt(p)) });
     }
-    if (this.st('removed') === 'on') out.push({ icon: ICON_WARN, tone: 'warn', text: 'The Protect is off its mounting plate.' });
+    if (this.st('removed') === 'on') out.push({ icon: ICON_WARN, tone: 'warn', text: t('The Protect is off its mounting plate.') });
     const failed = this.failedTests();
-    if (failed.length) out.push({ icon: ICON_WARN, tone: 'warn', text: `Self-test problem: ${failed.join(', ')}.` });
+    if (failed.length) {
+      out.push({ icon: ICON_WARN, tone: 'warn', text: t('Self-test problem: {parts}.', { parts: failed.map((w) => t(w)).join(', ') }) });
+    }
     const rb = this.replaceBy();
     if (rb) {
       const days = (rb.getTime() - Date.now()) / 86_400_000;
@@ -678,34 +732,53 @@ export class NestProtectCard extends ApplianceCard<Role, NestConfig> {
         out.push({
           icon: mdiCalendarClock,
           tone: 'error',
-          text: `Expired ${this.monthYear(rb)}, 10 years after it was made. It chirps twice a minute until you replace it.`,
+          text: t('Expired {date}, 10 years after it was made. It chirps twice a minute until you replace it.', { date: this.monthYear(rb) }),
         });
       } else if (days < REPLACE_WARN_DAYS) {
-        out.push({ icon: mdiCalendarClock, tone: 'warn', text: `Replace the Protect by ${this.monthYear(rb)}, 10 years after it was made.` });
+        out.push({ icon: mdiCalendarClock, tone: 'warn', text: t('Replace the Protect by {date}, 10 years after it was made.', { date: this.monthYear(rb) }) });
       }
     }
     return out;
+  }
+
+  /**
+   * Low batteries: a wired Protect takes 3 AA as its backup, a battery-powered one 6. A sentence for each
+   * count, so each language can give the batteries the form that count takes.
+   */
+  private batteryText(pct: string | undefined): string {
+    if (this.wired()) {
+      return pct !== undefined
+        ? t('Batteries low ({pct} %). Replace them soon with 3 Energizer Ultimate Lithium AA (L91), the only ones Google approves.', { pct })
+        : t('Batteries low. Replace them soon with 3 Energizer Ultimate Lithium AA (L91), the only ones Google approves.');
+    }
+    return pct !== undefined
+      ? t('Batteries low ({pct} %). Replace them soon with 6 Energizer Ultimate Lithium AA (L91), the only ones Google approves.', { pct })
+      : t('Batteries low. Replace them soon with 6 Energizer Ultimate Lithium AA (L91), the only ones Google approves.');
   }
 
   protected stats(): StatItem[] {
     const out: StatItem[] = [];
     const lv = this.levels();
     const off = this.mode() === 'offline';
-    const word: Record<Level, string> = { ok: 'OK', testing: 'Testing', warning: 'Heads-Up', emergency: 'Emergency' };
+    // Heads-Up is Nest's name for its early warning: kept as Google writes it.
+    const word: Record<Level, string> = { ok: t('OK'), testing: t('Testing'), warning: 'Heads-Up', emergency: t('Emergency') };
     const tone = (l: Level): StatItem['tone'] => (l === 'emergency' ? 'error' : l === 'warning' ? 'warn' : l === 'ok' ? 'good' : undefined);
     out.push({
       key: 'smoke',
       icon: mdiSmokeDetectorVariant,
-      label: 'Smoke',
+      label: t('Smoke'),
       value: off ? '—' : word[lv.smoke],
-      sub: this.ent('steam_check') ? `Steam Check ${this.st('steam_check') === 'on' ? 'on' : 'off'}` : undefined,
+      sub: this.ent('steam_check') ? (this.st('steam_check') === 'on' ? t('Steam Check on') : t('Steam Check off')) : undefined,
       tone: off ? undefined : tone(lv.smoke),
       entity: this.eid('smoke_state') ?? this.eid('smoke'),
     });
     if (this.ent('co')) {
       const peak = this.num('co_peak');
       const level = this.num('co_level');
-      const subs = [level !== undefined ? `${this.fmt(level)} ppm now` : '', peak !== undefined ? `Peak ${this.fmt(peak)} ppm` : ''].filter(Boolean);
+      const subs = [
+        level !== undefined ? t('{ppm} ppm now', { ppm: this.fmt(level) }) : '',
+        peak !== undefined ? t('Peak {ppm} ppm', { ppm: this.fmt(peak) }) : '',
+      ].filter(Boolean);
       out.push({
         key: 'co',
         icon: mdiMoleculeCo,
@@ -722,10 +795,10 @@ export class NestProtectCard extends ApplianceCard<Role, NestConfig> {
       out.push({
         key: 'battery',
         icon: low ? mdiBatteryAlertVariantOutline : mdiBattery,
-        label: 'Battery',
-        value: p !== undefined ? this.fmt(p) : low ? 'Low' : 'OK',
+        label: t('Battery'),
+        value: p !== undefined ? this.fmt(p) : low ? t('Low') : t('OK'),
         unit: p !== undefined ? '%' : undefined,
-        sub: this.st('battery_health') === 'on' ? 'Replace soon' : this.wired() ? '3 × AA backup' : '6 × AA',
+        sub: this.st('battery_health') === 'on' ? t('Replace soon') : this.wired() ? t('3 × AA backup') : t('6 × AA'),
         tone: low ? 'warn' : undefined,
         entity: this.eid('battery') ?? this.eid('battery_health'),
       });
@@ -735,9 +808,9 @@ export class NestProtectCard extends ApplianceCard<Role, NestConfig> {
       out.push({
         key: 'power',
         icon: on ? mdiPowerPlug : mdiPowerPlugOff,
-        label: 'Power',
-        value: on ? 'Wired' : 'Batteries',
-        sub: on ? '120 V' : 'No line power',
+        label: tx('supply', 'Power'),
+        value: on ? t('Wired') : t('Batteries'),
+        sub: on ? '120 V' : t('No line power'),
         tone: on ? undefined : 'warn',
         entity: this.eid('line_power'),
       });
@@ -748,9 +821,9 @@ export class NestProtectCard extends ApplianceCard<Role, NestConfig> {
       out.push({
         key: 'life',
         icon: mdiCalendarClock,
-        label: 'Replace by',
+        label: t('Replace by'),
         value: this.monthYear(rb),
-        sub: '10-year life',
+        sub: t('10-year life'),
         tone: days < 0 ? 'error' : days < REPLACE_WARN_DAYS ? 'warn' : undefined,
         entity: this.eid('replace_by'),
       });
@@ -782,37 +855,42 @@ export class NestProtectCard extends ApplianceCard<Role, NestConfig> {
     const attention = m === 'standby' && this.needsAttention();
     const big =
       m === 'emergency'
-        ? 'Emergency'
+        ? t('Emergency')
         : m === 'heads_up'
           ? 'Heads-Up'
           : m === 'testing'
-            ? 'Testing'
+            ? t('Testing')
             : m === 'offline'
-              ? 'Offline'
+              ? t('Offline')
               : attention
-                ? 'Needs attention'
-                : 'All clear';
+                ? t('Needs attention')
+                : t('All clear');
     const cls = m === 'emergency' ? 'alarm' : m === 'heads_up' || attention ? 'warn' : m === 'offline' ? 'dim' : '';
-    const word: Record<Level, string> = { ok: 'OK', testing: 'testing', warning: 'Heads-Up', emergency: 'alarm' };
-    const cap2 = m === 'offline' ? 'No reports' : `Smoke ${word[lv.smoke]} · CO ${word[lv.co]}`;
-    // What the Protect says, in its own words (back label and Google's help).
+    // Each sensor's level after its name: "Smoke OK · CO alarm".
+    const word: Record<Level, string> = { ok: t('OK'), testing: t('testing'), warning: 'Heads-Up', emergency: t('alarm') };
+    const cap2 = m === 'offline' ? t('No reports') : t('Smoke {smoke} · CO {co}', { smoke: word[lv.smoke], co: word[lv.co] });
+    // What the Protect says, in its own words (back label and Google's help). It names the room only when it
+    // is one of Nest's standard rooms.
     const spoken = this.spokenRoom().toLowerCase();
-    const where = SPOKEN_ROOMS.has(spoken) ? ` in the ${spoken}` : '';
-    const what = (h: Hazard) => (h === 'co' ? 'carbon monoxide' : h === 'smoke' ? 'smoke' : 'heat');
+    const said = language() === 'en' && SPOKEN_ROOMS.has(spoken) ? spoken : undefined;
     const cleared = m === 'standby' ? this.clearing() : undefined;
     let voice: string | undefined;
     let note: string | undefined;
     if ((m === 'emergency' || m === 'heads_up') && this.hushed()) {
       // Google's wording for a silenced Heads-Up or Emergency: "(Smoke or carbon monoxide) alarm silenced."
-      voice = `${z[0] === 'co' ? 'Carbon monoxide' : 'Smoke'} alarm silenced.`;
+      voice = z[0] === 'co' ? t('Carbon monoxide alarm silenced.') : t('Smoke alarm silenced.');
     } else if (m === 'emergency') {
-      voice = `Emergency. There's ${what(z[0])}${where}.${z[0] === 'co' ? ' Move to fresh air.' : ''}`;
+      voice = this.emergencySays(z[0], said);
     } else if (m === 'heads_up') {
-      voice = `Heads-Up. There's ${what(z[0])}${where}.${z[0] === 'smoke' ? ' The alarm may sound.' : ''}`;
+      voice = this.headsUpSays(z[0], said);
     } else if (m === 'testing') {
-      note = 'Safety Checkup · the horn sounds';
+      note = t('Safety Checkup · the horn sounds');
     } else if (cleared?.level === 'emergency') {
-      voice = `The ${cleared.hazard === 'co' ? 'carbon monoxide' : 'smoke'} alarm is over${where}.`;
+      if (cleared.hazard === 'co') {
+        voice = said ? t('The carbon monoxide alarm is over in the {room}.', { room: said }) : t('The carbon monoxide alarm is over.');
+      } else {
+        voice = said ? t('The smoke alarm is over in the {room}.', { room: said }) : t('The smoke alarm is over.');
+      }
     }
     const sounding = (m === 'emergency' && !this.hushed()) || m === 'testing';
     return html`<div class="hero left">
@@ -823,10 +901,29 @@ export class NestProtectCard extends ApplianceCard<Role, NestConfig> {
       ${voice || note
         ? html`<div class="np-voice ${sounding ? 'alarm' : ''} ${z[0] === 'co' ? 'co' : ''}">
             ${icon(sounding ? mdiVolumeHigh : mdiAccountVoice)}<span
-              >${voice ? html`<q>${voice}</q>` : note}${m === 'emergency' && sounding ? html`<br />Horn · 85 dB` : nothing}</span
+              >${voice ? html`<q>${voice}</q>` : note}${m === 'emergency' && sounding ? html`<br />${t('Horn · 85 dB')}` : nothing}</span
             >
           </div>`
         : nothing}`;
+  }
+
+  /** What the Protect says in an emergency, with the room when it names one. */
+  private emergencySays(h: Hazard, room: string | undefined): string {
+    if (h === 'co') {
+      return room
+        ? t("Emergency. There's carbon monoxide in the {room}. Move to fresh air.", { room })
+        : t("Emergency. There's carbon monoxide. Move to fresh air.");
+    }
+    if (h === 'smoke') return room ? t("Emergency. There's smoke in the {room}.", { room }) : t("Emergency. There's smoke.");
+    return room ? t("Emergency. There's heat in the {room}.", { room }) : t("Emergency. There's heat.");
+  }
+
+  /** What the Protect says for a Heads-Up, with the room when it names one. Only smoke and CO have one; heat doesn't. */
+  private headsUpSays(h: Hazard, room: string | undefined): string {
+    if (h === 'co') return room ? t("Heads-Up. There's carbon monoxide in the {room}.", { room }) : t("Heads-Up. There's carbon monoxide.");
+    return room
+      ? t("Heads-Up. There's smoke in the {room}. The alarm may sound.", { room })
+      : t("Heads-Up. There's smoke. The alarm may sound.");
   }
 
   // ---- controls ------------------------------------------------------------------------------------
@@ -837,34 +934,35 @@ export class NestProtectCard extends ApplianceCard<Role, NestConfig> {
       if (!e) return nothing;
       const on = this.pending(role, e.state === 'on');
       return html`<button class="chip ${on ? 'on' : ''}" title=${title} ?disabled=${!isAvailable(e)} @click=${() => this.toggle(role, !on)}>
-        ${icon(ic)} ${label} <span class="state">${on ? 'On' : 'Off'}</span>
+        ${icon(ic)} ${label} <span class="state">${on ? t('On') : t('Off')}</span>
       </button>`;
     };
     const running = this.guidedRunning();
     const pathOn = this.st('pathlight') === 'on';
     const levels: SegmentOption[] = [
-      { value: 'low', label: 'Low' },
-      { value: 'medium', label: 'Medium' },
-      { value: 'high', label: 'High' },
+      { value: 'low', label: t('Low') },
+      { value: 'medium', label: t('Medium') },
+      { value: 'high', label: t('High') },
     ];
+    // Pathlight, Nightly Promise, Heads-Up and Steam Check are Nest's names for its features: kept as Google writes them.
     return html`<div class="chips">
-        ${chip('pathlight', 'Pathlight', mdiLightbulbNightOutline, 'A soft white light when you walk under the Protect in the dark (for 5 s, or 10 s on a wired Protect)')}
-        ${pathOn ? chip('pathlight_always', 'Always on', mdiLightbulbOnOutline, 'Wired Protects: keep the Pathlight on whenever the room is dark') : nothing}
-        ${chip('nightly_promise', 'Nightly Promise', mdiLedOn, 'A brief green glow when you turn the lights off: batteries, sensors and Wi-Fi are fine (yellow if something needs attention)')}
-        ${chip('heads_up', 'Heads-Up', mdiSmokeDetectorVariant, 'A spoken early warning when smoke or CO starts to rise, before the alarm')}
-        ${chip('steam_check', 'Steam Check', mdiPotSteamOutline, 'Uses the humidity sensor to tell steam from smoke')}
-        <button class="chip ${running ? 'on' : ''}" title="Watch for the Protect's test while you press its button twice" @click=${() => this.guidedTest()}>
-          ${icon(mdiGestureTapButton)} ${running ? 'Cancel test' : 'Test'}
-          ${running ? html`<span class="state">${this.guided?.seen ? 'Testing' : 'Waiting'}</span>` : nothing}
+        ${chip('pathlight', 'Pathlight', mdiLightbulbNightOutline, t('A soft white light when you walk under the Protect in the dark (for 5 s, or 10 s on a wired Protect)'))}
+        ${pathOn ? chip('pathlight_always', t('Always on'), mdiLightbulbOnOutline, t('Wired Protects: keep the Pathlight on whenever the room is dark')) : nothing}
+        ${chip('nightly_promise', 'Nightly Promise', mdiLedOn, t('A brief green glow when you turn the lights off: batteries, sensors and Wi-Fi are fine (yellow if something needs attention)'))}
+        ${chip('heads_up', 'Heads-Up', mdiSmokeDetectorVariant, t('A spoken early warning when smoke or CO starts to rise, before the alarm'))}
+        ${chip('steam_check', 'Steam Check', mdiPotSteamOutline, t('Uses the humidity sensor to tell steam from smoke'))}
+        <button class="chip ${running ? 'on' : ''}" title=${t("Watch for the Protect's test while you press its button twice")} @click=${() => this.guidedTest()}>
+          ${icon(mdiGestureTapButton)} ${running ? t('Cancel test') : tx('action', 'Test')}
+          ${running ? html`<span class="state">${this.guided?.seen ? t('Testing') : t('Waiting')}</span>` : nothing}
         </button>
       </div>
       ${this.ent('brightness') && pathOn
         ? html`<div class="row">
-            <div class="row-head"><span>Pathlight brightness</span></div>
+            <div class="row-head"><span>${t('Pathlight brightness')}</span></div>
             <aa-segmented
               .options=${levels}
               .value=${this.pending('brightness', this.st('brightness') ?? '')}
-              label="Pathlight brightness"
+              label=${t('Pathlight brightness')}
               @value-changed=${(e: CustomEvent) => this.setBrightness(e.detail.value as string)}
             ></aa-segmented>
           </div>`

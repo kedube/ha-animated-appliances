@@ -5,33 +5,35 @@ import {
   RepeatWrapping,
   SRGBColorSpace,
 } from 'three';
+import { msg } from '../../../i18n';
 import type { DesktopFinish, FrameFinish, KeypadColor } from '../types';
 
 export interface FinishPreset<F> {
+  /** The editor's word for it (msg: the editor translates it where it shows it). */
   label: string;
   color: string;
   finish: F;
 }
 
 export const DESKTOP_PRESETS: Record<string, FinishPreset<DesktopFinish>> = {
-  bamboo: { label: 'Bamboo', color: '#c99c62', finish: 'bamboo' },
-  'dark-bamboo': { label: 'Carbonized bamboo', color: '#8a5d38', finish: 'bamboo' },
-  walnut: { label: 'Walnut', color: '#6b4733', finish: 'wood' },
-  'dark-walnut': { label: 'Dark walnut', color: '#40291d', finish: 'wood' },
-  oak: { label: 'Oak', color: '#b98c5f', finish: 'wood' },
-  maple: { label: 'Maple', color: '#d7b98f', finish: 'wood' },
-  rubberwood: { label: 'Rubberwood', color: '#c59b6e', finish: 'wood' },
-  cherry: { label: 'Cherry', color: '#8f5034', finish: 'wood' },
-  white: { label: 'White', color: '#ebeae5', finish: 'laminate' },
-  gray: { label: 'Gray', color: '#8d8e90', finish: 'laminate' },
-  black: { label: 'Black', color: '#28282a', finish: 'laminate' },
+  bamboo: { label: msg('Bamboo'), color: '#c99c62', finish: 'bamboo' },
+  'dark-bamboo': { label: msg('Carbonized bamboo'), color: '#8a5d38', finish: 'bamboo' },
+  walnut: { label: msg('Walnut'), color: '#6b4733', finish: 'wood' },
+  'dark-walnut': { label: msg('Dark walnut'), color: '#40291d', finish: 'wood' },
+  oak: { label: msg('Oak'), color: '#b98c5f', finish: 'wood' },
+  maple: { label: msg('Maple'), color: '#d7b98f', finish: 'wood' },
+  rubberwood: { label: msg('Rubberwood'), color: '#c59b6e', finish: 'wood' },
+  cherry: { label: msg('Cherry'), color: '#8f5034', finish: 'wood' },
+  white: { label: msg('White'), color: '#ebeae5', finish: 'laminate' },
+  gray: { label: msg('Gray'), color: '#8d8e90', finish: 'laminate' },
+  black: { label: msg('Black'), color: '#28282a', finish: 'laminate' },
 };
 
 export const FRAME_PRESETS: Record<string, FinishPreset<FrameFinish>> = {
-  black: { label: 'Black', color: '#1f2022', finish: 'powder' },
-  white: { label: 'White', color: '#ededeb', finish: 'powder' },
-  gray: { label: 'Gray', color: '#a7a9ac', finish: 'powder' },
-  industrial: { label: 'Industrial (metallic)', color: '#7b7e82', finish: 'metallic' },
+  black: { label: msg('Black'), color: '#1f2022', finish: 'powder' },
+  white: { label: msg('White'), color: '#ededeb', finish: 'powder' },
+  gray: { label: msg('Gray'), color: '#a7a9ac', finish: 'powder' },
+  industrial: { label: msg('Industrial (metallic)'), color: '#7b7e82', finish: 'metallic' },
 };
 
 export const KEYPAD_COLORS: Record<KeypadColor, string> = {

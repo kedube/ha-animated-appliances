@@ -52,7 +52,8 @@
         color: var(--secondary-text-color);
         font-size: 0.85rem;
       }
-      button#theme {
+      button#theme,
+      select#lang {
         border: 1px solid var(--divider-color);
         background: var(--card-background-color);
         color: var(--primary-text-color);
@@ -88,6 +89,16 @@
       </div>
       <div style="display:flex;gap:8px;align-items:center">
         <a href="./review.html" style="color:var(--primary-text-color);font-size:.9rem">States review →</a>
+        <select id="lang" aria-label="Language">
+          <option value="en">English</option>
+          <option value="de">Deutsch</option>
+          <option value="fr">Français</option>
+          <option value="nl">Nederlands</option>
+          <option value="es">Español</option>
+          <option value="zh-Hans">简体中文</option>
+          <option value="it">Italiano</option>
+          <option value="pl">Polski</option>
+        </select>
         <button id="theme">Toggle theme</button>
       </div>
     </header>

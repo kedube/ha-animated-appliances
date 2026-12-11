@@ -47,6 +47,7 @@ import { VB, consoleStageStyles, renderConsole, type ConsoleView } from './rende
 import { ConsoleStage } from './stage';
 import { glAvailable, onRestore } from './gl';
 import { STAGE_CAM, XSX } from './model';
+import { msg, t, tn, tx } from '../../i18n';
 
 type Role =
   | 'player'
@@ -117,17 +118,17 @@ const isAccount = (d: DeviceInfo) => d.model === XBOX_ACCOUNT_MODEL.toLowerCase(
 const isConsole = (d: DeviceInfo) => !isAccount(d);
 const isSeriesX = (d: DeviceInfo) => d.model === 'xbox series x';
 
-/** The pictures the integration gives a gamer (image entities, by translation key): theirs, then the game's. */
+/** The pictures the integration gives a gamer (image entities, by translation key): theirs, then the game's. Their labels are t()'d where shown. */
 const PICTURES: Array<{ key: string; label: string; title: boolean }> = [
-  { key: 'gamerpic', label: 'Gamerpic', title: false },
-  { key: 'avatar', label: 'Avatar', title: false },
-  { key: 'now_playing', label: 'Now playing', title: true },
-  { key: 'box_art', label: 'Box art', title: true },
-  { key: 'poster', label: 'Poster', title: true },
-  { key: 'feature_promotional_square_art', label: 'Promo square', title: true },
-  { key: 'branded_key_art', label: 'Key art', title: true },
-  { key: 'titled_hero_art', label: 'Titled hero art', title: true },
-  { key: 'super_hero_art', label: 'Superhero art', title: true },
+  { key: 'gamerpic', label: msg('Gamerpic'), title: false },
+  { key: 'avatar', label: msg('Avatar'), title: false },
+  { key: 'now_playing', label: msg('Now playing'), title: true },
+  { key: 'box_art', label: msg('Box art'), title: true },
+  { key: 'poster', label: msg('Poster'), title: true },
+  { key: 'feature_promotional_square_art', label: msg('Promo square'), title: true },
+  { key: 'branded_key_art', label: msg('Key art'), title: true },
+  { key: 'titled_hero_art', label: msg('Titled hero art'), title: true },
+  { key: 'super_hero_art', label: msg('Superhero art'), title: true },
 ];
 
 /** GiB in a unit of information, for adding up drives whose sensors were set to different units. */
@@ -178,14 +179,17 @@ export function presenceDetail(status: string | undefined, title: string | undef
   return undefined;
 }
 
-/** The storage device's name in a sensor's name ("Game Room Total space - Internal" → "Internal"). */
+/**
+ * The storage device's name in a sensor's name ("Game Room Total space - Internal" → "Internal"); empty when it has
+ * none, which shows as "Storage" in the user's language.
+ */
 function driveName(e: HassEntity | undefined, entityId: string): string {
   const n = String(e?.attributes.friendly_name ?? '');
   const i = n.lastIndexOf(' - ');
   if (i >= 0 && n.slice(i + 3).trim()) return n.slice(i + 3).trim();
   const m = /_(?:total|free)_space_(.+)$/.exec(entityId);
   const raw = m?.[1] ?? '';
-  return raw ? raw.charAt(0).toUpperCase() + raw.slice(1).replace(/_/g, ' ') : 'Storage';
+  return raw ? raw.charAt(0).toUpperCase() + raw.slice(1).replace(/_/g, ' ') : '';
 }
 
 /**
@@ -641,6 +645,17 @@ export class XboxSeriesXCard extends ApplianceCard<Role, XboxConfig> {
         overflow: hidden;
         text-overflow: ellipsis;
       }
+      /* a translated caption is often longer than the English: two lines, captions level under their pictures */
+      .pics:not(:lang(en)) button {
+        align-content: start;
+      }
+      .pics:not(:lang(en)) span {
+        white-space: normal;
+        hyphens: auto;
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+      }
       .friends {
         display: grid;
         gap: 6px;
@@ -674,7 +689,7 @@ export class XboxSeriesXCard extends ApplianceCard<Role, XboxConfig> {
 
   protected readonly primaryRole = 'player' as const;
   protected readonly viewBox = VB;
-  protected readonly defaultName = 'Xbox Series X';
+  protected readonly defaultName = msg('Xbox Series X');
   protected readonly roleSpecs: RoleSpecs<Role> = (() => {
     const console = (c: Candidate) => !this.deviceId || c.reg?.device_id === this.deviceId;
     const gamer = (c: Candidate) => !!this.accountId && c.reg?.device_id === this.accountId;
@@ -851,7 +866,7 @@ export class XboxSeriesXCard extends ApplianceCard<Role, XboxConfig> {
 
   private modelName(): string {
     const dev = this.h && this.deviceId ? this.h.devices?.[this.deviceId] : undefined;
-    return dev?.model || this.defaultName;
+    return dev?.model || t(this.defaultName);
   }
 
   private gamertag(): string | undefined {
@@ -866,19 +881,20 @@ export class XboxSeriesXCard extends ApplianceCard<Role, XboxConfig> {
     if (!title || !np || !isAvailable(np) || np.state.toLowerCase() !== title.toLowerCase()) return undefined;
     const ach = np.attributes.achievements as string | undefined;
     const pct = np.attributes.progress as string | undefined;
-    return [ach ? `${ach} achievements` : undefined, pct].filter(Boolean).join(' · ') || undefined;
+    // the integration's "34 / 50" (not one count: the sentence is the translator's to shape)
+    return [ach ? t('{count} achievements', { count: ach }) : undefined, pct].filter(Boolean).join(' · ') || undefined;
   }
 
   /** "just now", "4 min ago", "2 h ago", "3 days ago". */
   private agoText(d: Date | undefined): string | undefined {
     if (!d) return undefined;
     const m = Math.floor((Date.now() - d.getTime()) / 60000);
-    if (m < 1) return 'just now';
-    if (m < 60) return `${m} min ago`;
+    if (m < 1) return t('just now');
+    if (m < 60) return t('{n} min ago', { n: m });
     const h = Math.floor(m / 60);
-    if (h < 24) return `${h} h ago`;
+    if (h < 24) return t('{n} h ago', { n: h });
     const days = Math.floor(h / 24);
-    return days < 7 ? `${days} ${days === 1 ? 'day' : 'days'} ago` : clockText(this.h, d, true);
+    return days < 7 ? tn('{n} day ago', '{n} days ago', days) : clockText(this.h, d, true);
   }
 
   /** Each storage device's space, in its Total space sensor's unit. */
@@ -887,15 +903,15 @@ export class XboxSeriesXCard extends ApplianceCard<Role, XboxConfig> {
     if (!h) return [];
     const out = [];
     for (const d of this.drives) {
-      const t = h.states[d.total];
+      const te = h.states[d.total];
       const f = d.free ? h.states[d.free] : undefined;
-      if (!isAvailable(t) || !isAvailable(f)) continue;
-      const unit = String(t.attributes.unit_of_measurement ?? 'GiB');
+      if (!isAvailable(te) || !isAvailable(f)) continue;
+      const unit = String(te.attributes.unit_of_measurement ?? 'GiB');
       const fu = String(f.attributes.unit_of_measurement ?? unit);
-      const total = parseFloat(t.state);
+      const total = parseFloat(te.state);
       const free = (parseFloat(f.state) * (GIB[fu] ?? 1)) / (GIB[unit] ?? 1);
       if (!Number.isFinite(total) || !Number.isFinite(free) || total <= 0) continue;
-      out.push({ name: d.name, free, total, unit, low: free / total < LOW_SPACE, id: f.entity_id });
+      out.push({ name: d.name || t('Storage'), free, total, unit, low: free / total < LOW_SPACE, id: f.entity_id });
     }
     return out;
   }
@@ -926,15 +942,16 @@ export class XboxSeriesXCard extends ApplianceCard<Role, XboxConfig> {
 
   protected statusText(): string {
     const e = this.p;
-    if (!e) return 'Not found';
-    if (!isAvailable(e)) return 'Offline';
+    if (!e) return t('Not found');
+    if (!isAvailable(e)) return t('Offline');
     const p = this.power();
-    if (p === 'starting') return 'Turning on…';
-    if (p === 'stopping') return 'Turning off…';
-    if (p === 'off') return 'Off';
-    const t = this.focused();
-    const word = e.state === 'playing' ? 'Playing' : e.state === 'paused' ? 'Paused' : t?.kind === 'game' && !this.atHome() ? 'In game' : 'On';
-    return [word, this.atHome() ? 'Home' : t?.name, this.muted() ? 'Muted' : undefined].filter(Boolean).join(' · ');
+    if (p === 'starting') return t('Turning on…');
+    if (p === 'stopping') return t('Turning off…');
+    if (p === 'off') return t('Off');
+    const cur = this.focused();
+    const word =
+      e.state === 'playing' ? t('Playing') : e.state === 'paused' ? t('Paused') : cur?.kind === 'game' && !this.atHome() ? t('In game') : t('On');
+    return [word, this.atHome() ? t('Home') : cur?.name, this.muted() ? t('Muted') : undefined].filter(Boolean).join(' · ');
   }
 
   protected alerts(): AlertItem[] {
@@ -944,15 +961,21 @@ export class XboxSeriesXCard extends ApplianceCard<Role, XboxConfig> {
       return [
         {
           icon: ICON_WARN,
-          text: 'Home Assistant can’t reach the console. Is it on the network, with remote features on (Settings › Devices & connections › Remote features)?',
+          // the path through the console's menus, which the console shows in its owner's language
+          text: t('Home Assistant can’t reach the console. Is it on the network, with remote features on (Settings › Devices & connections › Remote features)?'),
         },
       ];
     }
     const out: AlertItem[] = [];
     for (const d of this.space()) {
-      if (d.low) out.push({ icon: mdiHarddisk, text: `${d.name} is nearly full: ${this.fmt(d.free)} ${d.unit} free of ${this.fmt(d.total)} ${d.unit}.` });
+      if (d.low) {
+        out.push({
+          icon: mdiHarddisk,
+          text: t('{name} is nearly full: {free} {unit} free of {total} {unit}.', { name: d.name, free: this.fmt(d.free), total: this.fmt(d.total), unit: d.unit }),
+        });
+      }
     }
-    if (this.running() && this.muted()) out.push({ icon: mdiVolumeOff, text: 'Muted', tone: 'info' });
+    if (this.running() && this.muted()) out.push({ icon: mdiVolumeOff, text: t('Muted'), tone: 'info' });
     return out;
   }
 
@@ -969,10 +992,10 @@ export class XboxSeriesXCard extends ApplianceCard<Role, XboxConfig> {
       out.push({
         key: 'space',
         icon: mdiHarddisk,
-        label: 'Free space',
+        label: t('Free space'),
         value: this.fmt(free),
         unit,
-        sub: `of ${this.fmt(total)} ${unit}`,
+        sub: t('of {total} {unit}', { total: this.fmt(total), unit }),
         tone: drives.some((d) => d.low) ? 'warn' : undefined,
         entity: drives[0].id,
       });
@@ -991,7 +1014,7 @@ export class XboxSeriesXCard extends ApplianceCard<Role, XboxConfig> {
     if (!e) return nothing;
     if (!isAvailable(e)) {
       return html`<div class="hero left">
-        <div class="big dim">Offline</div>
+        <div class="big dim">${t('Offline')}</div>
         <div class="cap">${this.modelName()}</div>
       </div>`;
     }
@@ -1001,25 +1024,25 @@ export class XboxSeriesXCard extends ApplianceCard<Role, XboxConfig> {
       // Off, the gamer may still be about: on another console, a PC, a phone.
       const where = status && isAvailable(status) ? status.state : undefined;
       return html`<div class="hero left">
-        <div class="big dim">${p === 'starting' ? 'Starting' : 'Off'}</div>
+        <div class="big dim">${p === 'starting' ? t('Starting') : t('Off')}</div>
         ${where ? html`<div class="cap2" title=${where}>${where}</div>` : nothing}
         <div class="cap">${this.modelName()}</div>
       </div>`;
     }
-    const t = this.focused();
-    if (!t || this.atHome()) {
+    const cur = this.focused();
+    if (!cur || this.atHome()) {
       const tag = this.gamertag();
       return html`<div class="hero left">
-        <div class="big">Home</div>
+        <div class="big">${t('Home')}</div>
         ${tag ? html`<div class="cap2" title=${tag}>${tag}</div>` : nothing}
         <div class="cap">${this.modelName()}</div>
       </div>`;
     }
-    const detail = t.kind === 'game' ? presenceDetail(status && isAvailable(status) ? status.state : undefined, t.name) : undefined;
-    const cap = (t.kind === 'game' ? this.progress(t.name) : undefined) ?? (e.state === 'paused' ? 'Paused' : t.kind === 'game' ? 'Game' : 'App');
+    const detail = cur.kind === 'game' ? presenceDetail(status && isAvailable(status) ? status.state : undefined, cur.name) : undefined;
+    const cap = (cur.kind === 'game' ? this.progress(cur.name) : undefined) ?? (e.state === 'paused' ? t('Paused') : cur.kind === 'game' ? t('Game') : t('App'));
     return html`<div class="hero left np">
-      ${t.pic ? html`<img class="art" src=${t.pic} alt="" loading="lazy" />` : nothing}
-      <div class="ttl" title=${t.name ?? ''}>${t.name}</div>
+      ${cur.pic ? html`<img class="art" src=${cur.pic} alt="" loading="lazy" />` : nothing}
+      <div class="ttl" title=${cur.name ?? ''}>${cur.name}</div>
       ${detail ? html`<div class="cap2" title=${detail}>${detail}</div>` : nothing}
       <div class="cap" title=${cap}>${cap}</div>
     </div>`;
@@ -1200,7 +1223,7 @@ export class XboxSeriesXCard extends ApplianceCard<Role, XboxConfig> {
 
   protected renderControls() {
     if (!this.online()) {
-      return html`<div class="chips">${this.accountChip()}${this.menuChip('details', mdiInformationOutline, 'Details')}</div>
+      return html`<div class="chips">${this.accountChip()}${this.menuChip('details', mdiInformationOutline, t('Details'))}</div>
         ${this.renderMenu()}`;
     }
     const on = this.running();
@@ -1214,14 +1237,14 @@ export class XboxSeriesXCard extends ApplianceCard<Role, XboxConfig> {
     if (s !== 'playing' && s !== 'paused') return nothing;
     const playing = this.pending('play', s === 'playing');
     return html`<div class="transport">
-      <button class="round" title="Previous" aria-label="Previous" ?disabled=${!this.can(MP.PREVIOUS_TRACK)} @click=${() => this.media('media_previous_track')}>
+      <button class="round" title=${t('Previous')} aria-label=${t('Previous')} ?disabled=${!this.can(MP.PREVIOUS_TRACK)} @click=${() => this.media('media_previous_track')}>
         ${icon(mdiSkipPrevious)}
       </button>
-      <button class="round big" title=${playing ? 'Pause' : 'Play'} aria-label=${playing ? 'Pause' : 'Play'}
+      <button class="round big" title=${playing ? t('Pause') : t('Play')} aria-label=${playing ? t('Pause') : t('Play')}
         ?disabled=${!this.can(playing ? MP.PAUSE : MP.PLAY)} @click=${() => this.playPause()}>
         ${icon(playing ? mdiPause : mdiPlay)}
       </button>
-      <button class="round" title="Next" aria-label="Next" ?disabled=${!this.can(MP.NEXT_TRACK)} @click=${() => this.media('media_next_track')}>
+      <button class="round" title=${t('Next')} aria-label=${t('Next')} ?disabled=${!this.can(MP.NEXT_TRACK)} @click=${() => this.media('media_next_track')}>
         ${icon(mdiSkipNext)}
       </button>
     </div>`;
@@ -1232,14 +1255,14 @@ export class XboxSeriesXCard extends ApplianceCard<Role, XboxConfig> {
     if (!this.can(MP.VOLUME_STEP) && !this.can(MP.VOLUME_MUTE)) return nothing;
     const muted = this.muted();
     return html`<div class="transport">
-      <button class="round" title="Volume down" aria-label="Volume down" ?disabled=${!this.can(MP.VOLUME_STEP)} @click=${() => this.media('volume_down')}>
+      <button class="round" title=${t('Volume down')} aria-label=${t('Volume down')} ?disabled=${!this.can(MP.VOLUME_STEP)} @click=${() => this.media('volume_down')}>
         ${icon(mdiVolumeMinus)}
       </button>
-      <button class="round ${muted ? 'on' : ''}" title=${muted ? 'Unmute' : 'Mute'} aria-label=${muted ? 'Unmute' : 'Mute'}
+      <button class="round ${muted ? 'on' : ''}" title=${muted ? t('Unmute') : t('Mute')} aria-label=${muted ? t('Unmute') : t('Mute')}
         aria-pressed=${muted ? 'true' : 'false'} ?disabled=${!this.can(MP.VOLUME_MUTE)} @click=${() => this.toggleMute()}>
         ${icon(muted ? mdiVolumeOff : mdiVolumeHigh)}
       </button>
-      <button class="round" title="Volume up" aria-label="Volume up" ?disabled=${!this.can(MP.VOLUME_STEP)} @click=${() => this.media('volume_up')}>
+      <button class="round" title=${t('Volume up')} aria-label=${t('Volume up')} ?disabled=${!this.can(MP.VOLUME_STEP)} @click=${() => this.media('volume_up')}>
         ${icon(mdiVolumePlus)}
       </button>
     </div>`;
@@ -1254,20 +1277,21 @@ export class XboxSeriesXCard extends ApplianceCard<Role, XboxConfig> {
   private accountChip(): TemplateResult | typeof nothing {
     const on = this.ent('online');
     if (!on) return nothing;
-    const state = isAvailable(on) ? (on.state === 'on' ? 'online' : 'offline') : undefined;
-    return this.menuChip('account', mdiAccountCircleOutline, this.gamertag() ?? 'Account', state);
+    const state = isAvailable(on) ? (on.state === 'on' ? t('online') : t('offline')) : undefined;
+    return this.menuChip('account', mdiAccountCircleOutline, this.gamertag() ?? t('Account'), state);
   }
 
   private renderChips(on: boolean): TemplateResult {
     const remote = !!this.eid('remote');
     const space = this.space();
-    const free = space.length === 1 ? `${this.fmt(space[0].free)} ${space[0].unit} free` : undefined;
-    return html`${on && this.can(MP.BROWSE_MEDIA) ? this.menuChip('games', mdiApps, 'Games & apps') : nothing}
-    ${on && remote ? this.menuChip('controller', mdiMicrosoftXboxController, 'Controller') : nothing}
-    ${on && remote ? this.menuChip('keyboard', mdiKeyboardOutline, 'Keyboard') : nothing}
+    const free = space.length === 1 ? t('{free} {unit} free', { free: this.fmt(space[0].free), unit: space[0].unit }) : undefined;
+    // the gamepad: "Controller" names something else on other cards (Rachio's irrigation controller)
+    return html`${on && this.can(MP.BROWSE_MEDIA) ? this.menuChip('games', mdiApps, t('Games & apps')) : nothing}
+    ${on && remote ? this.menuChip('controller', mdiMicrosoftXboxController, tx('gamepad', 'Controller')) : nothing}
+    ${on && remote ? this.menuChip('keyboard', mdiKeyboardOutline, t('Keyboard')) : nothing}
     ${this.accountChip()}
-    ${this.drives.length ? this.menuChip('storage', mdiHarddisk, 'Storage', free) : nothing}
-    ${this.menuChip('details', mdiInformationOutline, 'Details')}`;
+    ${this.drives.length ? this.menuChip('storage', mdiHarddisk, t('Storage'), free) : nothing}
+    ${this.menuChip('details', mdiInformationOutline, t('Details'))}`;
   }
 
   private renderMenu(): TemplateResult | typeof nothing {
@@ -1293,28 +1317,28 @@ export class XboxSeriesXCard extends ApplianceCard<Role, XboxConfig> {
   private renderGames(): TemplateResult {
     const lib = this.library;
     const cur = this.atHome() ? undefined : this.focused()?.id;
-    const tile = (t: Tile) => html`<button class="tile ${t.id === cur ? 'cur' : ''}" title=${`Start ${t.title}`} @click=${() => this.launch(t)}>
-      ${t.thumb ? html`<img src=${t.thumb} alt="" loading="lazy" />` : html`<span class="ph">${t.title.slice(0, 1)}</span>`}
-      <span class="nm">${t.title}</span>
+    const tile = (item: Tile) => html`<button class="tile ${item.id === cur ? 'cur' : ''}" title=${t('Start {title}', { title: item.title })} @click=${() => this.launch(item)}>
+      ${item.thumb ? html`<img src=${item.thumb} alt="" loading="lazy" />` : html`<span class="ph">${item.title.slice(0, 1)}</span>`}
+      <span class="nm">${item.title}</span>
     </button>`;
     const empty = !lib?.games.length && !lib?.apps.length;
     return html`<div class="menu">
       ${lib?.games.length
-        ? html`<div class="sec"><span>Games</span><span>${lib.games.length}</span></div>
+        ? html`<div class="sec"><span>${t('Games')}</span><span>${lib.games.length}</span></div>
             <div class="tiles">${lib.games.map(tile)}</div>`
         : nothing}
       ${lib?.apps.length
-        ? html`<div class="sec"><span>Apps</span><span>${lib.apps.length}</span></div>
+        ? html`<div class="sec"><span>${t('Apps')}</span><span>${lib.apps.length}</span></div>
             <div class="tiles">${lib.apps.map(tile)}</div>`
         : nothing}
       ${empty
         ? html`<div class="hint ${lib?.failed ? 'warn' : ''}">
-            ${!lib || lib.loading ? 'Reading what’s installed…' : lib.failed ? 'Couldn’t read what’s installed.' : 'Nothing installed to start.'}
+            ${!lib || lib.loading ? t('Reading what’s installed…') : lib.failed ? t('Couldn’t read what’s installed.') : t('Nothing installed to start.')}
           </div>`
         : nothing}
       <div class="chips">
-        <button class="chip ${this.atHome() ? 'on' : ''}" @click=${() => this.goHome()}>${icon(mdiHomeOutline)}Home</button>
-        <button class="chip" ?disabled=${!!lib?.loading} @click=${() => this.loadLibrary(true)}>${icon(mdiRefresh)}Refresh</button>
+        <button class="chip ${this.atHome() ? 'on' : ''}" @click=${() => this.goHome()}>${icon(mdiHomeOutline)}${t('Home')}</button>
+        <button class="chip" ?disabled=${!!lib?.loading} @click=${() => this.loadLibrary(true)}>${icon(mdiRefresh)}${t('Refresh')}</button>
       </div>
     </div>`;
   }
@@ -1323,27 +1347,27 @@ export class XboxSeriesXCard extends ApplianceCard<Role, XboxConfig> {
     const k = (command: string) => () => void this.send(command);
     return html`<div class="menu">
       <div class="pad">
-        <div class="dpad" role="group" aria-label="D-pad">
-          <button class="u" title="Up" aria-label="Up" @click=${k('Up')}>${icon(mdiChevronUp)}</button>
-          <button class="l" title="Left" aria-label="Left" @click=${k('Left')}>${icon(mdiChevronLeft)}</button>
-          <button class="r" title="Right" aria-label="Right" @click=${k('Right')}>${icon(mdiChevronRight)}</button>
-          <button class="d" title="Down" aria-label="Down" @click=${k('Down')}>${icon(mdiChevronDown)}</button>
+        <div class="dpad" role="group" aria-label=${t('D-pad')}>
+          <button class="u" title=${t('Up')} aria-label=${t('Up')} @click=${k('Up')}>${icon(mdiChevronUp)}</button>
+          <button class="l" title=${t('Left')} aria-label=${t('Left')} @click=${k('Left')}>${icon(mdiChevronLeft)}</button>
+          <button class="r" title=${t('Right')} aria-label=${t('Right')} @click=${k('Right')}>${icon(mdiChevronRight)}</button>
+          <button class="d" title=${t('Down')} aria-label=${t('Down')} @click=${k('Down')}>${icon(mdiChevronDown)}</button>
         </div>
         <div class="mid">
-          <button class="round" title="View" aria-label="View" @click=${k('View')}>${icon(mdiMicrosoftXboxControllerView)}</button>
-          <button class="round nexus" title="Xbox button: the guide" aria-label="Xbox button" @click=${k('Nexus')}>${icon(mdiMicrosoftXbox)}</button>
-          <button class="round" title="Menu" aria-label="Menu" @click=${k('Menu')}>${icon(mdiMicrosoftXboxControllerMenu)}</button>
+          <button class="round" title=${t('View')} aria-label=${t('View')} @click=${k('View')}>${icon(mdiMicrosoftXboxControllerView)}</button>
+          <button class="round nexus" title=${t('Xbox button: the guide')} aria-label=${t('Xbox button')} @click=${k('Nexus')}>${icon(mdiMicrosoftXbox)}</button>
+          <button class="round" title=${t('Menu')} aria-label=${t('Menu')} @click=${k('Menu')}>${icon(mdiMicrosoftXboxControllerMenu)}</button>
         </div>
-        <div class="face" role="group" aria-label="Face buttons">
+        <div class="face" role="group" aria-label=${t('Face buttons')}>
           <button class="y" title="Y" @click=${k('Y')}>Y</button>
           <button class="x" title="X" @click=${k('X')}>X</button>
-          <button class="b" title="B: back" @click=${k('B')}>B</button>
-          <button class="a" title="A: select" @click=${k('A')}>A</button>
+          <button class="b" title=${t('{button}: back', { button: 'B' })} @click=${k('B')}>B</button>
+          <button class="a" title=${t('{button}: select', { button: 'A' })} @click=${k('A')}>A</button>
         </div>
       </div>
       <div class="chips">
-        <button class="chip" @click=${k('GoBack')}>${icon(mdiArrowLeft)}Back</button>
-        <button class="chip" @click=${() => this.goHome()}>${icon(mdiHomeOutline)}Home</button>
+        <button class="chip" @click=${k('GoBack')}>${icon(mdiArrowLeft)}${t('Back')}</button>
+        <button class="chip" @click=${() => this.goHome()}>${icon(mdiHomeOutline)}${t('Home')}</button>
       </div>
     </div>`;
   }
@@ -1357,11 +1381,11 @@ export class XboxSeriesXCard extends ApplianceCard<Role, XboxConfig> {
           this.sendText();
         }}
       >
-        <input type="text" placeholder="Type here" aria-label="Text to type on the console" autocomplete="off" enterkeyhint="send" />
-        <button class="chip" type="submit">${icon(mdiSend)}Send</button>
+        <input type="text" placeholder=${t('Type here')} aria-label=${t('Text to type on the console')} autocomplete="off" enterkeyhint="send" />
+        <button class="chip" type="submit">${icon(mdiSend)}${t('Send')}</button>
       </form>
       <div class="hint ${this.sent ? 'ok' : ''}">
-        ${this.sent ? html`Typed “${this.sent}” on the console.` : 'Types into the box on the console’s screen: a search, a message, a sign-in.'}
+        ${this.sent ? t('Typed “{text}” on the console.', { text: this.sent }) : t('Types into the box on the console’s screen: a search, a message, a sign-in.')}
       </div>
     </div>`;
   }
@@ -1380,12 +1404,16 @@ export class XboxSeriesXCard extends ApplianceCard<Role, XboxConfig> {
     };
     const count = (e: HassEntity) => this.fmt(parseFloat(e.state));
     add('gamerscore', 'Gamerscore', count);
-    add('friends', 'Friends', count);
-    add('followers', 'Followers', count);
-    add('following', 'Following', count);
-    add('in_party', 'Party', (e) => (Number(e.state) > 0 ? `${e.state} ${Number(e.state) === 1 ? 'person' : 'people'}` : 'Not in one'));
-    add('join_restrictions', 'Party joining', (e) => this.h?.formatEntityState?.(e) ?? ({ invite_only: 'Invite-only', joinable: 'Joinable' } as Record<string, string>)[e.state] ?? e.state);
-    add('last_online', 'Last online', (e) => (online ? 'Now' : this.agoText(entityDate(e))));
+    add('friends', t('Friends'), count);
+    add('followers', t('Followers'), count);
+    add('following', t('Following'), count);
+    add('in_party', t('Party'), (e) => (Number(e.state) > 0 ? tn('{n} person', '{n} people', Number(e.state), { n: e.state }) : t('Not in one')));
+    add(
+      'join_restrictions',
+      t('Party joining'),
+      (e) => this.h?.formatEntityState?.(e) ?? ({ invite_only: t('Invite-only'), joinable: t('Joinable') } as Record<string, string>)[e.state] ?? e.state,
+    );
+    add('last_online', t('Last online'), (e) => (online ? t('Now') : this.agoText(entityDate(e))));
     const who = [a.real_name, a.location].filter(Boolean).join(' · ');
     const titlePics = this.ent('now_playing') && isAvailable(this.ent('now_playing'));
     const pics = this.pictures.filter((p) => !p.title || titlePics);
@@ -1393,25 +1421,26 @@ export class XboxSeriesXCard extends ApplianceCard<Role, XboxConfig> {
       <div class="gamer">
         <div class="pic">
           ${pic ? html`<img src=${pic} alt="" loading="lazy" />` : html`<span class="ph">${icon(mdiAccountCircleOutline)}</span>`}
-          <i class=${online ? 'on' : ''} title=${online ? 'Online' : 'Offline'}></i>
+          <i class=${online ? 'on' : ''} title=${online ? t('Online') : t('Offline')}></i>
         </div>
         <div class="who">
-          <b>${this.gamertag() ?? (a.display_name as string | undefined) ?? 'Gamer'}</b>
+          <b>${this.gamertag() ?? (a.display_name as string | undefined) ?? t('Gamer')}</b>
           ${who ? html`<span title=${who}>${who}</span>` : nothing}
-          <span title=${status?.state ?? ''}>${status && isAvailable(status) ? status.state : online ? 'Online' : 'Offline'}</span>
+          <span title=${status?.state ?? ''}>${status && isAvailable(status) ? status.state : online ? t('Online') : t('Offline')}</span>
         </div>
       </div>
       ${a.bio ? html`<div class="hint">${a.bio}</div>` : nothing}
       ${factsRow(facts, (id) => this.moreInfo(id), '')}
       ${this.renderNowPlaying()}
       ${pics.length
-        ? html`<div class="sec"><span>Pictures</span></div>
+        ? html`<div class="sec"><span>${t('Pictures')}</span></div>
             <div class="pics">
               ${pics.map((p) => {
                 const e = this.h?.states[p.id];
                 const src = e?.attributes.entity_picture as string | undefined;
+                const label = t(p.label);
                 return src
-                  ? html`<button title=${p.label} @click=${() => this.moreInfo(p.id)}><img src=${src} alt="" loading="lazy" /><span>${p.label}</span></button>`
+                  ? html`<button title=${label} @click=${() => this.moreInfo(p.id)}><img src=${src} alt="" loading="lazy" /><span>${label}</span></button>`
                   : nothing;
               })}
             </div>`
@@ -1428,12 +1457,14 @@ export class XboxSeriesXCard extends ApplianceCard<Role, XboxConfig> {
     const pct = parseFloat(String(a.progress ?? ''));
     const year = typeof a.release_date === 'string' ? a.release_date.slice(0, 4) : undefined;
     const by = [a.developer, a.publisher !== a.developer ? a.publisher : undefined].filter(Boolean).join(', ');
-    const about = [a.genres, by, year, a.min_age !== null && a.min_age !== undefined ? `ages ${a.min_age}+` : undefined].filter(Boolean).join(' · ');
+    const about = [a.genres, by, year, a.min_age !== null && a.min_age !== undefined ? t('ages {age}+', { age: String(a.min_age) }) : undefined]
+      .filter(Boolean)
+      .join(' · ');
     const facts: Fact[] = [];
-    if (a.achievements) facts.push({ k: 'Achievements', v: String(a.achievements) });
+    if (a.achievements) facts.push({ k: t('Achievements'), v: String(a.achievements) });
     if (a.gamerscore) facts.push({ k: 'Gamerscore', v: String(a.gamerscore) });
-    if (a.progress) facts.push({ k: 'Progress', v: String(a.progress) });
-    return html`<div class="sec"><span>Now playing</span>${a.platform ? html`<span>${a.platform}</span>` : nothing}</div>
+    if (a.progress) facts.push({ k: t('Progress'), v: String(a.progress) });
+    return html`<div class="sec"><span>${t('Now playing')}</span>${a.platform ? html`<span>${a.platform}</span>` : nothing}</div>
       <div class="game">
         ${a.entity_picture ? html`<img src=${a.entity_picture} alt="" loading="lazy" />` : html`<span></span>`}
         <div class="who">
@@ -1442,14 +1473,16 @@ export class XboxSeriesXCard extends ApplianceCard<Role, XboxConfig> {
         </div>
       </div>
       ${a.short_description ? html`<div class="hint">${a.short_description}</div>` : nothing}
-      ${Number.isFinite(pct) ? html`<div class="bar" role="img" aria-label=${`${pct} % of the achievements`}><i style=${`width:${Math.max(0, Math.min(100, pct))}%`}></i></div>` : nothing}
+      ${Number.isFinite(pct)
+        ? html`<div class="bar" role="img" aria-label=${t('{pct} % of the achievements', { pct })}><i style=${`width:${Math.max(0, Math.min(100, pct))}%`}></i></div>`
+        : nothing}
       ${factsRow(facts, undefined, '')}`;
   }
 
   private renderFriends(): TemplateResult | typeof nothing {
     const h = this.h;
     if (!h || !this.friends.length) return nothing;
-    return html`<div class="sec"><span>Friends in Home Assistant</span><span>${this.friends.length}</span></div>
+    return html`<div class="sec"><span>${t('Friends in Home Assistant')}</span><span>${this.friends.length}</span></div>
       <div class="friends">
         ${this.friends.map((f) => {
           const dev = h.devices?.[f.device];
@@ -1457,13 +1490,13 @@ export class XboxSeriesXCard extends ApplianceCard<Role, XboxConfig> {
           const st = f.status ? h.states[f.status] : undefined;
           const online = on?.state === 'on';
           const pic = on?.attributes.entity_picture as string | undefined;
-          const name = dev?.name_by_user || dev?.name || (on?.attributes.friendly_name as string | undefined) || 'Friend';
+          const name = dev?.name_by_user || dev?.name || (on?.attributes.friendly_name as string | undefined) || t('Friend');
           return html`<button class="friend" title=${name} @click=${() => this.moreInfo(f.online ?? f.status)}>
             <div class="pic">
               ${pic ? html`<img src=${pic} alt="" loading="lazy" />` : html`<span class="ph">${icon(mdiAccountCircleOutline)}</span>`}
               <i class=${online ? 'on' : ''}></i>
             </div>
-            <div class="who"><b>${name}</b><span>${st && isAvailable(st) ? st.state : online ? 'Online' : 'Offline'}</span></div>
+            <div class="who"><b>${name}</b><span>${st && isAvailable(st) ? st.state : online ? t('Online') : t('Offline')}</span></div>
           </button>`;
         })}
       </div>`;
@@ -1474,14 +1507,14 @@ export class XboxSeriesXCard extends ApplianceCard<Role, XboxConfig> {
     return html`<div class="menu">
       ${drives.map(
         (d) => html`<button class="drive" @click=${() => this.moreInfo(d.id)}>
-          <div class="row-head"><span>${d.name}</span><span class="val">${this.fmt(d.free)} of ${this.fmt(d.total)} ${d.unit} free</span></div>
-          <div class="bar ${d.low ? 'low' : ''}" role="img" aria-label=${`${Math.round((1 - d.free / d.total) * 100)} % used`}>
+          <div class="row-head"><span>${d.name}</span><span class="val">${t('{free} of {total} {unit} free', { free: this.fmt(d.free), total: this.fmt(d.total), unit: d.unit })}</span></div>
+          <div class="bar ${d.low ? 'low' : ''}" role="img" aria-label=${t('{pct} % used', { pct: Math.round((1 - d.free / d.total) * 100) })}>
             <i style=${`width:${Math.max(0, Math.min(100, (1 - d.free / d.total) * 100)).toFixed(1)}%`}></i>
           </div>
         </button>`,
       )}
-      ${drives.length < this.drives.length ? html`<div class="hint">Home Assistant has no reading for some of the drives just now.</div>` : nothing}
-      ${!this.drives.length ? html`<div class="hint">No storage readings from this console.</div>` : nothing}
+      ${drives.length < this.drives.length ? html`<div class="hint">${t('Home Assistant has no reading for some of the drives just now.')}</div>` : nothing}
+      ${!this.drives.length ? html`<div class="hint">${t('No storage readings from this console.')}</div>` : nothing}
     </div>`;
   }
 
@@ -1489,34 +1522,34 @@ export class XboxSeriesXCard extends ApplianceCard<Role, XboxConfig> {
     const h = this.h;
     const dev = h && this.deviceId ? h.devices?.[this.deviceId] : undefined;
     const facts: Fact[] = [];
-    if (dev?.model) facts.push({ k: 'Model', v: dev.model });
-    if (dev?.name) facts.push({ k: 'Console name', v: dev.name });
+    if (dev?.model) facts.push({ k: t('Model'), v: dev.model });
+    if (dev?.name) facts.push({ k: t('Console name'), v: dev.name });
     const tag = this.gamertag();
-    if (tag) facts.push({ k: 'Signed in', v: tag, id: this.eid('online') });
+    if (tag) facts.push({ k: t('Signed in'), v: tag, id: this.eid('online') });
     const people = (['online', 'in_game', 'status', 'gamerscore'] as Role[]).filter((r) => this.ent(r)).length;
     const id = dev?.identifiers?.find((i) => i[0] === 'xbox')?.[1];
     const on = this.running();
     const remote = !!this.eid('remote');
     return html`<div class="menu">
       ${factsRow(facts, (eid) => this.moreInfo(eid), '')}
-      ${id ? factsRow([{ k: 'Console ID', v: id }], undefined, '', true) : nothing}
+      ${id ? factsRow([{ k: t('Console ID'), v: id }], undefined, '', true) : nothing}
       ${remote || this.hasPower()
         ? html`<div class="chips">
             ${on && remote
               ? html`<button class="chip ${this.armed === 'reboot' ? 'confirm' : ''}" @click=${() => this.confirm('reboot') && this.send('Reboot')}>
-                  ${icon(mdiRestart)}${this.armed === 'reboot' ? 'Tap again to restart' : 'Restart'}
+                  ${icon(mdiRestart)}${this.armed === 'reboot' ? t('Tap again to restart') : t('Restart')}
                 </button>`
               : nothing}
             ${this.hasPower()
-              ? html`<button class="chip" @click=${() => this.togglePower()}>${icon(mdiPower)}${this.pending('power', on) ? 'Turn off' : 'Turn on'}</button>`
+              ? html`<button class="chip" @click=${() => this.togglePower()}>${icon(mdiPower)}${this.pending('power', on) ? t('Turn off') : t('Turn on')}</button>`
               : nothing}
           </div>`
         : nothing}
       <div class="hint">
         ${on
-          ? 'Turning off follows the console’s power mode: in Sleep, Home Assistant can wake it again.'
-          : 'Turning on from here needs the console’s Sleep power mode (Settings › General › Power options).'}
-        ${!people ? ' No Xbox network account found: its presence, Gamerscore and friends show once the integration adds it.' : ''}
+          ? t('Turning off follows the console’s power mode: in Sleep, Home Assistant can wake it again.')
+          : t('Turning on from here needs the console’s Sleep power mode (Settings › General › Power options).')}
+        ${!people ? t('No Xbox network account found: its presence, Gamerscore and friends show once the integration adds it.') : ''}
       </div>
     </div>`;
   }

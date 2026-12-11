@@ -3,6 +3,7 @@ import { fromFormData, toFormData } from './editor-data';
 import type { FormData } from './editor-data';
 import { DESKTOP_PRESETS, FRAME_PRESETS } from './scene/materials';
 import type { HomeAssistant, StandingDeskCardConfig } from './types';
+import { hassLanguage, setLanguage, t, th, tx } from '../../i18n';
 
 const options = (entries: [string, string][]) => entries.map(([value, label]) => ({ value, label }));
 const select = (entries: [string, string][]) => ({ select: { mode: 'dropdown', options: options(entries) } });
@@ -10,14 +11,15 @@ const inches = (min: number, max: number, step: number) => ({
   number: { min, max, step, mode: 'box', unit_of_measurement: 'in' },
 });
 
+/** The form, in the user's language: built each time it's drawn. */
 function schema(data: FormData) {
   const desktopStyles: [string, string][] = [
-    ...Object.entries(DESKTOP_PRESETS).map(([key, preset]): [string, string] => [key, preset.label]),
-    ['custom', 'Custom color'],
+    ...Object.entries(DESKTOP_PRESETS).map(([key, preset]): [string, string] => [key, t(preset.label)]),
+    ['custom', t('Custom color')],
   ];
   const frameStyles: [string, string][] = [
-    ...Object.entries(FRAME_PRESETS).map(([key, preset]): [string, string] => [key, preset.label]),
-    ['custom', 'Custom color'],
+    ...Object.entries(FRAME_PRESETS).map(([key, preset]): [string, string] => [key, t(preset.label)]),
+    ['custom', t('Custom color')],
   ];
   return [
     { name: 'device', selector: { device: { filter: { integration: 'esphome' } } } },
@@ -27,14 +29,14 @@ function schema(data: FormData) {
       schema: [
         { name: 'name', selector: { text: {} } },
         { name: 'presets', selector: select([['2', '2'], ['3', '3'], ['4', '4']]) },
-        { name: 'unit', selector: select([['auto', 'Automatic'], ['in', 'Inches'], ['cm', 'Centimeters']]) },
+        { name: 'unit', selector: select([['auto', t('Automatic')], ['in', t('Inches')], ['cm', t('Centimeters')]]) },
       ],
     },
     {
       type: 'expandable',
       name: '',
       flatten: true,
-      title: 'Desktop',
+      title: t('Desktop'),
       icon: 'mdi:desk',
       schema: [
         { name: 'desktop_style', selector: select(desktopStyles) },
@@ -47,7 +49,7 @@ function schema(data: FormData) {
                   { name: 'desktop_rgb', selector: { color_rgb: {} } },
                   {
                     name: 'desktop_finish',
-                    selector: select([['laminate', 'Matte laminate'], ['wood', 'Wood grain'], ['bamboo', 'Bamboo']]),
+                    selector: select([['laminate', t('Matte laminate')], ['wood', t('Wood grain')], ['bamboo', t('Bamboo')]]),
                   },
                 ],
               },
@@ -68,7 +70,7 @@ function schema(data: FormData) {
       type: 'expandable',
       name: '',
       flatten: true,
-      title: 'Frame and keypad',
+      title: t('Frame and keypad'),
       icon: 'mdi:palette-outline',
       schema: [
         { name: 'frame_style', selector: select(frameStyles) },
@@ -79,7 +81,7 @@ function schema(data: FormData) {
                 name: '',
                 schema: [
                   { name: 'frame_rgb', selector: { color_rgb: {} } },
-                  { name: 'frame_finish', selector: select([['powder', 'Powder coat'], ['metallic', 'Metallic']]) },
+                  { name: 'frame_finish', selector: select([['powder', t('Powder coat')], ['metallic', t('Metallic')]]) },
                 ],
               },
             ]
@@ -88,8 +90,8 @@ function schema(data: FormData) {
           type: 'grid',
           name: '',
           schema: [
-            { name: 'keypad_color', selector: select([['black', 'Black'], ['white', 'White'], ['gray', 'Gray']]) },
-            { name: 'keypad_side', selector: select([['right', 'Right'], ['left', 'Left']]) },
+            { name: 'keypad_color', selector: select([['black', t('Black')], ['white', t('White')], ['gray', t('Gray')]]) },
+            { name: 'keypad_side', selector: select([['right', tx('side', 'Right')], ['left', tx('side', 'Left')]]) },
           ],
         },
       ],
@@ -98,7 +100,7 @@ function schema(data: FormData) {
       type: 'expandable',
       name: '',
       flatten: true,
-      title: 'Controls',
+      title: t('Controls'),
       icon: 'mdi:gesture-tap-button',
       schema: [
         { name: 'show_scale', selector: { boolean: {} } },
@@ -113,32 +115,39 @@ function schema(data: FormData) {
   ];
 }
 
-const LABELS: Record<string, string> = {
-  device: 'DeskUp Pro controller',
-  name: 'Title',
-  presets: 'Memory presets',
-  unit: 'Units',
-  desktop_style: 'Desktop finish',
-  desktop_rgb: 'Desktop color',
-  desktop_finish: 'Surface',
-  desktop_width: 'Width',
-  desktop_depth: 'Depth',
-  desktop_thickness: 'Thickness',
-  frame_style: 'Frame color',
-  frame_rgb: 'Custom frame color',
-  frame_finish: 'Finish',
-  keypad_color: 'Keypad',
-  keypad_side: 'Keypad side',
-  show_scale: 'Show the height scale (drag it to pick a height)',
-  allow_preset_save: 'Allow saving presets with M',
-  show_idle: "Show the controller's idle time",
-  hold_repeat_ms: 'Nudge interval while ▲/▼ is held',
-};
+/** The form's labels, in the user's language. */
+function labels(): Record<string, string> {
+  return {
+    device: t('DeskUp Pro controller'),
+    name: t('Title'),
+    presets: t('Memory presets'),
+    unit: t('Units'),
+    desktop_style: t('Desktop finish'),
+    desktop_rgb: t('Desktop color'),
+    desktop_finish: t('Surface'),
+    desktop_width: t('Width'),
+    desktop_depth: t('Depth'),
+    desktop_thickness: t('Thickness'),
+    frame_style: t('Frame color'),
+    frame_rgb: t('Custom frame color'),
+    frame_finish: t('Finish'),
+    keypad_color: t('Keypad'),
+    keypad_side: t('Keypad side'),
+    show_scale: t('Show the height scale (drag it to pick a height)'),
+    // M is the key printed on the keypad.
+    allow_preset_save: t('Allow saving presets with {m}', { m: 'M' }),
+    show_idle: t("Show the controller's idle time"),
+    hold_repeat_ms: t('Nudge interval while ▲/▼ is held'),
+  };
+}
 
-const HELPERS: Record<string, string> = {
-  device: 'Leave empty to use the first DeskUp Pro found.',
-  presets: 'How many memory buttons your desk controller supports.',
-};
+/** The form's help, in the user's language. */
+function helpers(): Record<string, string> {
+  return {
+    device: t('Leave empty to use the first DeskUp Pro found.'),
+    presets: t('How many memory buttons your desk controller supports.'),
+  };
+}
 
 /** Makes sure ha-form is loaded; HA only loads it once some built-in editor needs it. */
 async function loadHaForm(): Promise<void> {
@@ -197,19 +206,25 @@ export class StandingDeskCardEditor extends LitElement {
   }
 
   protected override render() {
+    // A new hass (a new language too) redraws the editor.
+    if (this.hass) setLanguage(hassLanguage(this.hass));
     if (this._formMissing) {
       return html`<div class="missing">
-        The visual editor couldn't load. Use <strong>Show code editor</strong> to edit this card in YAML.
+        ${th("The visual editor couldn't load. Use {show_code_editor} to edit this card in YAML.", {
+          show_code_editor: html`<strong>${t('Show code editor')}</strong>`,
+        })}
       </div>`;
     }
     if (!this.hass || !this._config) return nothing;
     const data = toFormData(this._config);
+    const label = labels();
+    const helper = helpers();
     return html`<ha-form
       .hass=${this.hass}
       .data=${data}
       .schema=${schema(data)}
-      .computeLabel=${(item: { name: string }) => LABELS[item.name] ?? item.name}
-      .computeHelper=${(item: { name: string }) => HELPERS[item.name]}
+      .computeLabel=${(item: { name: string }) => label[item.name] ?? item.name}
+      .computeHelper=${(item: { name: string }) => helper[item.name]}
       @value-changed=${this.onValueChanged}
     ></ha-form>`;
   }

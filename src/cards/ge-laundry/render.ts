@@ -1,5 +1,6 @@
 import { html, svg } from 'lit';
 import type { SVGTemplateResult, TemplateResult } from 'lit';
+import { t } from '../../i18n';
 import { project, type Camera, type V3 } from '../../shared/space';
 import { displaySvg, displayStyles, type DisplayView } from './display';
 import { CAB, CONSOLE, KNOB_CYCLES, PRINT, STAGE_CAMS, VB, WELL_PARTS, consolePoint, consoleZ, frontZ, type Kind } from './model';
@@ -273,7 +274,7 @@ export function renderLaundry(v: LaundryView, uid: string, webgl = true, at?: { 
     ${webgl
       ? svg`${cycles(v, cam)}${pointer(v, cam)}${badges(v, cam, id)}${warranty(v, cam)}
         <g transform=${onFace(cam, v.kind, D.x, D.y, 0.3)}>${displaySvg(v.display, (n) => id(`m-${n}`))}</g>`
-      : svg`<text x=${v.kind === 'washer' ? size[0] * 0.7 : size[0] * 0.3} y=${size[1] / 2} text-anchor="middle" font-size="12" fill="currentColor" opacity="0.6">3D view needs WebGL</text>`}
+      : svg`<text x=${v.kind === 'washer' ? size[0] * 0.7 : size[0] * 0.3} y=${size[1] / 2} text-anchor="middle" font-size="12" fill="currentColor" opacity="0.6">${t('3D view needs WebGL')}</text>`}
   </svg>`;
   if (at) return html`${top}`;
   return html`<canvas class="ge-back"></canvas>

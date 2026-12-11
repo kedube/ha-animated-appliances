@@ -20,6 +20,7 @@ import {
 import { NOZZLE, NOZZLE_ANGLE, TANK_INNER, VB, levoitStageStyles, renderLevoit, waterY, type LevoitView } from './render';
 import { levoitFixture } from './fixture';
 import { stubFor } from '../../shared/stub';
+import { msg, t, tx } from '../../i18n';
 
 type Role =
   | 'humidifier'
@@ -40,7 +41,7 @@ export class LevoitClassic300sCard extends ApplianceCard<Role, BaseConfig> {
 
   protected readonly primaryRole = 'humidifier' as const;
   protected readonly viewBox = VB;
-  protected readonly defaultName = 'Levoit Classic 300S';
+  protected readonly defaultName = msg('Levoit Classic 300S');
   protected readonly roleSpecs: RoleSpecs<Role> = {
     humidifier: { domains: ['humidifier'], keys: ['vesync'], anyOfDomain: true },
     mist_level: { domains: ['number'], keys: ['mist_level'], patterns: [/mist_level$/, /mist/] },
@@ -143,23 +144,23 @@ export class LevoitClassic300sCard extends ApplianceCard<Role, BaseConfig> {
 
   protected statusText(): string {
     const e = this.ent('humidifier');
-    if (!e || e.state === 'unavailable') return 'Offline';
-    if (!this.pending('power', this.isOn())) return 'Off';
-    if (this.tankLifted()) return 'Water tank removed';
-    if (this.waterLow()) return 'Out of water';
+    if (!e || e.state === 'unavailable') return t('Offline');
+    if (!this.pending('power', this.isOn())) return t('Off');
+    if (this.tankLifted()) return t('Water tank removed');
+    if (this.waterLow()) return t('Out of water');
     const mode = this.uiMode();
     const tgt = this.target();
     if (mode === 'auto') {
-      return this.misting() ? `Auto · Humidifying to ${this.fmt(tgt)}%` : `Auto · Target ${this.fmt(tgt)}% reached`;
+      return this.misting() ? t('Auto · Humidifying to {target}%', { target: this.fmt(tgt) }) : t('Auto · Target {target}% reached', { target: this.fmt(tgt) });
     }
-    if (mode === 'sleep') return 'Sleep · Quiet mist, display off';
-    return `Manual · Mist level ${this.mistLevel()}`;
+    if (mode === 'sleep') return t('Sleep · Quiet mist, display off');
+    return t('Manual · Mist level {level}', { level: this.mistLevel() });
   }
 
   protected alerts(): AlertItem[] {
     const out: AlertItem[] = [];
-    if (this.tankLifted()) out.push({ icon: ICON_WATER_ALERT, text: 'The water tank is off the base. Seat it to resume.' });
-    else if (this.waterLow()) out.push({ icon: ICON_WATER_ALERT, text: 'Water tank is empty. Refill it to resume misting.' });
+    if (this.tankLifted()) out.push({ icon: ICON_WATER_ALERT, text: t('The water tank is off the base. Seat it to resume.') });
+    else if (this.waterLow()) out.push({ icon: ICON_WATER_ALERT, text: t('Water tank is empty. Refill it to resume misting.') });
     return out;
   }
 
@@ -171,7 +172,7 @@ export class LevoitClassic300sCard extends ApplianceCard<Role, BaseConfig> {
       {
         key: 'hum',
         icon: mdiWaterPercent,
-        label: 'Humidity',
+        label: t('Humidity'),
         value: this.fmt(cur),
         unit: '%',
         entity: this.eid('humidity') ?? this.eid('humidifier'),
@@ -179,17 +180,17 @@ export class LevoitClassic300sCard extends ApplianceCard<Role, BaseConfig> {
       {
         key: 'mist',
         icon: mdiWeatherWindy,
-        label: 'Mist',
-        value: on ? (mode === 'sleep' ? 'Quiet' : String(this.mistLevel())) : 'Off',
+        label: t('Mist'),
+        value: on ? (mode === 'sleep' ? t('Quiet') : String(this.mistLevel())) : t('Off'),
         unit: on && mode !== 'sleep' ? '/9' : undefined,
-        sub: mode === 'auto' && on ? 'Auto' : undefined,
+        sub: mode === 'auto' && on ? t('Auto') : undefined,
         entity: this.eid('mist_level'),
       },
       {
         key: 'water',
         icon: mdiWater,
-        label: 'Water',
-        value: this.tankLifted() ? 'Removed' : this.waterLow() ? 'Empty' : 'OK',
+        label: t('Water'),
+        value: this.tankLifted() ? t('Removed') : this.waterLow() ? tx('state', 'Empty') : t('OK'),
         tone: this.tankLifted() || this.waterLow() ? 'warn' : 'good',
         entity: this.eid('water_lacks'),
       },
@@ -229,8 +230,8 @@ export class LevoitClassic300sCard extends ApplianceCard<Role, BaseConfig> {
     if (cur === undefined) return nothing;
     return html`<div class="hero left">
       <div class="big">${this.fmt(cur)}<span class="u">%</span></div>
-      <div class="cap">Relative humidity</div>
-      ${tgt !== undefined ? html`<div class="cap2">Target ${this.fmt(tgt)}%</div>` : nothing}
+      <div class="cap">${t('Relative humidity')}</div>
+      ${tgt !== undefined ? html`<div class="cap2">${t('Target {target}%', { target: this.fmt(tgt) })}</div>` : nothing}
     </div>`;
   }
 
@@ -312,29 +313,29 @@ export class LevoitClassic300sCard extends ApplianceCard<Role, BaseConfig> {
     const mode = this.uiMode();
     const modes = this.attr<string[]>('humidifier', 'available_modes') ?? ['auto', 'normal', 'sleep'];
     const opts: SegmentOption[] = [
-      { value: 'auto', label: 'Auto', icon: mdiAutorenew },
-      { value: 'sleep', label: 'Sleep', icon: mdiWeatherNight },
-      { value: 'manual', label: 'Manual', icon: mdiTune },
+      { value: 'auto', label: t('Auto'), icon: mdiAutorenew },
+      { value: 'sleep', label: t('Sleep'), icon: mdiWeatherNight },
+      { value: 'manual', label: t('Manual'), icon: mdiTune },
     ].filter((o) => (o.value === 'manual' ? modes.includes('normal') || modes.includes('manual') : modes.includes(o.value)));
     const min = this.num('humidifier', 'min_humidity') ?? 30;
     const max = this.num('humidifier', 'max_humidity') ?? 80;
     const tgt = this.target();
     const nl = this.nightLevel();
-    const nlLabel = nl >= 1 ? 'Bright' : nl > 0 ? 'Dim' : 'Off';
+    const nlLabel = nl >= 1 ? t('Bright') : nl > 0 ? tx('state', 'Dim') : t('Off');
     const disp = this.displayEnabled();
     const autoOff = this.st('auto_off') === 'on';
     return html`
       <aa-segmented
         .options=${opts}
         .value=${on ? mode : ''}
-        label="Mode"
+        label=${t('Mode')}
         @value-changed=${(e: CustomEvent) => this.setMode(e.detail.value as UiMode)}
       ></aa-segmented>
       <div class="row">
-        <div class="row-head"><span>Target humidity${mode === 'auto' ? '' : ' · used in Auto'}</span><span class="val">${this.fmt(tgt)}%</span></div>
+        <div class="row-head"><span>${mode === 'auto' ? t('Target humidity') : t('Target humidity · used in Auto')}</span><span class="val">${this.fmt(tgt)}%</span></div>
         <aa-slider
           novalue
-          label="Target humidity"
+          label=${t('Target humidity')}
           unit="%"
           .min=${min}
           .max=${max}
@@ -348,12 +349,12 @@ export class LevoitClassic300sCard extends ApplianceCard<Role, BaseConfig> {
       ${this.ent('mist_level')
         ? html`<div class="row">
             <div class="row-head">
-              <span>Mist level${mode === 'auto' ? ' · set automatically in Auto' : ''}</span>
+              <span>${mode === 'auto' ? t('Mist level · set automatically in Auto') : t('Mist level')}</span>
               <span class="val">${this.mistLevel()} / 9</span>
             </div>
             <aa-slider
               segments
-              label="Mist level"
+              label=${t('Mist level')}
               .min=${1}
               .max=${9}
               .step=${1}
@@ -364,8 +365,8 @@ export class LevoitClassic300sCard extends ApplianceCard<Role, BaseConfig> {
         : nothing}
       <div class="chips">
         ${this.ent('night_light')
-          ? html`<button class="chip ${nl > 0 ? 'on' : ''}" @click=${() => this.cycleNight()} title="Night light">
-              ${icon(nl > 0 ? mdiLightbulbOnOutline : mdiLightbulbOutline)} Night light
+          ? html`<button class="chip ${nl > 0 ? 'on' : ''}" @click=${() => this.cycleNight()} title=${t('Night light')}>
+              ${icon(nl > 0 ? mdiLightbulbOnOutline : mdiLightbulbOutline)} ${t('Night light')}
               <span class="state">${nlLabel}</span>
             </button>`
           : nothing}
@@ -373,19 +374,19 @@ export class LevoitClassic300sCard extends ApplianceCard<Role, BaseConfig> {
           ? html`<button
               class="chip ${disp ? 'on' : ''}"
               ?disabled=${mode === 'sleep' && on}
-              title=${mode === 'sleep' && on ? 'The display stays off in Sleep mode' : 'Display'}
+              title=${mode === 'sleep' && on ? t('The display stays off in Sleep mode') : t('Display')}
               @click=${() => this.toggleSwitch('display', 'display', disp)}
             >
-              ${icon(mdiMonitor)} Display <span class="state">${disp ? 'On' : 'Off'}</span>
+              ${icon(mdiMonitor)} ${t('Display')} <span class="state">${disp ? t('On') : t('Off')}</span>
             </button>`
           : nothing}
         ${this.ent('auto_off')
           ? html`<button
               class="chip ${autoOff ? 'on' : ''}"
-              title="Turn off automatically once the target humidity is reached"
+              title=${t('Turn off automatically once the target humidity is reached')}
               @click=${() => this.toggleSwitch('auto_off', 'autooff', autoOff)}
             >
-              ${icon(mdiTimerOutline)} Auto off <span class="state">${autoOff ? 'On' : 'Off'}</span>
+              ${icon(mdiTimerOutline)} ${t('Auto off')} <span class="state">${autoOff ? t('On') : t('Off')}</span>
             </button>`
           : nothing}
       </div>

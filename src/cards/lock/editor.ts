@@ -5,56 +5,58 @@
 import type { HomeAssistant } from '../../ha-types';
 import { FINISHES, LOCK_TYPES, drawnAs, normalizeType, type LockType } from './render';
 import { DEFAULTS, IMAGE_STATES, LAYOUT_ART_SIZE, cssColor, detectLockType, deviceLock, fire, type LockCardConfig, type LockLayout } from './card';
+import { hassLanguage, msg, setLanguage, t } from '../../i18n';
 
+// The form's labels and help, translated where the form asks for them.
 const LABELS: Record<string, string> = {
-  entity: 'Lock entity',
-  name: 'Name',
-  lock_type: 'Lock model',
-  lock_style: 'Style',
-  view: 'View',
-  finish: 'Finish',
-  color: 'Custom finish color',
-  layout: 'Layout',
-  art_size: 'Lock height (px)',
-  show_indicator: 'Show status ring',
-  show_name: 'Show name',
-  show_status: 'Show lock status',
-  show_battery: 'Show battery level',
-  battery_entity: 'Battery entity (auto-detected if empty)',
-  battery_low_threshold: 'Low battery threshold (%)',
-  show_last_changed: 'Show last changed',
-  last_changed_format: 'Last changed format',
-  show_changed_by: 'Show who/what changed it',
-  show_buttons: 'Show lock / unlock buttons',
-  confirm: 'Require confirmation',
-  animation_duration: 'Animation duration (ms)',
-  animations: 'Animations',
-  tap_action: 'Tap action',
-  hold_action: 'Hold action',
-  double_tap_action: 'Double tap action',
-  locked_color: 'Locked color',
-  unlocked_color: 'Unlocked color',
-  pending_color: 'Locking / unlocking color',
-  jammed_color: 'Jammed color',
-  image_transition: 'Image transition',
-  image_fit: 'Image fit',
-  locked: 'Locked image',
-  unlocked: 'Unlocked image',
-  locking: 'Locking image (optional)',
-  unlocking: 'Unlocking image (optional)',
-  jammed: 'Jammed image (optional)',
-  open: 'Open image (optional)',
-  opening: 'Opening image (optional)',
-  unavailable: 'Unavailable image (optional)',
-  demo: 'Demo mode (simulated lock)',
+  entity: msg('Lock entity'),
+  name: msg('Name'),
+  lock_type: msg('Lock model'),
+  lock_style: msg('Style'),
+  view: msg('View'),
+  finish: msg('Finish'),
+  color: msg('Custom finish color'),
+  layout: msg('Layout'),
+  art_size: msg('Lock height (px)'),
+  show_indicator: msg('Show status ring'),
+  show_name: msg('Show name'),
+  show_status: msg('Show lock status'),
+  show_battery: msg('Show battery level'),
+  battery_entity: msg('Battery entity (auto-detected if empty)'),
+  battery_low_threshold: msg('Low battery threshold (%)'),
+  show_last_changed: msg('Show last changed'),
+  last_changed_format: msg('Last changed format'),
+  show_changed_by: msg('Show who/what changed it'),
+  show_buttons: msg('Show lock / unlock buttons'),
+  confirm: msg('Require confirmation'),
+  animation_duration: msg('Animation duration (ms)'),
+  animations: msg('Animations'),
+  tap_action: msg('Tap action'),
+  hold_action: msg('Hold action'),
+  double_tap_action: msg('Double tap action'),
+  locked_color: msg('Locked color'),
+  unlocked_color: msg('Unlocked color'),
+  pending_color: msg('Locking / unlocking color'),
+  jammed_color: msg('Jammed color'),
+  image_transition: msg('Image transition'),
+  image_fit: msg('Image fit'),
+  locked: msg('Locked image'),
+  unlocked: msg('Unlocked image'),
+  locking: msg('Locking image (optional)'),
+  unlocking: msg('Unlocking image (optional)'),
+  jammed: msg('Jammed image (optional)'),
+  open: msg('Open image (optional)'),
+  opening: msg('Opening image (optional)'),
+  unavailable: msg('Unavailable image (optional)'),
+  demo: msg('Demo mode (simulated lock)'),
 };
 
 const HELPERS: Record<string, string> = {
   images:
-    'Use your own pictures instead of the built-in lock. Enter a URL or a /local/… path (files in config/www). PNG, JPG, SVG, WebP, animated GIF, MP4 and WebM all work. Missing states fall back to the locked/unlocked image.',
-  battery_entity: "Leave empty to find the battery sensor on the lock's device automatically.",
-  art_size: 'Defaults: 190 vertical, 150 horizontal, 60 compact.',
-  animations: 'Off draws a still picture: the lock turns at once and nothing pulses or shakes.',
+    msg('Use your own pictures instead of the built-in lock. Enter a URL or a /local/… path (files in config/www). PNG, JPG, SVG, WebP, animated GIF, MP4 and WebM all work. Missing states fall back to the locked/unlocked image.'),
+  battery_entity: msg("Leave empty to find the battery sensor on the lock's device automatically."),
+  art_size: msg('Defaults: 190 vertical, 150 horizontal, 60 compact.'),
+  animations: msg('Off draws a still picture: the lock turns at once and nothing pulses or shakes.'),
 };
 
 const COLOR_KEYS = ['color', 'locked_color', 'unlocked_color', 'pending_color', 'jammed_color'];
@@ -66,13 +68,14 @@ const hexToRgb = (hex: unknown): number[] | null => {
   return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
 };
 
+// The catalog's labels (render.ts) are marked with msg(); product names aren't, so t() leaves them as they are.
 const opts = (obj: Record<string, string | { label: string }>) =>
-  Object.entries(obj).map(([value, label]) => ({ value, label: typeof label === 'string' ? label : label.label }));
+  Object.entries(obj).map(([value, label]) => ({ value, label: t(typeof label === 'string' ? label : label.label) }));
 
 /** The model the card will draw for this config. */
 function typeOf(config: LockCardConfig, hass?: HomeAssistant): LockType {
-  const t = normalizeType(config.lock_type);
-  if (t) return t;
+  const type = normalizeType(config.lock_type);
+  if (type) return type;
   // The simulated lock is a Level Lock Pro unless another model is chosen.
   if (config.demo) return 'level_lock_pro';
   return detectLockType(hass, config.entity || deviceLock(hass, config.device));
@@ -93,7 +96,7 @@ function editorSchema(config: LockCardConfig, hass?: HomeAssistant) {
       type: 'expandable',
       flatten: true,
       expanded: true,
-      title: 'Lock appearance',
+      title: t('Lock appearance'),
       icon: 'mdi:lock-smart',
       schema: [
         {
@@ -105,11 +108,11 @@ function editorSchema(config: LockCardConfig, hass?: HomeAssistant) {
             {
               name: 'view',
               selector: select([
-                { value: 'exterior', label: 'Exterior (outside)' },
-                { value: 'interior', label: 'Interior (inside)' },
+                { value: 'exterior', label: t('Exterior (outside)') },
+                { value: 'interior', label: t('Interior (inside)') },
               ]),
             },
-            { name: 'finish', selector: select([...opts(finishes), { value: 'custom', label: 'Custom color…' }]) },
+            { name: 'finish', selector: select([...opts(finishes), { value: 'custom', label: t('Custom color…') }]) },
           ],
         },
         ...(custom ? [{ name: 'color', selector: { color_rgb: {} } }] : []),
@@ -120,7 +123,7 @@ function editorSchema(config: LockCardConfig, hass?: HomeAssistant) {
       name: 'layout_section',
       type: 'expandable',
       flatten: true,
-      title: 'Layout & information',
+      title: t('Layout & information'),
       icon: 'mdi:view-dashboard-outline',
       schema: [
         {
@@ -130,9 +133,9 @@ function editorSchema(config: LockCardConfig, hass?: HomeAssistant) {
             {
               name: 'layout',
               selector: select([
-                { value: 'vertical', label: 'Vertical' },
-                { value: 'horizontal', label: 'Horizontal' },
-                { value: 'compact', label: 'Compact' },
+                { value: 'vertical', label: t('Vertical') },
+                { value: 'horizontal', label: t('Horizontal') },
+                { value: 'compact', label: t('Compact') },
               ]),
             },
             { name: 'art_size', selector: { number: { min: 40, max: 400, step: 5, mode: 'box', unit_of_measurement: 'px' } } },
@@ -143,9 +146,9 @@ function editorSchema(config: LockCardConfig, hass?: HomeAssistant) {
             {
               name: 'last_changed_format',
               selector: select([
-                { value: 'relative', label: 'Relative (5 minutes ago)' },
-                { value: 'absolute', label: 'Time (3:42 PM)' },
-                { value: 'both', label: 'Both' },
+                { value: 'relative', label: t('Relative (5 minutes ago)') },
+                { value: 'absolute', label: t('Time (3:42 PM)') },
+                { value: 'both', label: t('Both') },
               ]),
             },
             { name: 'show_buttons', selector: bool },
@@ -160,7 +163,7 @@ function editorSchema(config: LockCardConfig, hass?: HomeAssistant) {
       name: 'colors_section',
       type: 'expandable',
       flatten: true,
-      title: 'Status colors',
+      title: t('Status colors'),
       icon: 'mdi:palette-outline',
       schema: [
         {
@@ -179,7 +182,7 @@ function editorSchema(config: LockCardConfig, hass?: HomeAssistant) {
       name: 'behavior_section',
       type: 'expandable',
       flatten: true,
-      title: 'Interactions & animation',
+      title: t('Interactions & animation'),
       icon: 'mdi:gesture-tap',
       schema: [
         {
@@ -189,10 +192,10 @@ function editorSchema(config: LockCardConfig, hass?: HomeAssistant) {
             {
               name: 'confirm',
               selector: select([
-                { value: 'none', label: 'Never' },
-                { value: 'unlock', label: 'Before unlocking' },
-                { value: 'lock', label: 'Before locking' },
-                { value: 'both', label: 'Always' },
+                { value: 'none', label: t('Never') },
+                { value: 'unlock', label: t('Before unlocking') },
+                { value: 'lock', label: t('Before locking') },
+                { value: 'both', label: t('Always') },
               ]),
             },
             { name: 'animation_duration', selector: { number: { min: 0, max: 3000, step: 50, mode: 'box', unit_of_measurement: 'ms' } } },
@@ -208,14 +211,14 @@ function editorSchema(config: LockCardConfig, hass?: HomeAssistant) {
       name: 'images_section',
       type: 'expandable',
       flatten: true,
-      title: 'Custom images',
+      title: t('Custom images'),
       icon: 'mdi:image-multiple-outline',
       schema: [
         {
           name: 'images',
           type: 'expandable',
           expanded: true,
-          title: 'Image per state',
+          title: t('Image per state'),
           schema: IMAGE_STATES.map((s) => ({ name: s, selector: { text: {} } })),
         },
         {
@@ -225,20 +228,20 @@ function editorSchema(config: LockCardConfig, hass?: HomeAssistant) {
             {
               name: 'image_transition',
               selector: select([
-                { value: 'fade', label: 'Cross-fade' },
-                { value: 'slide', label: 'Slide' },
-                { value: 'zoom', label: 'Zoom' },
-                { value: 'flip', label: 'Flip' },
-                { value: 'none', label: 'None' },
+                { value: 'fade', label: t('Cross-fade') },
+                { value: 'slide', label: t('Slide') },
+                { value: 'zoom', label: t('Zoom') },
+                { value: 'flip', label: t('Flip') },
+                { value: 'none', label: t('None') },
               ]),
             },
             {
               name: 'image_fit',
               selector: select([
-                { value: 'contain', label: 'Contain' },
-                { value: 'cover', label: 'Cover' },
-                { value: 'fill', label: 'Stretch' },
-                { value: 'scale-down', label: 'Scale down' },
+                { value: 'contain', label: t('Contain') },
+                { value: 'cover', label: t('Cover') },
+                { value: 'fill', label: t('Stretch') },
+                { value: 'scale-down', label: t('Scale down') },
               ]),
             },
           ],
@@ -269,6 +272,8 @@ export class DoorLockCardEditor extends HTMLElement {
   private _config?: LockCardConfig;
   private _hass?: HomeAssistant;
   private _form?: HTMLElement & Record<string, any>;
+  /** The language the form was last built in (Home Assistant's code for it). */
+  private _language?: string;
 
   setConfig(config: LockCardConfig): void {
     this._config = { ...config };
@@ -277,7 +282,8 @@ export class DoorLockCardEditor extends HTMLElement {
 
   set hass(hass: HomeAssistant) {
     this._hass = hass;
-    if (this._form) this._form.hass = hass;
+    // A new language rebuilds the form: its options and section titles are words.
+    if (this._form && hassLanguage(hass) === this._language) this._form.hass = hass;
     else this._render();
   }
 
@@ -305,14 +311,16 @@ export class DoorLockCardEditor extends HTMLElement {
 
   private _render(): void {
     if (!this._config || !this._hass) return;
+    this._language = hassLanguage(this._hass);
+    setLanguage(this._language);
     if (!customElements.get('ha-form')) {
       void this._loadForm();
       return;
     }
     if (!this._form) {
       const form = document.createElement('ha-form') as HTMLElement & Record<string, any>;
-      form.computeLabel = (s: { name: string; title?: string }) => LABELS[s.name] || s.title || s.name;
-      form.computeHelper = (s: { name: string }) => HELPERS[s.name];
+      form.computeLabel = (s: { name: string; title?: string }) => (LABELS[s.name] ? t(LABELS[s.name]) : s.title || s.name);
+      form.computeHelper = (s: { name: string }) => (HELPERS[s.name] ? t(HELPERS[s.name]) : undefined);
       form.addEventListener('value-changed', (ev) => this._changed(ev as CustomEvent));
       this.appendChild(form);
       this._form = form;

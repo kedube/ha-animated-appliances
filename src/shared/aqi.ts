@@ -3,6 +3,8 @@
  * breakpoints as revised in 2024. Readings are truncated the way the EPA
  * does (PM2.5 to 0.1 µg/m³, PM10 to whole µg/m³) before the lookup.
  */
+import { msg, t } from '../i18n';
+
 type Breakpoint = [cLo: number, cHi: number, iLo: number, iHi: number];
 
 const PM25: Breakpoint[] = [
@@ -49,17 +51,17 @@ export function usAqi(pm25?: number, pm10?: number): Aqi | undefined {
 
 /** The EPA's category for an index value, shortened to fit a tile. */
 export function aqiCategory(v: number): string {
-  if (v <= 50) return 'Good';
-  if (v <= 100) return 'Moderate';
-  if (v <= 150) return 'Sensitive groups';
-  if (v <= 200) return 'Unhealthy';
-  if (v <= 300) return 'Very unhealthy';
-  return 'Hazardous';
+  if (v <= 50) return t('Good');
+  if (v <= 100) return t('Moderate');
+  if (v <= 150) return t('Sensitive groups');
+  if (v <= 200) return t('Unhealthy');
+  if (v <= 300) return t('Very unhealthy');
+  return t('Hazardous');
 }
 
 /** OpenWeatherMap's own 1–5 index. */
 export function owmCategory(v: number): string {
-  return ['Good', 'Fair', 'Moderate', 'Poor', 'Very poor'][Math.min(5, Math.max(1, Math.round(v))) - 1];
+  return t([msg('Good'), msg('Fair'), msg('Moderate'), msg('Poor'), msg('Very poor')][Math.min(5, Math.max(1, Math.round(v))) - 1]);
 }
 
 const POLLUTANTS: Record<string, string> = {

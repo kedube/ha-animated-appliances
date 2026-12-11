@@ -1,6 +1,7 @@
 import { html, svg } from 'lit';
 import type { SVGTemplateResult, TemplateResult } from 'lit';
 import { segText } from '../../shared/segments';
+import { t } from '../../i18n';
 
 /** Landis+Gyr Revelo E360 residential meter, front view under its clear cover. */
 export interface ReveloView {
@@ -88,7 +89,7 @@ export function renderRevelo(v: ReveloView, uid: string): TemplateResult {
   const { x: cx, y: cy } = MC;
   const sans = "Helvetica, Arial, sans-serif";
   return html`<svg viewBox="0 0 ${VB[0]} ${VB[1]}" preserveAspectRatio="xMidYMid meet" role="img"
-    aria-label="Landis+Gyr Revelo electric meter">
+    aria-label=${t('Landis+Gyr Revelo electric meter')}>
     <defs>
       <radialGradient id=${id('face')} cx="0.45" cy="0.4" r="0.65">
         <stop offset="0" stop-color="#e6e6e1" />

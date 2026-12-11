@@ -1,5 +1,6 @@
 import { html, svg } from 'lit';
 import type { SVGTemplateResult, TemplateResult } from 'lit';
+import { t } from '../../i18n';
 
 /** Dyson Pure Cool Tower (TP04, product type 438). */
 export type DysonFinish = 'white_silver' | 'iron_blue' | 'black_nickel';
@@ -432,7 +433,7 @@ export function renderDyson(v: DysonView, uid: string): TemplateResult {
   `;
 
   return html`<svg viewBox=${v.trace ? `0 0 ${DYSON_REF.w} ${DYSON_REF.h}` : `0 0 ${VB[0]} ${VB[1]}`}
-    preserveAspectRatio="xMidYMid meet" role="img" aria-label="Dyson Pure Cool tower fan">
+    preserveAspectRatio="xMidYMid meet" role="img" aria-label=${t('Dyson Pure Cool tower fan')}>
     <defs>
       <!-- spans the visible outer side surface; endpoints are moved every frame -->
       <linearGradient id=${id('side')} class="g-side" gradientUnits="userSpaceOnUse" x1=${AX - OUT.w} x2=${AX + OUT.w} y1="0" y2="0">

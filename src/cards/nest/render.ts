@@ -1,5 +1,6 @@
 import { html, nothing, svg } from 'lit';
 import type { SVGTemplateResult, TemplateResult } from 'lit';
+import { t } from '../../i18n';
 
 /** The colours the light ring shows. */
 export type RingColor = 'blue' | 'green' | 'yellow' | 'red' | 'white';
@@ -494,7 +495,7 @@ export function renderNest(v: NestView, uid: string): TemplateResult {
     </svg>`;
   }
 
-  return html`<svg viewBox=${`0 0 ${VB[0]} ${VB[1]}`} preserveAspectRatio="xMidYMid meet" role="img" aria-label="Nest Protect on the ceiling">
+  return html`<svg viewBox=${`0 0 ${VB[0]} ${VB[1]}`} preserveAspectRatio="xMidYMid meet" role="img" aria-label=${t('Nest Protect on the ceiling')}>
     ${defs}
     <g transform=${`translate(${CX} ${CY}) scale(${S})`}>
       <!-- the device blocks some of the room's light from the ceiling around it -->

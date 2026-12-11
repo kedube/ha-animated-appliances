@@ -61,6 +61,7 @@ import { PrinterStage, type Quality } from './stage';
 import { glAvailable, linearRgb, onRestore, type SceneState } from './gl';
 import { x1cFixture } from './fixture';
 import { BED_IDLE, BUILD_H, NOZZLE_Y, filamentR, stageCam } from './model';
+import { msg, t, tn, tx } from '../../i18n';
 
 type Role =
   | 'status'
@@ -159,6 +160,9 @@ const PURGE = /changing_filament|filament_loading|filament_unloading|cleaning_no
 /** How fast each speed profile runs, against Standard (Bambu Studio's 50 / 100 / 124 / 166 %). */
 const SPEED_RATE: Record<string, number> = { silent: 0.5, standard: 1, sport: 1.24, ludicrous: 1.66 };
 const SPEEDS = ['silent', 'standard', 'sport', 'ludicrous'] as const;
+/** The speed profiles' names, as the card shows them. */
+const SPEED_NAMES: Record<string, string> = { silent: msg('Silent'), standard: msg('Standard'), sport: msg('Sport'), ludicrous: msg('Ludicrous') };
+const speedLabel = (s: string) => (SPEED_NAMES[s] ? t(SPEED_NAMES[s]) : sentence(s));
 
 /** Decimals for the print's weight and length, by the unit Home Assistant shows them in. */
 const WEIGHT_DIGITS: Record<string, number> = { g: 1, mg: 0, kg: 3, oz: 2, lb: 3 };
@@ -173,9 +177,9 @@ const AMS_QUIET = new Set(['idle', 'unknown', 'unavailable', '']);
 
 /** An AMS's status in the integration's words where they aren't its state's, for when Home Assistant has no translation. */
 const AMS_WORDS: Record<string, string> = {
-  rfid_identifying: 'Identifying RFID',
-  pulling_back_filament: 'Pulling back current filament',
-  checking_position: 'Checking filament position',
+  rfid_identifying: msg('Identifying RFID'),
+  pulling_back_filament: msg('Pulling back current filament'),
+  checking_position: msg('Checking filament position'),
 };
 
 /** The AMS units that dry their filament (the integration's AMS_DRYING_MODELS), and the hottest each dries at (°C). */
@@ -207,11 +211,16 @@ function cssRgb(c: string): [number, number, number] {
   return v;
 }
 
-/** A stage's name where Home Assistant has no translation for it: near enough the integration's own English. */
-function stageText(s: string): string {
-  if (s === 'paused_user') return 'Paused by user';
+/**
+ * A stage's name where Home Assistant has no translation for it: near enough the integration's own English,
+ * translated; with `english`, as the printer's own screen shows it.
+ */
+function stageText(s: string, english = false): string {
+  if (s === 'paused_user') return english ? 'Paused by user' : t('Paused by user');
   const m = /^paused_(.+)$/.exec(s);
-  return m ? `Paused: ${m[1].replace(/_/g, ' ')}` : sentence(s);
+  if (!m) return sentence(s);
+  const reason = m[1].replace(/_/g, ' ');
+  return english ? `Paused: ${reason}` : t('Paused: {reason}', { reason });
 }
 
 /** One AMS unit linked to the printer: its tray sensors in slot order and its own sensors. */
@@ -608,7 +617,7 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
 
   protected readonly primaryRole = 'status' as const;
   protected readonly viewBox = VB;
-  protected readonly defaultName = 'Bambu Lab X1-Carbon';
+  protected readonly defaultName = msg('Bambu Lab X1-Carbon');
   protected readonly roleSpecs: RoleSpecs<Role> = {
     status: { domains: ['sensor'], keys: ['print_status'], patterns: [/_print_status$/] },
     stage: { domains: ['sensor'], keys: ['stage'], patterns: [/_current_stage$/, /_stage$/] },
@@ -722,8 +731,8 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
   /** What Clear empties of the integration's file cache, and Clear waiting for its second tap. */
   private cacheType = 'all';
   private cacheArmed = 0;
-  /** What an action came back with, shown under it for a while. */
-  private note?: { key: string; text: string; tone: 'ok' | 'warn'; until: number };
+  /** What an action came back with, shown under it for a while (its words made as it's shown, in the language of the moment). */
+  private note?: { key: string; text: () => string; tone: 'ok' | 'warn'; until: number };
   /** Whether the integration keeps a Bambu Cloud filament inventory (force_filament_sync refreshes it). */
   private inventory = false;
   /** The plate's pick image, once loaded. */
@@ -837,7 +846,7 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
 
   /** "AMS 1", "AMS 2 Pro 2": a unit as the card names it. */
   private unitName(u: AmsUnit): string {
-    return `${u.model && u.model !== 'AMS' ? u.model : 'AMS'} ${u.index}`;
+    return u.model && u.model !== 'AMS' ? `${u.model} ${u.index}` : t('AMS {n}', { n: u.index });
   }
 
   /** A unit sensor's value with its unit ("27 °C", "23 %"), for the AMS's own readings. */
@@ -859,11 +868,11 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
     let busy: string | undefined;
     if (e && !AMS_QUIET.has(e.state) && (all || e.state !== 'filament_loaded')) {
       const f = this.h?.formatEntityState?.(e);
-      busy = f && f !== e.state ? f : (AMS_WORDS[e.state] ?? sentence(e.state));
+      busy = f && f !== e.state ? f : AMS_WORDS[e.state] ? t(AMS_WORDS[e.state]) : sentence(e.state);
     }
     // the unit's status has no word for drying: its own sensors tell
     const dry = this.unitDrying(u);
-    const drying = dry.on ? (dry.left ? `Drying, ${duration(dry.left)} left` : 'Drying') : undefined;
+    const drying = dry.on ? (dry.left ? t('Drying, {time} left', { time: duration(dry.left) }) : t('Drying')) : undefined;
     return [busy, drying].filter(Boolean).join(' · ') || undefined;
   }
 
@@ -886,11 +895,11 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
   private ams1(): Spool[] {
     const u = this.amsUnits[0];
     if (!u) return [];
-    return u.trays.map((id, i) => this.spool(id, `AMS ${u.index} · ${i + 1}`));
+    return u.trays.map((id, i) => this.spool(id, `${t('AMS {n}', { n: u.index })} · ${i + 1}`));
   }
 
   private ext(): Spool | undefined {
-    return this.extId ? this.spool(this.extId, 'External') : undefined;
+    return this.extId ? this.spool(this.extId, t('External')) : undefined;
   }
 
   /** Units with four slots look like an AMS and can be drawn as one (an AMS HT's single slot only lists). */
@@ -1022,7 +1031,7 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
   private plateObjects(): { all: PlateObject[]; skipped: Set<string> } {
     const o = this.attr<unknown>('objects', 'objects');
     const raw = o && typeof o === 'object' && !Array.isArray(o) ? Object.entries(o as Record<string, unknown>) : [];
-    const names = raw.map(([id, n]) => (typeof n === 'string' && n.trim() ? n.trim() : `Object ${id}`));
+    const names = raw.map(([id, n]) => (typeof n === 'string' && n.trim() ? n.trim() : t('Object {n}', { n: id })));
     const count = new Map<string, number>();
     for (const n of names) count.set(n, (count.get(n) ?? 0) + 1);
     const seen = new Map<string, number>();
@@ -1092,11 +1101,12 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
     }
   }
 
-  private stageName(): string | undefined {
+  /** The stage's name, Home Assistant's or the card's (in English with `english`, for the printer's screen). */
+  private stageName(english = false): string | undefined {
     const e = this.ent('stage');
     if (!e || !isAvailable(e) || e.state === 'idle' || e.state === 'printing' || e.state === 'offline') return undefined;
     const f = this.h?.formatEntityState?.(e);
-    return f && f !== e.state ? f : stageText(e.state);
+    return f && f !== e.state ? f : stageText(e.state, english);
   }
 
   private activity(): Activity {
@@ -1175,7 +1185,7 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
   }
 
   protected powerLabel(on: boolean): string {
-    return on ? 'Pause print' : 'Resume print';
+    return on ? t('Pause print') : t('Resume print');
   }
 
   protected togglePower(): void {
@@ -1201,13 +1211,13 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
    * it is. A name set in Home Assistant or the card's `name` wins.
    */
   protected cardTitle(): string {
-    const t = super.cardTitle();
-    if (this._config?.name || !/^[A-Z0-9]{2,8}_[0-9A-Z]{10,}$/i.test(t)) return t;
+    const title = super.cardTitle();
+    if (this._config?.name || !/^[A-Z0-9]{2,8}_[0-9A-Z]{10,}$/i.test(title)) return title;
     const own = this.ownName();
     if (own) return own;
-    const model = `${(this.deviceId && this.h?.devices?.[this.deviceId]?.model) || t.split('_')[0]}`.toUpperCase();
+    const model = `${(this.deviceId && this.h?.devices?.[this.deviceId]?.model) || title.split('_')[0]}`.toUpperCase();
     const MODELS: Record<string, string> = { X1C: 'X1-Carbon', X1: 'X1', X1E: 'X1E', P1S: 'P1S', P1P: 'P1P', A1: 'A1', A1MINI: 'A1 mini', H2D: 'H2D' };
-    return MODELS[model] ? `Bambu Lab ${MODELS[model]}` : this.defaultName;
+    return MODELS[model] ? `Bambu Lab ${MODELS[model]}` : t(this.defaultName);
   }
 
   protected statusText(): string {
@@ -1215,23 +1225,23 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
     const pct = this.num('progress');
     switch (p) {
       case 'missing':
-        return 'Not found';
+        return t('Not found');
       case 'offline':
-        return 'Offline';
+        return t('Offline');
       case 'printing': {
         const sg = this.stageName();
-        return `Printing${pct !== undefined ? ` · ${this.fmt(pct)} %` : ''}${sg ? ` · ${sg}` : ''}`;
+        return [t('Printing'), pct !== undefined ? `${this.fmt(pct)} %` : '', sg ?? ''].filter(Boolean).join(' · ');
       }
       case 'preparing':
-        return this.stageName() ?? 'Preparing';
+        return this.stageName() ?? t('Preparing');
       case 'paused':
-        return this.stageName() ?? 'Paused';
+        return this.stageName() ?? t('Paused');
       case 'finished':
-        return 'Finished';
+        return t('Finished');
       case 'failed':
-        return 'Failed';
+        return t('Failed');
       default:
-        return 'Idle';
+        return t('Idle');
     }
   }
 
@@ -1239,7 +1249,7 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
     const out: AlertItem[] = [];
     const p = this.phase();
     if (p === 'offline') {
-      out.push({ icon: mdiWifiOff, tone: 'warn', text: "Home Assistant can't reach the printer: it's switched off, asleep or off the network." });
+      out.push({ icon: mdiWifiOff, tone: 'warn', text: t("Home Assistant can't reach the printer: it's switched off, asleep or off the network.") });
       return out;
     }
     const hms = this.ent('hms');
@@ -1252,38 +1262,38 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
         const sev = String(a[`${i}-Severity`] ?? '').toLowerCase();
         out.push({ icon: ICON_WARN, tone: /fatal|serious/.test(sev) ? 'error' : 'warn', text });
       }
-      if (!out.length) out.push({ icon: ICON_WARN, tone: 'warn', text: 'The printer reports a problem (HMS). Check its screen or Bambu Handy.' });
+      if (!out.length) out.push({ icon: ICON_WARN, tone: 'warn', text: t('The printer reports a problem (HMS). Check its screen or Bambu Handy.') });
     }
     const err = this.ent('error');
     if (err?.state === 'on') {
-      const t = err.attributes.error as string | undefined;
-      out.push({ icon: ICON_WARN, tone: 'error', text: t ? `Print error: ${t}` : 'The printer reports a print error.' });
+      const error = err.attributes.error as string | undefined;
+      out.push({ icon: ICON_WARN, tone: 'error', text: error ? t('Print error: {error}', { error }) : t('The printer reports a print error.') });
     }
     if (p === 'paused') {
       const sg = this.st('stage') ?? '';
-      if (sg === 'paused_filament_runout') out.push({ icon: ICON_WARN, tone: 'warn', text: 'Paused: the filament ran out. Load more, then resume.' });
+      if (sg === 'paused_filament_runout') out.push({ icon: ICON_WARN, tone: 'warn', text: t('Paused: the filament ran out. Load more, then resume.') });
       else if (sg && sg !== 'paused_user' && sg.startsWith('paused_')) out.push({ icon: ICON_WARN, tone: 'warn', text: `${this.stageName() ?? stageText(sg)}.` });
     }
-    if (p === 'failed' && err?.state !== 'on') out.push({ icon: ICON_WARN, tone: 'warn', text: 'The last print failed or was stopped.' });
-    if (this.isTrue('door') && (p === 'printing' || p === 'preparing')) out.push({ icon: mdiDoorOpen, tone: 'info', text: 'The door is open.' });
+    if (p === 'failed' && err?.state !== 'on') out.push({ icon: ICON_WARN, tone: 'warn', text: t('The last print failed or was stopped.') });
+    if (this.isTrue('door') && (p === 'printing' || p === 'preparing')) out.push({ icon: mdiDoorOpen, tone: 'info', text: t('The door is open.') });
     for (const u of this.amsUnits) {
       const hi = u.humidityIndex ? Number(this.h?.states[u.humidityIndex]?.state) : NaN;
-      if (hi >= 4) out.push({ icon: mdiWaterPercent, tone: 'warn', text: `AMS ${u.index} is damp (humidity ${hi} of 5): dry or change its desiccant.` });
+      if (hi >= 4) out.push({ icon: mdiWaterPercent, tone: 'warn', text: t('AMS {n} is damp (humidity {level} of 5): dry or change its desiccant.', { n: u.index, level: hi }) });
     }
     // the integration's own repair says the same
     if (this.blocked())
       out.push({
         icon: mdiLockAlertOutline,
         tone: 'info',
-        text: 'MQTT encryption is on and developer LAN mode is off, so Home Assistant can only switch the light. Turn on developer LAN mode on the printer to control it.',
+        text: t('MQTT encryption is on and developer LAN mode is off, so Home Assistant can only switch the light. Turn on developer LAN mode on the printer to control it.'),
       });
     else if (this.hybrid())
       out.push({
         icon: mdiLockAlertOutline,
         tone: 'info',
-        text: 'Bambu Cloud has the printer while the integration connects to it locally (hybrid mode), which blocks setting temperatures and reprinting from history. Switch the integration’s connection to Bambu Cloud for full control.',
+        text: t('Bambu Cloud has the printer while the integration connects to it locally (hybrid mode), which blocks setting temperatures and reprinting from history. Switch the integration’s connection to Bambu Cloud for full control.'),
       });
-    if (this.st('firmware') === 'on') out.push({ icon: mdiUpdate, tone: 'info', text: 'A firmware update is available for the printer.' });
+    if (this.st('firmware') === 'on') out.push({ icon: mdiUpdate, tone: 'info', text: t('A firmware update is available for the printer.') });
     return out;
   }
 
@@ -1301,9 +1311,9 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
   }
 
   private targetText(role: 'nozzle_target' | 'bed_target', unit: string): string | undefined {
-    const t = this.num(role);
-    if (t === undefined) return undefined;
-    return this.isOff(t, unit) ? 'Off' : `Target ${this.fmt(t, 0)} ${unit}`;
+    const target = this.num(role);
+    if (target === undefined) return undefined;
+    return this.isOff(target, unit) ? t('Off') : t('Target {temp}', { temp: `${this.fmt(target, 0)} ${unit}` });
   }
 
   private endClock(): string | undefined {
@@ -1329,11 +1339,11 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
       const total = this.num('total_layers');
       out.push({
         key: 'progress',
-        label: 'Progress',
+        label: t('Progress'),
         icon: mdiProgressClock,
         value: p === 'idle' ? '—' : this.fmt(p === 'finished' ? 100 : this.num('progress'), 0),
         unit: p === 'idle' ? undefined : '%',
-        sub: total && (job || p === 'finished' || p === 'failed') ? `Layer ${this.fmt(layer, 0)} of ${this.fmt(total, 0)}` : undefined,
+        sub: total && (job || p === 'finished' || p === 'failed') ? t('Layer {n} of {total}', { n: this.fmt(layer, 0), total: this.fmt(total, 0) }) : undefined,
         entity: this.eid('progress'),
       });
     }
@@ -1342,24 +1352,24 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
       const end = this.endClock();
       out.push({
         key: 'remaining',
-        label: 'Time left',
+        label: t('Time left'),
         icon: mdiClockEnd,
         value: job && left !== undefined ? duration(left) : '—',
-        sub: job && end ? `Done at ${end}` : p === 'finished' && end ? `Finished ${end}` : undefined,
+        sub: job && end ? t('Done at {time}', { time: end }) : p === 'finished' && end ? t('Finished {time}', { time: end }) : undefined,
         entity: this.eid('remaining'),
       });
     }
     if (this.ent('nozzle')) {
       const [v, u] = this.temp('nozzle');
-      out.push({ key: 'nozzle', label: 'Nozzle', icon: mdiPrinter3dNozzleHeat, value: v, unit: u, sub: this.targetText('nozzle_target', u), entity: this.eid('nozzle') });
+      out.push({ key: 'nozzle', label: t('Nozzle'), icon: mdiPrinter3dNozzleHeat, value: v, unit: u, sub: this.targetText('nozzle_target', u), entity: this.eid('nozzle') });
     }
     if (this.ent('bed')) {
       const [v, u] = this.temp('bed');
-      out.push({ key: 'bed', label: 'Bed', icon: mdiRadiator, value: v, unit: u, sub: this.targetText('bed_target', u), entity: this.eid('bed') });
+      out.push({ key: 'bed', label: t('Bed'), icon: mdiRadiator, value: v, unit: u, sub: this.targetText('bed_target', u), entity: this.eid('bed') });
     }
     if (this.ent('chamber')) {
       const [v, u] = this.temp('chamber');
-      out.push({ key: 'chamber', label: 'Chamber', icon: mdiHomeThermometerOutline, value: v, unit: u, entity: this.eid('chamber') });
+      out.push({ key: 'chamber', label: t('Chamber'), icon: mdiHomeThermometerOutline, value: v, unit: u, entity: this.eid('chamber') });
     }
     if (this.ent('weight')) {
       // in the units Home Assistant shows them in (grams or ounces, metres or feet…)
@@ -1368,7 +1378,7 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
       const shown = p !== 'idle' && !!w;
       out.push({
         key: 'weight',
-        label: 'Filament',
+        label: t('Filament'),
         icon: mdiWeightGram,
         value: shown ? this.fmt(w.value, w.digits) : '—',
         unit: shown ? w.unit || 'g' : undefined,
@@ -1381,13 +1391,13 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
 
   // ---- controls ----------------------------------------------------------------------------------
 
-  private fanChip(role: 'cooling_fan' | 'aux_fan' | 'chamber_fan', label: string) {
+  private fanChip(role: 'cooling_fan' | 'aux_fan' | 'chamber_fan', label: string, title: string) {
     const e = this.ent(role);
     if (!e) return nothing;
     const on = e.state === 'on';
     const pct = e.attributes.percentage as number | undefined;
-    return html`<button class="chip ${on ? 'on' : ''}" ?disabled=${!isAvailable(e) || this.blocked()} title=${`${label} fan`} @click=${() => this.moreInfo(e.entity_id)}>
-      ${icon(mdiFan)} ${label} <span class="state">${on ? (pct !== undefined ? `${this.fmt(pct, 0)} %` : 'On') : 'Off'}</span>
+    return html`<button class="chip ${on ? 'on' : ''}" ?disabled=${!isAvailable(e) || this.blocked()} title=${title} @click=${() => this.moreInfo(e.entity_id)}>
+      ${icon(mdiFan)} ${label} <span class="state">${on ? (pct !== undefined ? `${this.fmt(pct, 0)} %` : t('On')) : t('Off')}</span>
     </button>`;
   }
 
@@ -1397,7 +1407,13 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
     // picking a spool to load: an empty slot, or the spool already in the extruder, can't be picked
     const loaded = s.active && !!this.loadedDevice();
     const off = picking && (s.empty || loaded);
-    const title = s.empty ? `${s.label}: empty` : picking ? (loaded ? `${s.label}: already loaded` : `Load ${s.name ?? s.type ?? s.label}`) : `${s.label}: ${s.name ?? ''}`;
+    const title = s.empty
+      ? t('{slot}: empty', { slot: s.label })
+      : picking
+        ? loaded
+          ? t('{slot}: already loaded', { slot: s.label })
+          : t('Load {name}', { name: s.name ?? s.type ?? s.label })
+        : `${s.label}: ${s.name ?? ''}`;
     return html`<button
       class="tray ${s.active ? 'active' : ''} ${s.empty ? 'empty' : ''}"
       ?disabled=${off}
@@ -1406,7 +1422,7 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
     >
       <span class="sw" style=${ring}></span>
       <span>
-        <div class="t">${s.empty ? 'Empty' : s.type || s.name || '—'}</div>
+        <div class="t">${s.empty ? tx('state', 'Empty') : s.type || s.name || '—'}</div>
         <div class="s">${s.empty ? s.label : pct !== undefined ? `${this.fmt(pct, 0)} %` : s.label}</div>
       </span>
     </button>`;
@@ -1416,8 +1432,8 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
     const hi = u.humidityIndex ? this.h?.states[u.humidityIndex]?.state : undefined;
     const rh = u.humidity ? this.h?.states[u.humidity]?.state : undefined;
     const bits = [
-      rh && isFinite(Number(rh)) ? `${this.fmt(Number(rh), 0)} % RH` : '',
-      hi && isFinite(Number(hi)) ? `humidity ${hi}/5` : '',
+      rh && isFinite(Number(rh)) ? t('{pct} % RH', { pct: this.fmt(Number(rh), 0) }) : '',
+      hi && isFinite(Number(hi)) ? t('humidity {level}/5', { level: hi }) : '',
       this.unitReading(u.temp) ?? '',
     ].filter(Boolean);
     const status = this.unitStatus(u, true);
@@ -1429,7 +1445,7 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
 
   private unitTrays(u: AmsUnit, picking: boolean) {
     return html`<div class="trays ${u.trays.length === 1 ? 'one' : ''} ${picking ? 'picking' : ''}">
-      ${u.trays.map((id, i) => this.trayButton(this.spool(id, u.trays.length === 1 ? `AMS ${u.index}` : `Slot ${i + 1}`), picking))}
+      ${u.trays.map((id, i) => this.trayButton(this.spool(id, u.trays.length === 1 ? t('AMS {n}', { n: u.index }) : t('Slot {n}', { n: i + 1 })), picking))}
     </div>`;
   }
 
@@ -1447,7 +1463,7 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
       ${units.map((u) => html`<div class="row">${this.unitHead(u)}${this.unitTrays(u, picking)}</div>`)}
       ${ext
         ? html`<div class="row">
-            <div class="row-head"><span>External spool</span></div>
+            <div class="row-head"><span>${t('External spool')}</span></div>
             <div class="trays one ${picking ? 'picking' : ''}">${this.trayButton(ext, picking)}</div>
           </div>`
         : nothing}
@@ -1461,24 +1477,24 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
                       this.requestUpdate();
                     }}
                   >
-                    ${icon(mdiClose)} Cancel
+                    ${icon(mdiClose)} ${t('Cancel')}
                   </button>`
                 : html`<button
                       class="chip"
                       ?disabled=${!any || !!busy}
-                      title="Load a spool into the extruder"
+                      title=${t('Load a spool into the extruder')}
                       @click=${() => {
                         this.picking = true;
                         this.unloadArmed = 0;
                         this.requestUpdate();
                       }}
                     >
-                      ${icon(mdiTrayArrowDown)} Load
+                      ${icon(mdiTrayArrowDown)} ${t('Load')}
                     </button>
                     <button
                       class="chip ${armed ? 'confirm' : ''}"
                       ?disabled=${!loaded || !!busy}
-                      title="Unload the filament in the extruder"
+                      title=${t('Unload the filament in the extruder')}
                       @click=${() => {
                         if (Date.now() - this.unloadArmed < 4000) this.unload();
                         else {
@@ -1488,13 +1504,13 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
                         this.requestUpdate();
                       }}
                     >
-                      ${icon(mdiTrayArrowUp)} ${armed ? 'Tap again to unload' : 'Unload'}
+                      ${icon(mdiTrayArrowUp)} ${armed ? t('Tap again to unload') : t('Unload')}
                     </button>`}
             </div>
             ${picking
-              ? html`<div class="hint">Tap the spool to load. The printer heats the nozzle for it, and unloads the filament in the extruder first.</div>`
+              ? html`<div class="hint">${t('Tap the spool to load. The printer heats the nozzle for it, and unloads the filament in the extruder first.')}</div>`
               : busy
-                ? html`<div class="hint">${busy === 'load' ? 'Loading' : 'Unloading'}: the printer heats the nozzle first.</div>`
+                ? html`<div class="hint">${busy === 'load' ? t('Loading: the printer heats the nozzle first.') : t('Unloading: the printer heats the nozzle first.')}</div>`
                 : nothing}`
         : nothing}
     </div>`;
@@ -1513,7 +1529,7 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
         const rh = u.humidity ? Number(this.h?.states[u.humidity]?.state) : NaN;
         // what it's busy with, else its humidity and temperature
         const status = this.unitStatus(u);
-        const bits = status ? [status] : [Number.isFinite(rh) ? `${this.fmt(rh, 0)} % RH` : '', this.unitReading(u.temp) ?? ''].filter(Boolean);
+        const bits = status ? [status] : [Number.isFinite(rh) ? t('{pct} % RH', { pct: this.fmt(rh, 0) }) : '', this.unitReading(u.temp) ?? ''].filter(Boolean);
         return html`<div class="amsunit">
           ${renderAmsPicture(this.amsUnits.indexOf(u), name, active >= 0 && !offline ? active : undefined, busy, this.uid, glAvailable())}
           <div class="amscap">${[name, ...bits].map((t, i) => html`${i ? '\u00a0· ' : ''}<span>${t}</span>`)}</div>
@@ -1528,7 +1544,7 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
     const pend = this.pending<string | undefined>('job', undefined);
     const speedOk = this.has('speed_select') && p === 'printing' && !this.blocked();
     const speed = this.pending('speed', this.speedName());
-    const opts: SegmentOption[] = SPEEDS.map((s) => ({ value: s, label: sentence(s) }));
+    const opts: SegmentOption[] = SPEEDS.map((s) => ({ value: s, label: speedLabel(s) }));
     const light = this.ent('light');
     const lightOn = this.pending('light', light?.state === 'on');
     const armed = Date.now() - this.stopArmed < 4000;
@@ -1541,16 +1557,16 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
         ? html`<div class="chips">
             ${p === 'paused'
               ? this.eid('resume')
-                ? html`<button class="chip on" ?disabled=${!this.pressable('resume') || pend === 'resume'} @click=${() => this.press('resume')}>${icon(mdiPlay)} Resume</button>`
+                ? html`<button class="chip on" ?disabled=${!this.pressable('resume') || pend === 'resume'} @click=${() => this.press('resume')}>${icon(mdiPlay)} ${t('Resume')}</button>`
                 : nothing
               : this.eid('pause')
-                ? html`<button class="chip" ?disabled=${!this.pressable('pause') || pend === 'pause'} @click=${() => this.press('pause')}>${icon(mdiPause)} Pause</button>`
+                ? html`<button class="chip" ?disabled=${!this.pressable('pause') || pend === 'pause'} @click=${() => this.press('pause')}>${icon(mdiPause)} ${t('Pause')}</button>`
                 : nothing}
             ${this.eid('stop')
               ? html`<button
                   class="chip ${armed ? 'confirm' : ''}"
                   ?disabled=${!this.pressable('stop')}
-                  title="Stop the print (it can't be resumed)"
+                  title=${t("Stop the print (it can't be resumed)")}
                   @click=${() => {
                     if (Date.now() - this.stopArmed < 4000) {
                       this.stopArmed = 0;
@@ -1562,13 +1578,13 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
                     }
                   }}
                 >
-                  ${icon(mdiStop)} ${armed ? 'Tap again to stop' : 'Stop'}
+                  ${icon(mdiStop)} ${armed ? t('Tap again to stop') : tx('action', 'Stop')}
                 </button>`
               : nothing}
             ${skippable
               ? html`<button
                   class="chip ${skipOpen ? 'on' : ''}"
-                  title="Pick objects on the plate to stop printing"
+                  title=${t('Pick objects on the plate to stop printing')}
                   @click=${() => {
                     this.skipOpen = !skipOpen;
                     this.skipSel = new Set();
@@ -1576,7 +1592,7 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
                     this.requestUpdate();
                   }}
                 >
-                  ${icon(mdiCubeOffOutline)} Skip objects
+                  ${icon(mdiCubeOffOutline)} ${t('Skip objects')}
                 </button>`
               : nothing}
           </div>`
@@ -1586,13 +1602,13 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
       ${this.ent('speed_select') || this.ent('speed')
         ? html`<div class="row">
             <div class="row-head">
-              <span>Speed</span>
-              <span class="val">${p === 'printing' || !this.ent('speed_select') || this.blocked() ? sentence(speed) : 'While printing'}</span>
+              <span>${t('Speed')}</span>
+              <span class="val">${p === 'printing' || !this.ent('speed_select') || this.blocked() ? speedLabel(speed) : t('While printing')}</span>
             </div>
             <aa-segmented
               .options=${opts}
               .value=${speed}
-              label="Printing speed"
+              label=${t('Printing speed')}
               ?disabled=${!speedOk}
               @value-changed=${(e: CustomEvent) => {
                 const v = e.detail.value as string;
@@ -1612,10 +1628,10 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
                 void this.call('light', lightOn ? 'turn_off' : 'turn_on', { entity_id: light.entity_id });
               }}
             >
-              ${icon(lightOn ? mdiLightbulbOn : mdiLightbulbOutline)} Light <span class="state">${lightOn ? 'On' : 'Off'}</span>
+              ${icon(lightOn ? mdiLightbulbOn : mdiLightbulbOutline)} ${t('Light')} <span class="state">${lightOn ? t('On') : t('Off')}</span>
             </button>`
           : nothing}
-        ${this.fanChip('cooling_fan', 'Part')}${this.fanChip('aux_fan', 'Aux')}${this.fanChip('chamber_fan', 'Chamber')}
+        ${this.fanChip('cooling_fan', t('Part'), t('Part fan'))}${this.fanChip('aux_fan', t('Aux'), t('Aux fan'))}${this.fanChip('chamber_fan', t('Chamber'), t('Chamber fan'))}
         ${this.cameraChips()}
       </div>
       ${this.renderFilament()}
@@ -1634,20 +1650,20 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
     const live = (label: string) =>
       cam && !this._config?.demo ? html`<button class="chip" @click=${() => this.moreInfo(cam)}>${icon(mdiCamera)} ${label}</button>` : nothing;
     const sw = this.ent('camera_switch');
-    if (!sw) return live('Camera');
+    if (!sw) return live(t('Camera'));
     const on = this.pending('camera_switch', sw.state === 'on');
     return html`<button
         class="chip ${on ? 'on' : ''}"
         ?disabled=${!isAvailable(sw)}
-        title="Turn the camera's feed into Home Assistant on or off"
+        title=${t("Turn the camera's feed into Home Assistant on or off")}
         @click=${() => {
           this.setPending('camera_switch', !on);
           void this.call('switch', on ? 'turn_off' : 'turn_on', { entity_id: sw.entity_id });
         }}
       >
-        ${icon(on ? mdiVideo : mdiVideoOff)} Camera <span class="state">${on ? 'On' : 'Off'}</span>
+        ${icon(on ? mdiVideo : mdiVideoOff)} ${t('Camera')} <span class="state">${on ? t('On') : t('Off')}</span>
       </button>
-      ${on ? live('Live view') : nothing}`;
+      ${on ? live(t('Live view')) : nothing}`;
   }
 
   /**
@@ -1657,8 +1673,8 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
    */
   private renderTargets() {
     const sliders = [
-      this.targetSlider('nozzle_set', 'Nozzle target', NOZZLE_MAX, 'nozzle'),
-      this.targetSlider('bed_set', 'Bed target', BED_MAX, 'bed'),
+      this.targetSlider('nozzle_set', t('Nozzle target'), NOZZLE_MAX, 'nozzle'),
+      this.targetSlider('bed_set', t('Bed target'), BED_MAX, 'bed'),
     ].filter((s) => s !== nothing);
     return sliders.length ? html`<div class="targets">${sliders}</div>` : nothing;
   }
@@ -1676,7 +1692,7 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
     const v = this.pending(role, this.num(role) ?? lo);
     const ok = isAvailable(e) && this.phase() !== 'offline' && !this.gcodeBlocked();
     return html`<div class="row">
-      <div class="row-head"><span>${label}</span><span class="val">${this.isOff(v, unit) ? 'Off' : `${this.fmt(v, 0)} ${unit}`}</span></div>
+      <div class="row-head"><span>${label}</span><span class="val">${this.isOff(v, unit) ? t('Off') : `${this.fmt(v, 0)} ${unit}`}</span></div>
       <aa-slider
         novalue
         label=${label}
@@ -1703,10 +1719,14 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
     const armed = Date.now() - this.skipArmed < 4000;
     const tooMany = n > 0 && n >= left;
     const pick = this.renderPick(objs);
+    const total = this.fmt(objs.all.length, 0);
+    const count = objs.skipped.size
+      ? tn('{n} of {total} skipped', '{n} of {total} skipped', objs.skipped.size, { n: this.fmt(objs.skipped.size, 0), total })
+      : tn('{n} on the plate', '{n} on the plate', objs.all.length, { n: total });
     return html`<div class="row">
       <div class="row-head">
-        <span>Skip objects</span>
-        <span class="val">${objs.skipped.size ? `${this.fmt(objs.skipped.size, 0)} of ${this.fmt(objs.all.length, 0)} skipped` : `${this.fmt(objs.all.length, 0)} on the plate`}</span>
+        <span>${t('Skip objects')}</span>
+        <span class="val">${count}</span>
       </div>
       ${pick}
       <div class="objects">
@@ -1714,11 +1734,12 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
           const done = objs.skipped.has(id);
           const sel = this.skipSel.has(id);
           const label = k ? `${name} ${k}` : name;
+          const skipped = t('{name}: skipped', { name: label });
           return html`<button
             class="object ${sel ? 'sel' : ''}"
             ?disabled=${done}
-            title=${done ? `${label}: skipped` : label}
-            aria-label=${done ? `${label}: skipped` : label}
+            title=${done ? skipped : label}
+            aria-label=${done ? skipped : label}
             aria-pressed=${sel ? 'true' : 'false'}
             @click=${() => this.toggleSkip(id)}
           >
@@ -1739,7 +1760,7 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
             this.requestUpdate();
           }}
         >
-          ${icon(mdiCubeOffOutline)} ${armed ? `Tap again to skip ${n}` : n ? `Skip ${n}` : 'Skip'}
+          ${icon(mdiCubeOffOutline)} ${armed ? tn('Tap again to skip {n}', 'Tap again to skip {n}', n) : n ? tn('Skip {n}', 'Skip {n}', n) : t('Skip')}
         </button>
         <button
           class="chip"
@@ -1750,13 +1771,15 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
             this.requestUpdate();
           }}
         >
-          ${icon(mdiClose)} Cancel
+          ${icon(mdiClose)} ${t('Cancel')}
         </button>
       </div>
       <div class="hint">
         ${tooMany
-          ? 'Leave at least one object to print: to skip them all, stop the print.'
-          : `The printer stops printing the objects you pick${pick === nothing ? '' : ', in the picture or the list'}, for the rest of the print. It can't print them again.`}
+          ? t('Leave at least one object to print: to skip them all, stop the print.')
+          : pick === nothing
+            ? t("The printer stops printing the objects you pick, for the rest of the print. It can't print them again.")
+            : t("The printer stops printing the objects you pick, in the picture or the list, for the rest of the print. It can't print them again.")}
       </div>
     </div>`;
   }
@@ -1768,35 +1791,40 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
     const items: Fact[] = [];
     const add = (k: string, v: string | undefined, id?: string, title?: string) => v && items.push({ k, v, id, title });
     if (job || p === 'finished' || p === 'failed') {
-      add('Started', clockText(this.h, entityDate(this.ent('start_time')), true), this.eid('start_time'));
+      add(t('Started'), clockText(this.h, entityDate(this.ent('start_time')), true), this.eid('start_time'));
       const dl = this.downloading();
-      if (job && dl !== undefined) add('Model download', `${this.fmt(dl, 0)} %`, this.eid('download'));
+      if (job && dl !== undefined) add(t('Model download'), `${this.fmt(dl, 0)} %`, this.eid('download'));
       const { all, skipped } = this.plateObjects();
-      if (all.length) add('Objects', skipped.size ? `${this.fmt(all.length, 0)} · ${this.fmt(skipped.size, 0)} skipped` : this.fmt(all.length, 0), this.eid('objects'));
+      if (all.length)
+        add(
+          t('Objects'),
+          skipped.size ? `${this.fmt(all.length, 0)} · ${tn('{n} skipped', '{n} skipped', skipped.size, { n: this.fmt(skipped.size, 0) })}` : this.fmt(all.length, 0),
+          this.eid('objects'),
+        );
       // how the job reached the printer, as the printer reports it: local, or through Bambu Cloud
       const pt = this.st('print_type');
-      if (pt === 'local' || pt === 'cloud') add('Print type', this.enumText('print_type'), this.eid('print_type'));
+      if (pt === 'local' || pt === 'cloud') add(t('Print type'), this.enumText('print_type'), this.eid('print_type'));
       const file = this.fileText('gcode_file');
-      if (file) add('G-code file', file.name, this.eid('gcode_file'), file.full);
+      if (file) add(t('G-code file'), file.name, this.eid('gcode_file'), file.full);
     }
-    add('Plate', this.enumText('plate'), this.eid('plate'));
+    add(t('Plate'), this.enumText('plate'), this.eid('plate'));
     const size = measured(this.ent('nozzle_size'), { mm: 1 }, 2);
     if (size && size.value > 0) {
       // a nozzle's size is named in millimetres (0.4 mm) even where Home Assistant shows lengths in inches
       const mm = size.unit === 'in' ? size.value * 25.4 : size.unit === 'cm' ? size.value * 10 : !size.unit || size.unit === 'mm' ? size.value : undefined;
-      add('Nozzle', mm !== undefined ? `${this.fmt(mm, 1)} mm` : `${this.fmt(size.value, size.digits)} ${size.unit}`, this.eid('nozzle_size'));
+      add(t('Nozzle'), mm !== undefined ? `${this.fmt(mm, 1)} mm` : `${this.fmt(size.value, size.digits)} ${size.unit}`, this.eid('nozzle_size'));
     }
-    add('Nozzle type', this.enumText('nozzle_type'), this.eid('nozzle_type'));
+    add(t('Nozzle type'), this.enumText('nozzle_type'), this.eid('nozzle_type'));
     const ex = this.ent('extruder');
-    if (ex && isAvailable(ex)) add('Extruder', ex.state === 'on' ? 'Filament in' : 'No filament', ex.entity_id);
+    if (ex && isAvailable(ex)) add(t('Extruder'), ex.state === 'on' ? t('Filament in') : t('No filament'), ex.entity_id);
     const hb = this.num('heatbreak_fan');
-    if (hb !== undefined) add('Heatbreak fan', hb > 0 ? `${this.fmt(hb, 0)} %` : 'Off', this.eid('heatbreak_fan'));
+    if (hb !== undefined) add(t('Heatbreak fan'), hb > 0 ? `${this.fmt(hb, 0)} %` : t('Off'), this.eid('heatbreak_fan'));
     const tl = this.ent('timelapse');
-    if (tl && isAvailable(tl)) add('Timelapse', tl.state === 'on' ? (p === 'printing' ? 'Recording' : 'On') : 'Off', tl.entity_id);
+    if (tl && isAvailable(tl)) add(t('Timelapse'), tl.state === 'on' ? (p === 'printing' ? t('Recording') : t('On')) : t('Off'), tl.entity_id);
     const used = entityMinutes(this.ent('usage'));
-    if (used !== undefined) add('Total usage', `${this.fmt(used / 60, 0)} h`, this.eid('usage'));
+    if (used !== undefined) add(t('Total usage'), t('{h} h', { h: this.fmt(used / 60, 0) }), this.eid('usage'));
     const fw = this.deviceId ? this.h?.devices?.[this.deviceId]?.sw_version : undefined;
-    if (fw) add('Firmware', fw, this.eid('firmware'));
+    if (fw) add(t('Firmware'), fw, this.eid('firmware'));
     return factsRow(items, this._config?.demo ? undefined : (id) => this.moreInfo(id));
   }
 
@@ -1847,14 +1875,14 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
     const s = this.text(role);
     if (!s) return undefined;
     // the integration's word for a model file it couldn't unpack
-    if (s === 'ERROR') return { name: 'Failed', full: "The integration couldn't extract the G-code from the model file" };
+    if (s === 'ERROR') return { name: t('Failed'), full: t("The integration couldn't extract the G-code from the model file") };
     return { name: s.split(/[\\/]/).pop() || s, full: s };
   }
 
   /** A binary sensor as On or Off (a running sensor's own words would be Running or Not running). */
   private onOff(role: Role): string | undefined {
     const e = this.ent(role);
-    return e && isAvailable(e) ? (e.state === 'on' ? 'On' : 'Off') : undefined;
+    return e && isAvailable(e) ? (e.state === 'on' ? t('On') : t('Off')) : undefined;
   }
 
   /** The name the printer has in Bambu Studio and Bambu Handy, which the integration reports when it's set up through Bambu Cloud. */
@@ -1876,8 +1904,8 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
     return u === '°F' ? ((v - 32) * 5) / 9 : u === 'K' ? v - 273.15 : v;
   }
 
-  /** Say how an action went, under it, for a while. */
-  private showNote(key: string, text: string, tone: 'ok' | 'warn', ms = 6000): void {
+  /** Say how an action went, under it, for a while: `text` makes the words each time the note is drawn. */
+  private showNote(key: string, text: () => string, tone: 'ok' | 'warn', ms = 6000): void {
     this.note = { key, text, tone, until: Date.now() + ms };
     setTimeout(() => this.requestUpdate(), ms + 50);
     this.requestUpdate();
@@ -1885,7 +1913,7 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
 
   private noteFor(key: string) {
     const n = this.note;
-    return n && n.key === key && Date.now() < n.until ? html`<div class="hint ${n.tone}" role="status">${n.text}</div>` : undefined;
+    return n && n.key === key && Date.now() < n.until ? html`<div class="hint ${n.tone}" role="status">${n.text()}</div>` : undefined;
   }
 
   /** The printer's and its AMS units' diagnostics, each opening its entity. */
@@ -1894,23 +1922,23 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
     const add = (k: string, v: string | undefined, id?: string, title?: string) => v && items.push({ k, v, id, title });
     // the name the printer has in Bambu Studio, when the card goes by another
     const own = this.ownName();
-    if (own && own !== this.cardTitle()) add('Printer name', own, this.eid('printer_name'));
-    add('Serial number', this.printerSerial(), this.eid('serial'));
-    for (const u of this.amsUnits) add(`${this.unitName(u)} serial`, u.serial);
-    add('IP address', this.text('ip'), this.eid('ip'));
+    if (own && own !== this.cardTitle()) add(t('Printer name'), own, this.eid('printer_name'));
+    add(t('Serial number'), this.printerSerial(), this.eid('serial'));
+    for (const u of this.amsUnits) add(t('{unit} serial', { unit: this.unitName(u) }), u.serial);
+    add(t('IP address'), this.text('ip'), this.eid('ip'));
     const w = this.num('wifi');
     if (w !== undefined) {
       const unit = (this.ent('wifi')?.attributes.unit_of_measurement as string | undefined) ?? 'dBm';
       // the usual grades of a Wi-Fi signal
-      const grade = unit !== 'dBm' ? '' : w >= -50 ? ' · excellent' : w >= -60 ? ' · good' : w >= -70 ? ' · fair' : ' · weak';
-      add('Wi-Fi signal', `${this.fmt(w, 0)} ${unit}${grade}`, this.eid('wifi'));
+      const grade = unit !== 'dBm' ? '' : w >= -50 ? t('excellent') : w >= -60 ? t('good') : w >= -70 ? t('fair') : t('weak');
+      add(t('Wi-Fi signal'), [`${this.fmt(w, 0)} ${unit}`, grade].filter(Boolean).join(' · '), this.eid('wifi'));
     }
-    add('Developer LAN mode', this.onOff('lan_mode'), this.eid('lan_mode'));
-    add('MQTT encryption', this.onOff('mqtt_encryption'), this.eid('mqtt_encryption'));
-    add('MQTT connection', this.enumText('mqtt_mode'), this.eid('mqtt_mode'));
-    add('SD card', this.enumText('sdcard'), this.eid('sdcard'));
+    add(t('Developer LAN mode'), this.onOff('lan_mode'), this.eid('lan_mode'));
+    add(t('MQTT encryption'), this.onOff('mqtt_encryption'), this.eid('mqtt_encryption'));
+    add(t('MQTT connection'), this.enumText('mqtt_mode'), this.eid('mqtt_mode'));
+    add(t('SD card'), this.enumText('sdcard'), this.eid('sdcard'));
     const dl = this.fileText('gcode_downloaded');
-    if (dl) add('Last download', dl.name, this.eid('gcode_downloaded'), dl.full);
+    if (dl) add(t('Last download'), dl.name, this.eid('gcode_downloaded'), dl.full);
     return items;
   }
 
@@ -1933,8 +1961,8 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
         ${icon(path)} ${label}
       </button>`;
     return html`<div class="chips">
-        ${acts ? chip('actions', mdiTools, 'Actions', 'Move the toolhead and the bed, extrude, the AMS, G-code and the file cache') : nothing}
-        ${diag ? chip('diagnostics', mdiStethoscope, 'Diagnostics', 'Serial numbers, the network and the connection') : nothing}
+        ${acts ? chip('actions', mdiTools, t('Actions'), t('Move the toolhead and the bed, extrude, the AMS, G-code and the file cache')) : nothing}
+        ${diag ? chip('diagnostics', mdiStethoscope, t('Diagnostics'), t('Serial numbers, the network and the connection')) : nothing}
       </div>
       ${open === 'actions' && acts ? this.renderActions() : open === 'diagnostics' && diag ? this.renderDiagnostics() : nothing}`;
   }
@@ -1949,13 +1977,13 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
             <button
               class="chip"
               ?disabled=${refresh.state === 'unavailable' || busy}
-              title="Ask the printer to report everything again now"
+              title=${t('Ask the printer to report everything again now')}
               @click=${() => {
                 this.setPending('refresh', true, 4000);
                 void this.call('button', 'press', { entity_id: refresh.entity_id });
               }}
             >
-              ${icon(mdiRefresh)} ${busy ? 'Refreshing…' : 'Force refresh'}
+              ${icon(mdiRefresh)} ${busy ? t('Refreshing…') : t('Force refresh')}
             </button>
           </div>`
         : nothing}
@@ -1967,20 +1995,24 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
     const p = this.phase();
     const offline = p === 'offline' || p === 'missing';
     // what still works while the printer wants signed commands: neither is a command to the printer
-    const left = [this.hasInventory() && this.offers('force_filament_sync') ? 'the filament sync' : '', this.offers('clear_file_cache') ? 'the file cache' : ''].filter(Boolean);
+    const sync = this.hasInventory() && this.offers('force_filament_sync');
+    const cache = this.offers('clear_file_cache');
     return html`<div class="menu">
       ${this.blocked()
         ? html`<div class="hint warn">
-            MQTT encryption is on and developer LAN mode is off, so the integration refuses
-            ${left.length ? `everything here but ${left.join(' and ')}` : 'all of these'}. Turn on developer LAN mode on the printer to use
-            ${left.length ? 'the rest' : 'them'}.
+            ${sync && cache
+              ? t('MQTT encryption is on and developer LAN mode is off, so the integration refuses everything here but the filament sync and the file cache. Turn on developer LAN mode on the printer to use the rest.')
+              : sync
+                ? t('MQTT encryption is on and developer LAN mode is off, so the integration refuses everything here but the filament sync. Turn on developer LAN mode on the printer to use the rest.')
+                : cache
+                  ? t('MQTT encryption is on and developer LAN mode is off, so the integration refuses everything here but the file cache. Turn on developer LAN mode on the printer to use the rest.')
+                  : t('MQTT encryption is on and developer LAN mode is off, so the integration refuses all of these. Turn on developer LAN mode on the printer to use them.')}
           </div>`
         : offline
-          ? html`<div class="hint warn">The printer is out of reach.</div>`
+          ? html`<div class="hint warn">${t('The printer is out of reach.')}</div>`
           : this.hybrid()
             ? html`<div class="hint warn">
-                In hybrid mode the printer ignores the G-code the integration sets temperatures with, so Move, the extruder and G-code, which send G-code
-                too, are off. Switch the integration’s connection to Bambu Cloud to use them.
+                ${t('In hybrid mode the printer ignores the G-code the integration sets temperatures with, so Move, the extruder and G-code, which send G-code too, are off. Switch the integration’s connection to Bambu Cloud to use them.')}
               </div>`
             : nothing}
       ${this.actionParts()}
@@ -2015,29 +2047,29 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
     const steps: SegmentOption[] = [1, 10].map((s) => ({ value: String(s), label: `${s} mm` }));
     // the integration moves X left, Y to the front and Z (the bed) up for a negative distance
     return html`<div class="row">
-      <div class="row-head"><span>Move</span><span class="val">${job ? 'While not printing' : `${d} mm a tap`}</span></div>
+      <div class="row-head"><span>${t('Move')}</span><span class="val">${job ? t('While not printing') : t('{n} mm a tap', { n: d })}</span></div>
       <div class="move">
-        <div class="dpad" role="group" aria-label="Toolhead">
-          <span></span>${pad(`Toolhead back ${d} mm`, mdiChevronUp, 'Y', d)}<span></span>
-          ${pad(`Toolhead left ${d} mm`, mdiChevronLeft, 'X', -d)}${pad('Home every axis', mdiHomeOutline, 'Home', 0, 'home')}${pad(
-            `Toolhead right ${d} mm`,
+        <div class="dpad" role="group" aria-label=${t('Toolhead')}>
+          <span></span>${pad(t('Toolhead back {n} mm', { n: d }), mdiChevronUp, 'Y', d)}<span></span>
+          ${pad(t('Toolhead left {n} mm', { n: d }), mdiChevronLeft, 'X', -d)}${pad(t('Home every axis'), mdiHomeOutline, 'Home', 0, 'home')}${pad(
+            t('Toolhead right {n} mm', { n: d }),
             mdiChevronRight,
             'X',
             d,
           )}
-          <span></span>${pad(`Toolhead forward ${d} mm`, mdiChevronDown, 'Y', -d)}<span></span>
+          <span></span>${pad(t('Toolhead forward {n} mm', { n: d }), mdiChevronDown, 'Y', -d)}<span></span>
         </div>
-        <div class="zpad" role="group" aria-label="Bed">
-          ${pad(`Bed up ${d} mm`, mdiArrowUpBold, 'Z', -d)}
-          <span class="zl">Bed</span>
-          ${pad(`Bed down ${d} mm`, mdiArrowDownBold, 'Z', d)}
+        <div class="zpad" role="group" aria-label=${t('Bed')}>
+          ${pad(t('Bed up {n} mm', { n: d }), mdiArrowUpBold, 'Z', -d)}
+          <span class="zl">${t('Bed')}</span>
+          ${pad(t('Bed down {n} mm', { n: d }), mdiArrowDownBold, 'Z', d)}
         </div>
       </div>
       <aa-segmented
         class="steps"
         .options=${steps}
         .value=${String(d)}
-        label="How far each tap moves"
+        label=${t('How far each tap moves')}
         ?disabled=${off}
         @value-changed=${(e: CustomEvent) => {
           this.moveStep = Number(e.detail.value) || 10;
@@ -2059,17 +2091,17 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
     const busy = this.pending<string | undefined>('extrude', undefined);
     const f = this.ent('nozzle')?.attributes.unit_of_measurement === '°F';
     const min = f ? `${this.fmt((EXTRUDE_MIN * 9) / 5 + 32, 0)} °F` : `${EXTRUDE_MIN} °C`;
-    const chip = (type: 'Extrude' | 'Retract', path: string, title: string) =>
+    const chip = (type: 'Extrude' | 'Retract', label: string, busyLabel: string, path: string, title: string) =>
       html`<button class="chip" ?disabled=${off || !hot || !!busy} title=${title} @click=${() => void this.extrude(type)}>
-        ${icon(path)} ${busy === type ? `${type === 'Extrude' ? 'Extruding' : 'Retracting'}…` : type}
+        ${icon(path)} ${busy === type ? busyLabel : label}
       </button>`;
     return html`<div class="row">
-      <div class="row-head"><span>Extruder</span><span class="val">${job ? 'While not printing' : hot ? '10 mm a tap' : `From ${min}`}</span></div>
+      <div class="row-head"><span>${t('Extruder')}</span><span class="val">${job ? t('While not printing') : hot ? t('{n} mm a tap', { n: 10 }) : t('From {temp}', { temp: min })}</span></div>
       <div class="chips">
-        ${chip('Extrude', mdiArrowExpandDown, 'Push 10 mm of filament through the nozzle')}
-        ${chip('Retract', mdiArrowExpandUp, 'Pull the filament back 10 mm')}
+        ${chip('Extrude', t('Extrude'), t('Extruding…'), mdiArrowExpandDown, t('Push 10 mm of filament through the nozzle'))}
+        ${chip('Retract', t('Retract'), t('Retracting…'), mdiArrowExpandUp, t('Pull the filament back 10 mm'))}
       </div>
-      ${this.noteFor('extrude') ?? (!hot && !off ? html`<div class="hint">Heat the nozzle to ${min} first: set its target above.</div>` : nothing)}
+      ${this.noteFor('extrude') ?? (!hot && !off ? html`<div class="hint">${t('Heat the nozzle to {temp} first: set its target above.', { temp: min })}</div>` : nothing)}
     </div>`;
   }
 
@@ -2079,9 +2111,15 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
     const r = await this.call('bambu_lab', 'extrude_retract', { device_id: this.deviceId, type }, { response: true });
     this.clearPending('extrude');
     const res = r.response as { Success?: boolean; Error?: string } | undefined;
+    const error = res?.Error;
     // the integration answers whether it did, and why not
-    if (res?.Success) this.showNote('extrude', type === 'Extrude' ? 'Extruded 10 mm.' : 'Retracted 10 mm.', 'ok');
-    else if (r.ok) this.showNote('extrude', res?.Error ? res.Error.replace(/\.?$/, '.') : `The printer didn't ${type.toLowerCase()}.`, 'warn');
+    if (res?.Success) this.showNote('extrude', () => (type === 'Extrude' ? t('Extruded 10 mm.') : t('Retracted 10 mm.')), 'ok');
+    else if (r.ok)
+      this.showNote(
+        'extrude',
+        () => (error ? error.replace(/\.?$/, '.') : type === 'Extrude' ? t("The printer didn't extrude.") : t("The printer didn't retract.")),
+        'warn',
+      );
     else this.requestUpdate();
   }
 
@@ -2093,21 +2131,22 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
     if (!rfid && !dries) return undefined;
     if (!rfid) return this.renderDrying(u, off);
     return html`<div class="row">
-        <div class="row-head"><span>${name} · RFID</span><span class="val">${job ? 'While not printing' : 'Read a tag again'}</span></div>
+        <div class="row-head"><span>${name} · RFID</span><span class="val">${job ? t('While not printing') : t('Read a tag again')}</span></div>
         <div class="chips">
           ${u.trays.map((id, i) => {
             const s = this.spool(id, '');
             const busy = this.pending(`rfid:${id}`, false);
+            const slot = t('Slot {n}', { n: i + 1 });
             return html`<button
               class="chip"
               ?disabled=${off || job || s.empty || busy}
-              title=${s.empty ? `Slot ${i + 1}: empty` : `Read the RFID tag on slot ${i + 1}'s spool again`}
+              title=${s.empty ? t('{slot}: empty', { slot }) : t("Read the RFID tag on slot {n}'s spool again", { n: i + 1 })}
               @click=${() => {
                 this.setPending(`rfid:${id}`, true, 6000);
                 void this.call('bambu_lab', 'read_rfid', { entity_id: id });
               }}
             >
-              ${icon(mdiNfcVariant)} ${busy ? 'Reading…' : `Slot ${i + 1}`}
+              ${icon(mdiNfcVariant)} ${busy ? t('Reading…') : slot}
             </button>`;
           })}
         </div>
@@ -2126,16 +2165,16 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
     };
     return html`<div class="row">
       <div class="row-head">
-        <span>${this.unitName(u)} · Drying</span><span class="val">${drying ? (left ? `${duration(left)} left` : 'Drying') : 'Off'}</span>
+        <span>${this.unitName(u)} · ${t('Drying')}</span><span class="val">${drying ? (left ? t('{time} left', { time: duration(left) }) : t('Drying')) : t('Off')}</span>
       </div>
       ${drying
         ? html`<div class="chips">
-            <button class="chip" ?disabled=${off} @click=${() => this.dry(u, false)}>${icon(mdiStop)} Stop drying</button>
+            <button class="chip" ?disabled=${off} @click=${() => this.dry(u, false)}>${icon(mdiStop)} ${t('Stop drying')}</button>
           </div>`
         : html`<div class="targets">
               <aa-slider
                 inline
-                label="Temperature"
+                label=${t('Temperature')}
                 unit=" °C"
                 .min=${45}
                 .max=${DRYING_MAX[u.model] ?? 65}
@@ -2146,8 +2185,8 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
               ></aa-slider>
               <aa-slider
                 inline
-                label="Time"
-                unit=" h"
+                label=${t('Time')}
+                unit=${` ${t('h')}`}
                 .min=${1}
                 .max=${24}
                 .step=${1}
@@ -2161,12 +2200,12 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
                 class="chip ${set.rotate ? 'on' : ''}"
                 ?disabled=${off}
                 aria-pressed=${set.rotate ? 'true' : 'false'}
-                title="Turn the spools while drying, so they dry evenly"
+                title=${t('Turn the spools while drying, so they dry evenly')}
                 @click=${() => change({ rotate: !set.rotate })}
               >
-                ${icon(mdiRotate3dVariant)} Turn spools <span class="state">${set.rotate ? 'On' : 'Off'}</span>
+                ${icon(mdiRotate3dVariant)} ${t('Turn spools')} <span class="state">${set.rotate ? t('On') : t('Off')}</span>
               </button>
-              <button class="chip" ?disabled=${off} @click=${() => this.dry(u, true)}>${icon(mdiHeatWave)} Start drying</button>
+              <button class="chip" ?disabled=${off} @click=${() => this.dry(u, true)}>${icon(mdiHeatWave)} ${t('Start drying')}</button>
             </div>`}
     </div>`;
   }
@@ -2190,18 +2229,18 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
   private renderInventory() {
     const busy = this.pending('sync', false);
     return html`<div class="row">
-      <div class="row-head"><span>Filament inventory</span><span class="val">Bambu Cloud</span></div>
+      <div class="row-head"><span>${t('Filament inventory')}</span><span class="val">Bambu Cloud</span></div>
       <div class="chips">
         <button
           class="chip"
           ?disabled=${busy}
-          title="Fetch your filament inventory from Bambu Cloud now, not at the next scheduled poll"
+          title=${t('Fetch your filament inventory from Bambu Cloud now, not at the next scheduled poll')}
           @click=${() => {
             this.setPending('sync', true, 5000);
             void this.call('bambu_lab', 'force_filament_sync', { device_id: this.deviceId });
           }}
         >
-          ${icon(mdiCloudSyncOutline)} ${busy ? 'Syncing…' : 'Sync now'}
+          ${icon(mdiCloudSyncOutline)} ${busy ? t('Syncing…') : t('Sync now')}
         </button>
       </div>
     </div>`;
@@ -2224,7 +2263,7 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
       const r = await this.call('bambu_lab', 'send_command', { device_id: this.deviceId, command: line });
       if (!r.ok) return;
       if (this.gcode.trim() === line) this.gcode = '';
-      this.showNote('gcode', `Sent to the printer: ${line}`, 'ok');
+      this.showNote('gcode', () => t('Sent to the printer: {command}', { command: line }), 'ok');
     };
     return html`<div class="row">
       <div class="row-head"><span>G-code</span></div>
@@ -2235,7 +2274,7 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
           placeholder="M104 S200"
           spellcheck="false"
           autocomplete="off"
-          aria-label="G-code to send"
+          aria-label=${t('G-code to send')}
           ?disabled=${off}
           @input=${(e: Event) => {
             this.gcode = (e.target as HTMLInputElement).value;
@@ -2247,10 +2286,10 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
           }}
         />
         <button class="chip ${armed ? 'confirm' : ''}" ?disabled=${off || !line} @click=${() => void send()}>
-          ${icon(mdiSend)} ${armed ? 'Tap again to send' : 'Send'}
+          ${icon(mdiSend)} ${armed ? t('Tap again to send') : t('Send')}
         </button>
       </div>
-      ${this.noteFor('gcode') ?? html`<div class="hint">The printer runs it as typed, even mid-print: check it before the second tap.</div>`}
+      ${this.noteFor('gcode') ?? html`<div class="hint">${t('The printer runs it as typed, even mid-print: check it before the second tap.')}</div>`}
     </div>`;
   }
 
@@ -2259,22 +2298,34 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
     const armed = Date.now() - this.cacheArmed < 4000;
     const opts: SegmentOption[] = [
       // short enough for a narrow card: the hint below says what each holds
-      { value: 'all', label: 'All' },
-      { value: 'prints', label: 'Prints' },
-      { value: 'timelapse', label: 'Timelapses' },
+      { value: 'all', label: t('All') },
+      { value: 'prints', label: t('Prints') },
+      { value: 'timelapse', label: t('Timelapses') },
     ];
-    const what: Record<string, string> = {
-      all: 'the print history (its models and pictures) and the timelapses',
-      prints: 'the print history (its models and pictures)',
-      timelapse: 'the timelapses',
-    };
+    // a sentence for each, made as it's shown (the note after clearing stays a while)
+    const cleared = (k: string) =>
+      k === 'all'
+        ? t('Cleared the print history (its models and pictures) and the timelapses.')
+        : k === 'prints'
+          ? t('Cleared the print history (its models and pictures).')
+          : k === 'timelapse'
+            ? t('Cleared the timelapses.')
+            : t('Cleared the cache.');
+    const deletes = (k: string) =>
+      k === 'all'
+        ? t('Deletes the print history (its models and pictures) and the timelapses the integration keeps in Home Assistant. Nothing on the printer is deleted.')
+        : k === 'prints'
+          ? t('Deletes the print history (its models and pictures) the integration keeps in Home Assistant. Nothing on the printer is deleted.')
+          : k === 'timelapse'
+            ? t('Deletes the timelapses the integration keeps in Home Assistant. Nothing on the printer is deleted.')
+            : t('Deletes the files the integration keeps in Home Assistant. Nothing on the printer is deleted.');
     const type = this.cacheType;
     return html`<div class="row">
-      <div class="row-head"><span>File cache</span><span class="val">In Home Assistant</span></div>
+      <div class="row-head"><span>${t('File cache')}</span><span class="val">${t('In Home Assistant')}</span></div>
       <aa-segmented
         .options=${opts}
         .value=${type}
-        label="What to clear"
+        label=${t('What to clear')}
         @value-changed=${(e: CustomEvent) => {
           this.cacheType = String(e.detail.value);
           this.cacheArmed = 0;
@@ -2294,14 +2345,13 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
             this.cacheArmed = 0;
             this.requestUpdate();
             const r = await this.call('bambu_lab', 'clear_file_cache', { device_id: this.deviceId, file_type: type });
-            if (r.ok) this.showNote('cache', `Cleared ${what[type] ?? 'the cache'}.`, 'ok');
+            if (r.ok) this.showNote('cache', () => cleared(type), 'ok');
           }}
         >
-          ${icon(mdiDeleteOutline)} ${armed ? 'Tap again to clear' : 'Clear'}
+          ${icon(mdiDeleteOutline)} ${armed ? t('Tap again to clear') : tx('action', 'Clear')}
         </button>
       </div>
-      ${this.noteFor('cache') ??
-      html`<div class="hint">Deletes ${what[type] ?? 'the files'} the integration keeps in Home Assistant. Nothing on the printer is deleted.</div>`}
+      ${this.noteFor('cache') ?? html`<div class="hint">${deletes(type)}</div>`}
     </div>`;
   }
 
@@ -2396,7 +2446,7 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
       width=${pk.w}
       height=${pk.h}
       role="img"
-      aria-label="The plate's objects as the slicer drew them: tap one to pick it"
+      aria-label=${t("The plate's objects as the slicer drew them: tap one to pick it")}
       @click=${(e: MouseEvent) => this.pickAt(e, objs)}
     ></canvas>`;
   }
@@ -2498,7 +2548,8 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
       layer: total ? `${this.fmt(layer, 0)}/${this.fmt(total, 0)}` : undefined,
       left: left !== undefined ? `-${shortDuration(left)}` : undefined,
       task: this.st('task') || undefined,
-      stage: p === 'preparing' || p === 'paused' || p === 'failed' ? this.stageName() ?? (p === 'failed' ? 'Failed' : undefined) : undefined,
+      // the printer's own screen: its words stay English
+      stage: p === 'preparing' || p === 'paused' || p === 'failed' ? this.stageName(true) ?? (p === 'failed' ? 'Failed' : undefined) : undefined,
       cover: pic,
       color: this.lastColor ?? this.printColor() ?? '#9aa0a6',
       nozzle: this.ent('nozzle') ? `${nz}°${unit}` : undefined,
@@ -2543,37 +2594,40 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
     switch (p) {
       case 'printing':
         big = html`${this.fmt(pct, 0)}<span class="u">%</span>`;
-        cap = total ? `Layer ${this.fmt(layer, 0)} of ${this.fmt(total, 0)}` : 'Printing';
-        cap2 = [left !== undefined ? `${duration(left)} left` : '', end ? `done ${end}` : ''].filter(Boolean);
+        cap = total ? t('Layer {n} of {total}', { n: this.fmt(layer, 0), total: this.fmt(total, 0) }) : t('Printing');
+        cap2 = [left !== undefined ? t('{time} left', { time: duration(left) }) : '', end ? t('done {time}', { time: end }) : ''].filter(Boolean);
         break;
       case 'preparing':
-        big = 'Preparing';
-        cap = this.stageName() ?? 'Getting ready';
+        big = t('Preparing');
+        cap = this.stageName() ?? t('Getting ready');
         break;
       case 'paused':
-        big = 'Paused';
-        cap = pct !== undefined ? `${this.fmt(pct, 0)} %${total ? ` · layer ${this.fmt(layer, 0)} of ${this.fmt(total, 0)}` : ''}` : 'Paused';
+        big = t('Paused');
+        cap =
+          pct !== undefined
+            ? [`${this.fmt(pct, 0)} %`, total ? t('layer {n} of {total}', { n: this.fmt(layer, 0), total: this.fmt(total, 0) }) : ''].filter(Boolean).join(' · ')
+            : t('Paused');
         break;
       case 'finished':
-        big = 'Done';
-        cap = end ? `Finished ${end}` : 'Finished';
+        big = t('Done');
+        cap = end ? t('Finished {time}', { time: end }) : t('Finished');
         break;
       case 'failed':
-        big = 'Failed';
+        big = t('Failed');
         cls = 'dim';
-        cap = pct !== undefined ? `Stopped at ${this.fmt(pct, 0)} %` : 'Stopped';
+        cap = pct !== undefined ? t('Stopped at {pct} %', { pct: this.fmt(pct, 0) }) : t('Stopped');
         break;
       case 'offline':
-        big = 'Offline';
+        big = t('Offline');
         cls = 'dim';
-        cap = 'Out of reach';
+        cap = t('Out of reach');
         break;
       default: {
-        big = 'Idle';
+        big = t('Idle');
         const [nz, u] = this.temp('nozzle');
         const [bd] = this.temp('bed');
-        cap = 'Ready to print';
-        cap2 = this.ent('nozzle') ? [`Nozzle ${nz} ${u}`, `bed ${bd} ${u}`] : [];
+        cap = t('Ready to print');
+        cap2 = this.ent('nozzle') ? [t('Nozzle {temp}', { temp: `${nz} ${u}` }), t('bed {temp}', { temp: `${bd} ${u}` })] : [];
       }
     }
     const name = p !== 'printing' && p !== 'idle' && p !== 'offline' && task ? task : undefined;

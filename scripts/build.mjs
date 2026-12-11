@@ -1,5 +1,6 @@
 import * as esbuild from 'esbuild';
 import { readFileSync } from 'node:fs';
+import { packTables } from './pack-tables.mjs';
 import { displayVersion } from './version.mjs';
 
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
@@ -14,6 +15,7 @@ const common = {
   legalComments: 'none',
   logLevel: 'info',
   define: { __VERSION__: JSON.stringify(version) },
+  plugins: [packTables()],
 };
 
 const builds = [
@@ -22,6 +24,9 @@ const builds = [
     entryPoints: ['src/index.ts'],
     outfile: 'dist/ha-animated-appliances.js',
     minify: !watch,
+    // The translations are mostly letters outside ASCII: written as they are (a dashboard resource is a module
+    // script, always read as UTF-8), not as escapes up to three times their size.
+    charset: 'utf8',
     // Lit (BSD-3-Clause) and three.js (MIT) ask that their notices travel with the code.
     legalComments: 'eof',
     banner: {

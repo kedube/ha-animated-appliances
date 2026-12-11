@@ -1,6 +1,7 @@
 import { html, svg } from 'lit';
 import type { SVGTemplateResult, TemplateResult } from 'lit';
 import { COLS, DOT_H, DOT_W, ROWS } from './lcd';
+import { t } from '../../i18n';
 
 /** Withings Body+ (WBS05), seen straight down. */
 export type ScaleFinish = 'black' | 'white';
@@ -227,7 +228,7 @@ export function renderScale(v: ScaleView, uid: string): TemplateResult {
 
   const traceT = `translate(141 146) scale(${967.5 / SIZE} ${957.5 / SIZE})`;
   return html`<svg viewBox=${v.trace ? `0 0 ${WITHINGS_REF.w} ${WITHINGS_REF.h}` : `0 0 ${VB[0]} ${VB[1]}`}
-    preserveAspectRatio="xMidYMid meet" role="img" aria-label="Withings Body+ scale, seen from above">
+    preserveAspectRatio="xMidYMid meet" role="img" aria-label=${t('Withings Body+ scale, seen from above')}>
     <defs>
       <linearGradient id=${id('glass')} x1="0" x2="0" y1="0" y2="1">
         ${look.glass.map(([o, c]) => svg`<stop offset=${o} stop-color=${c} />`)}

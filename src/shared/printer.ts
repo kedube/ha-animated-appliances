@@ -2,6 +2,7 @@ import { css, html, nothing } from 'lit';
 import type { TemplateResult } from 'lit';
 import type { HassEntity, HomeAssistant } from '../ha-types';
 import { isAvailable } from '../ha-types';
+import { t } from '../i18n';
 
 /** Helpers the 3D printer cards share: durations, clocks, values in the units Home Assistant shows, and their details. */
 
@@ -59,6 +60,15 @@ export const factStyles = css`
     text-overflow: ellipsis;
     font-variant-numeric: tabular-nums;
   }
+  /* Translations run longer than the English the tiles were drawn for: a name or value may take two lines. */
+  .fact .k:not(:lang(en)),
+  .fact .v:not(:lang(en)) {
+    white-space: normal;
+    hyphens: auto;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
   /* wider tiles, so that a serial number fits on a line where there's room, and wraps where there isn't */
   .facts.wrap {
     grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
@@ -74,7 +84,7 @@ export const factStyles = css`
  * opening its entity when `open` is given (not in a demo). With `wrap`, a long value wraps rather than
  * being cut short (a serial number has to be read whole).
  */
-export function factsRow(items: Fact[], open?: (id: string) => void, head = 'Details', wrap = false): TemplateResult | typeof nothing {
+export function factsRow(items: Fact[], open?: (id: string) => void, head = t('Details'), wrap = false): TemplateResult | typeof nothing {
   if (!items.length) return nothing;
   return html`<div class="row">
     ${head ? html`<div class="row-head"><span>${head}</span></div>` : nothing}
@@ -92,7 +102,7 @@ export function factsRow(items: Fact[], open?: (id: string) => void, head = 'Det
 export function duration(min: number): string {
   const m = Math.max(0, Math.round(min));
   const h = Math.floor(m / 60);
-  return h ? (m % 60 ? `${h} h ${m % 60} min` : `${h} h`) : `${m} min`;
+  return h ? (m % 60 ? t('{h} h {m} min', { h, m: m % 60 }) : t('{h} h', { h })) : t('{m} min', { m });
 }
 
 /** "1h23m", "23m": a printer's own screen's way. */

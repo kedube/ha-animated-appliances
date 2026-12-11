@@ -18,6 +18,7 @@ import { cardStyles } from './styles';
 import { icon } from './controls';
 import { mdiAlertCircleOutline, mdiInformationOutline, mdiPower, mdiWaterAlert } from './icons';
 import { DemoHass, type DemoFixture } from './demo';
+import { hassLanguage, language, setLanguage, t, th } from '../i18n';
 
 export interface BaseConfig extends LovelaceCardConfig {
   /** Device registry id to bind to (preferred). */
@@ -96,12 +97,19 @@ export abstract class ApplianceCard<R extends string, C extends BaseConfig = Bas
   private _rolesFor?: { entities: unknown; devices: unknown; config: unknown; count: number };
   private _seen = new Map<string, HassEntity | undefined>();
   private _seenDark?: boolean;
+  /** The language the card last drew in. */
+  private _seenLang?: string;
   private _demo?: DemoHass;
   private _demoUnsub?: () => void;
   private _watcher?: VisibilityWatcher;
   private _unsubFrame?: () => void;
   private _ro?: ResizeObserver;
   private _canvas?: HTMLCanvasElement;
+  /** Fits the headlines again when the stage changes size. */
+  private _fitRo?: ResizeObserver;
+  private _fitStage?: Element;
+  /** Headlines drawn smaller to fit, with the size their card gave them. */
+  private _fitted = new WeakMap<HTMLElement, string>();
   private _pending = new Map<string, { value: unknown; until: number }>();
   /** One expiry redraw per optimistic value, so a short one set later can't cancel a longer one's. */
   private _pendingTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -140,7 +148,7 @@ export abstract class ApplianceCard<R extends string, C extends BaseConfig = Bas
   }
   protected statusText(): string {
     const e = this.ent(this.primaryRole);
-    if (!e) return 'Not found';
+    if (!e) return t('Not found');
     return this.h?.formatEntityState?.(e) ?? e.state;
   }
   /** Whether the appliance counts as "on" (accent styling, power button). */
@@ -157,7 +165,7 @@ export abstract class ApplianceCard<R extends string, C extends BaseConfig = Bas
   }
   /** The header button's label (title and aria-label). */
   protected powerLabel(on: boolean): string {
-    return on ? 'Turn off' : 'Turn on';
+    return on ? t('Turn off') : t('Turn on');
   }
   protected togglePower(): void {
     const id = this.roles[this.primaryRole];
@@ -332,9 +340,9 @@ export abstract class ApplianceCard<R extends string, C extends BaseConfig = Bas
     } catch (err: any) {
       this._pending.clear();
       this.requestUpdate();
-      const message = `${domain}.${service} failed: ${err?.message ?? err}`;
+      const message = t('{action} failed: {error}', { action: `${domain}.${service}`, error: String(err?.message ?? err) });
       this.dispatchEvent(new CustomEvent('hass-notification', { detail: { message }, bubbles: true, composed: true }));
-      console.warn('[animated-appliances]', message);
+      console.warn('[animated-appliances]', `${domain}.${service} failed: ${err?.message ?? err}`);
       return { ok: false };
     }
   }
@@ -346,6 +354,11 @@ export abstract class ApplianceCard<R extends string, C extends BaseConfig = Bas
 
   // ---- Internals ---------------------------------------------------------
 
+  /** The user's language: Home Assistant's, even in demo mode (the simulated house speaks the browser's). */
+  private languageCode(): string | undefined {
+    return hassLanguage(this.hass) ?? hassLanguage(this.h);
+  }
+
   private setupDemo(): void {
     const want = !!this._config?.demo;
     if (want && !this._demo) {
@@ -353,6 +366,7 @@ export abstract class ApplianceCard<R extends string, C extends BaseConfig = Bas
       if (fx) {
         this._demo = new DemoHass().add(fx);
         this._demo.darkMode = !!this.hass?.themes?.darkMode;
+        this._demo.language = hassLanguage(this.hass) ?? this._demo.language;
         if (this.isConnected) this._demoUnsub = this._demo.subscribe((s) => (this._demoSnap = s));
       }
     } else if (!want && this._demo) {
@@ -425,6 +439,7 @@ export abstract class ApplianceCard<R extends string, C extends BaseConfig = Bas
     if (!this._rolesFor || this._rolesFor.entities !== h.entities || this._rolesFor.devices !== h.devices) return true;
     if (Object.keys(h.states).length !== this._rolesFor.count) return true;
     if (!!h.themes?.darkMode !== this._seenDark) return true;
+    if (this.languageCode() !== this._seenLang) return true;
     for (const id of this.watchedIds()) if (h.states[id] !== this._seen.get(id)) return true;
     return false;
   }
@@ -434,7 +449,15 @@ export abstract class ApplianceCard<R extends string, C extends BaseConfig = Bas
     if (changed.has('hass') && this._demo && this.hass) {
       const dark = !!this.hass.themes?.darkMode;
       if (dark !== this._demo.darkMode) this._demo.setDarkMode(dark);
+      // the simulated home speaks the dashboard's language, so its numbers and dates are written the same way
+      const lang = hassLanguage(this.hass);
+      if (lang && lang !== this._demo.language) this._demo.setLanguage(lang);
     }
+    const lang = this.languageCode();
+    setLanguage(lang);
+    // words worked out while finding the entities (a panel's fallback name) are found again in the new language
+    if (lang !== this._seenLang) this._rolesFor = undefined;
+    this._seenLang = lang;
     this.resolve();
     const h = this.h;
     this._seen.clear();
@@ -460,6 +483,9 @@ export abstract class ApplianceCard<R extends string, C extends BaseConfig = Bas
     this._unsubFrame = undefined;
     this._ro?.disconnect();
     this._ro = undefined;
+    this._fitRo?.disconnect();
+    this._fitRo = undefined;
+    this._fitStage = undefined;
     this._demoUnsub?.();
     this._demoUnsub = undefined;
   }
@@ -490,7 +516,38 @@ export abstract class ApplianceCard<R extends string, C extends BaseConfig = Bas
         this.field.draw();
       }
     }
+    const stage = this.renderRoot.querySelector('.stage') ?? undefined;
+    if (stage !== this._fitStage) {
+      this._fitStage = stage;
+      this._fitRo?.disconnect();
+      this._fitRo = undefined;
+      if (stage) {
+        this._fitRo = new ResizeObserver(() => this.fitHeadlines());
+        this._fitRo.observe(stage);
+      }
+    }
+    this.fitHeadlines();
     this.ensureLoop();
+  }
+
+  /**
+   * A headline over the stage that's wider than its hero (the room beside the drawing) is drawn smaller to fit, so it
+   * stays off the drawing: a translation, mostly, as the heroes were sized for English, which is drawn as it always was.
+   */
+  private fitHeadlines(): void {
+    for (const big of this.renderRoot.querySelectorAll<HTMLElement>('.hero .big')) {
+      const own = this._fitted.get(big);
+      if (own !== undefined) {
+        big.style.fontSize = own;
+        this._fitted.delete(big);
+      }
+      if (language() === 'en') continue;
+      const room = big.parentElement?.clientWidth ?? 0;
+      const need = big.scrollWidth;
+      if (!room || need <= room + 1) continue;
+      this._fitted.set(big, big.style.fontSize);
+      big.style.fontSize = `${Math.floor((parseFloat(getComputedStyle(big).fontSize) * room * 10) / need) / 10}px`;
+    }
   }
 
   private ensureLoop(): void {
@@ -529,7 +586,7 @@ export abstract class ApplianceCard<R extends string, C extends BaseConfig = Bas
     const dn = h && this.deviceId ? deviceName(h, this.deviceId) : undefined;
     if (dn) return dn;
     const e = this.ent(this.primaryRole);
-    return (e?.attributes.friendly_name as string) || this.defaultName;
+    return (e?.attributes.friendly_name as string) || t(this.defaultName);
   }
 
   protected renderHeader(): TemplateResult | typeof nothing {
@@ -589,9 +646,12 @@ export abstract class ApplianceCard<R extends string, C extends BaseConfig = Bas
 
   protected renderMissing(): TemplateResult {
     return html`<div class="unavailable">
-      <b>${this.defaultName}</b> not found.<br />
-      Pick the device in the card editor, or set <code>entity:</code> / <code>entities:</code> in YAML.
-      Add <code>demo: true</code> to preview the card with simulated data.
+      ${th('{name} not found.', { name: html`<b>${t(this.defaultName)}</b>` })}<br />
+      ${th('Pick the device in the card editor, or set {entity} / {entities} in YAML.', {
+        entity: html`<code>entity:</code>`,
+        entities: html`<code>entities:</code>`,
+      })}
+      ${th('Add {demo} to preview the card with simulated data.', { demo: html`<code>demo: true</code>` })}
     </div>`;
   }
 
@@ -602,7 +662,8 @@ export abstract class ApplianceCard<R extends string, C extends BaseConfig = Bas
     const [w, hgt] = this.viewBox;
     const split = (this._config.layout ?? 'auto') === 'auto';
     const showControls = this._config.show_controls !== false;
-    return html`<ha-card>
+    // lang: the language the card's text is in, for screen readers, glyphs, quotes and the longer-language styles
+    return html`<ha-card lang=${language()}>
       <div class="shell ${split ? 'split' : ''}">
         ${this.renderHeader()}
         <div class="stage-wrap">
@@ -611,7 +672,7 @@ export abstract class ApplianceCard<R extends string, C extends BaseConfig = Bas
             style="aspect-ratio:${w} / ${hgt}"
             role="button"
             tabindex="0"
-            aria-label=${`${this.cardTitle()} details`}
+            aria-label=${t('{name} details', { name: this.cardTitle() })}
             @click=${() => this.onStageTap()}
             @keydown=${(e: KeyboardEvent) => (e.key === 'Enter' || e.key === ' ') && this.onStageTap()}
           >

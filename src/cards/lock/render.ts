@@ -7,6 +7,7 @@
  * reflections in place while a thumbturn rotates beneath them, and lets any
  * finish render at any size without image files.
  */
+import { msg } from '../../i18n';
 
 /* ------------------------------------------------------------------ */
 /* Catalog: finishes and lock types                                    */
@@ -31,16 +32,17 @@ export interface FinishSpec {
   torch?: number;
 }
 
+// The labels are the editor's words (msg: it translates them where it shows them).
 export const FINISHES: Record<string, FinishSpec> = {
-  matte_black: { label: 'Matte black', alb: [0.019, 0.0193, 0.0205], f0: [0.04, 0.04, 0.043], rough: 0.46, grain: 0.05, coat: 0.006 },
-  satin_nickel: { label: 'Satin nickel', f0: [0.64, 0.6, 0.53], rough: 0.4, brush: 0.75, grain: 0.1 },
-  satin_chrome: { label: 'Satin chrome', f0: [0.6, 0.62, 0.65], rough: 0.34, brush: 0.75, grain: 0.09 },
-  bright_chrome: { label: 'Bright chrome', f0: [0.8, 0.81, 0.83], rough: 0.05 },
-  aged_bronze: { label: 'Aged bronze', f0: [0.07, 0.042, 0.028], rough: 0.42, brush: 0.2, grain: 0.07, wear: [0.42, 0.21, 0.09], coat: 0.012 },
-  polished_brass: { label: 'Polished brass', f0: [0.93, 0.7, 0.3], rough: 0.06 },
-  satin_brass: { label: 'Satin brass', f0: [0.8, 0.62, 0.32], rough: 0.4, brush: 0.75, grain: 0.1 },
-  black_stainless: { label: 'Black stainless', f0: [0.115, 0.115, 0.125], rough: 0.3, brush: 0.85, grain: 0.1 },
-  white: { label: 'White', alb: [0.6, 0.6, 0.59], f0: [0.045, 0.045, 0.045], rough: 0.3, coat: 0.05 },
+  matte_black: { label: msg('Matte black'), alb: [0.019, 0.0193, 0.0205], f0: [0.04, 0.04, 0.043], rough: 0.46, grain: 0.05, coat: 0.006 },
+  satin_nickel: { label: msg('Satin nickel'), f0: [0.64, 0.6, 0.53], rough: 0.4, brush: 0.75, grain: 0.1 },
+  satin_chrome: { label: msg('Satin chrome'), f0: [0.6, 0.62, 0.65], rough: 0.34, brush: 0.75, grain: 0.09 },
+  bright_chrome: { label: msg('Bright chrome'), f0: [0.8, 0.81, 0.83], rough: 0.05 },
+  aged_bronze: { label: msg('Aged bronze'), f0: [0.07, 0.042, 0.028], rough: 0.42, brush: 0.2, grain: 0.07, wear: [0.42, 0.21, 0.09], coat: 0.012 },
+  polished_brass: { label: msg('Polished brass'), f0: [0.93, 0.7, 0.3], rough: 0.06 },
+  satin_brass: { label: msg('Satin brass'), f0: [0.8, 0.62, 0.32], rough: 0.4, brush: 0.75, grain: 0.1 },
+  black_stainless: { label: msg('Black stainless'), f0: [0.115, 0.115, 0.125], rough: 0.3, brush: 0.85, grain: 0.1 },
+  white: { label: msg('White'), alb: [0.6, 0.6, 0.59], f0: [0.045, 0.045, 0.045], rough: 0.3, coat: 0.05 },
 };
 
 export type LockType = 'level_lock_pro' | 'level_lock_plus' | 'schlage_encode_plus' | 'deadbolt';
@@ -61,9 +63,10 @@ export interface LockTypeInfo {
   view: LockView;
 }
 
+// Product names stay as they are; the editor translates the rest (msg) where it shows them.
 const LEVEL: LockTypeInfo = {
   label: 'Level Lock Pro',
-  styles: { round: 'Round' },
+  styles: { round: msg('Round') },
   finish: 'matte_black',
   view: 'interior',
 };
@@ -73,13 +76,13 @@ export const LOCK_TYPES: Record<LockType, LockTypeInfo> = {
   level_lock_plus: { ...LEVEL, label: 'Level Lock+' },
   schlage_encode_plus: {
     label: 'Schlage Encode Plus',
-    styles: { century: 'Century (modern)', camelot: 'Camelot (traditional)' },
+    styles: { century: msg('Century (modern)'), camelot: msg('Camelot (traditional)') },
     finish: 'matte_black',
     view: 'exterior',
   },
   deadbolt: {
-    label: 'Generic deadbolt',
-    styles: { round: 'Round rose', square: 'Square rose' },
+    label: msg('Generic deadbolt'),
+    styles: { round: msg('Round rose'), square: msg('Square rose') },
     finish: 'satin_nickel',
     view: 'interior',
   },

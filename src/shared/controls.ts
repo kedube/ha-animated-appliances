@@ -335,9 +335,44 @@ export class AaSegmented extends LitElement {
     this.label = '';
   }
 
+  private _resize?: ResizeObserver;
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    this._resize = new ResizeObserver(() => this.fitLabels());
+    this._resize.observe(this);
+  }
+
+  disconnectedCallback(): void {
+    this._resize?.disconnect();
+    this._resize = undefined;
+    super.disconnectedCallback();
+  }
+
+  protected updated(): void {
+    this.fitLabels();
+  }
+
+  /**
+   * The English labels were chosen to fit beside their icons. In another language, when a label doesn't, the icons
+   * give up their room to the words (`compact`).
+   */
+  private fitLabels(): void {
+    if (this.matches(':lang(en)')) {
+      this.removeAttribute('compact');
+      return;
+    }
+    this.removeAttribute('compact');
+    const cut = [...this.renderRoot.querySelectorAll('span')].some((s) => s.scrollWidth > s.clientWidth + 1);
+    this.toggleAttribute('compact', cut);
+  }
+
   static styles = css`
     :host {
       display: block;
+    }
+    :host([compact]) svg {
+      display: none;
     }
     :host([disabled]) {
       opacity: 0.45;

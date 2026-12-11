@@ -1,6 +1,7 @@
 import { html, svg } from 'lit';
 import type { SVGTemplateResult, TemplateResult } from 'lit';
 import { keyed } from 'lit/directives/keyed.js';
+import { t } from '../../i18n';
 import { project, type Camera, type V3 } from '../../shared/space';
 import { FRONT_Z, R3, STAGE_CAM, VB, zoneX } from './model';
 
@@ -204,6 +205,29 @@ function printing(v: ControllerView, cam: Camera, id: (n: string) => string): SV
   </g>`;
 }
 
+/** What the light bar shows, for a screen reader. */
+function barLabel(v: ControllerView): string {
+  const zone = v.zone;
+  switch (v.light) {
+    case 'idle':
+      return t('Rachio 3, idle');
+    case 'running':
+      return zone !== undefined ? t('Rachio 3, watering zone {zone}', { zone }) : t('Rachio 3, watering zone');
+    case 'paused':
+      return t('Rachio 3, paused');
+    case 'rain':
+      return t('Rachio 3, rain delay on');
+    case 'standby':
+      return t('Rachio 3, in standby');
+    case 'offline':
+      return t('Rachio 3, offline');
+    case 'select':
+      return zone !== undefined ? t('Rachio 3, zone {zone} selected', { zone }) : t('Rachio 3, zone selected');
+    default:
+      return t('Rachio 3, its light off');
+  }
+}
+
 /**
  * The stage: the garage's canvas, the controller's canvas, and over it what's
  * printed on the front and the light bar. `at` draws the overlay for another
@@ -214,22 +238,12 @@ export function renderController(v: ControllerView, uid: string, webgl = true, a
   const cam = at?.cam ?? STAGE_CAM;
   const size = at?.size ?? VB;
   const vb = `0 0 ${size[0]} ${size[1]}`;
-  const label = {
-    none: 'its light off',
-    idle: 'idle',
-    running: `watering zone ${v.zone ?? ''}`.trim(),
-    paused: 'paused',
-    rain: 'rain delay on',
-    standby: 'in standby',
-    offline: 'offline',
-    select: `zone ${v.zone ?? ''} selected`.trim(),
-  }[v.light];
   // stage units a millimetre, on the front: the outline's halo is blurred in stage units (the bar's
   // own spots and glows are drawn in millimetres, and blurred in them)
   const k = Math.hypot(...([0, 1].map((i) => project(cam, [1, 0, FRONT_Z])[i] - project(cam, [0, 0, FRONT_Z])[i]) as [number, number]));
   return html`<canvas class="rc-back"></canvas>
     <canvas class="rc-obj"></canvas>
-    <svg class="rc-top" viewBox=${vb} preserveAspectRatio="xMidYMid meet" role="img" aria-label=${`Rachio 3, ${label}`}>
+    <svg class="rc-top" viewBox=${vb} preserveAspectRatio="xMidYMid meet" role="img" aria-label=${barLabel(v)}>
       <defs>
         <clipPath id=${id('slot')}><path d=${barOutline(cam)} /></clipPath>
         <linearGradient id=${id('blue')} gradientUnits="userSpaceOnUse" x1=${-R3.bar.half} y1="0" x2=${R3.bar.half} y2="0">
@@ -243,7 +257,7 @@ export function renderController(v: ControllerView, uid: string, webgl = true, a
       ${barLight(v, cam, id)}
       ${webgl
         ? svg``
-        : svg`<text x=${size[0] * 0.7} y=${size[1] / 2} text-anchor="middle" font-size="12" fill="currentColor" opacity="0.6">3D view needs WebGL</text>`}
+        : svg`<text x=${size[0] * 0.7} y=${size[1] / 2} text-anchor="middle" font-size="12" fill="currentColor" opacity="0.6">${t('3D view needs WebGL')}</text>`}
     </svg>`;
 }
 

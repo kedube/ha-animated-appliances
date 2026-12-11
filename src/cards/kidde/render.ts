@@ -1,5 +1,6 @@
 import { html, nothing, svg } from 'lit';
 import type { SVGTemplateResult, TemplateResult } from 'lit';
+import { t } from '../../i18n';
 
 /** View model for the HD135F drawing. */
 export interface KiddeView {
@@ -568,7 +569,7 @@ export function renderKidde(v: KiddeView, uid: string): TemplateResult {
     </svg>`;
   }
 
-  return html`<svg viewBox=${`0 0 ${VB[0]} ${VB[1]}`} preserveAspectRatio="xMidYMid meet" role="img" aria-label="Kidde HD135F heat alarm on the ceiling">
+  return html`<svg viewBox=${`0 0 ${VB[0]} ${VB[1]}`} preserveAspectRatio="xMidYMid meet" role="img" aria-label=${t('Kidde HD135F heat alarm on the ceiling')}>
     ${defs}
     <!-- warm cast over the ceiling while hot gas flows along it -->
     <rect x="0" y="0" width=${VB[0]} height=${VB[1]} fill=${url('warm')} opacity=${Math.min(1, v.heat).toFixed(3)}

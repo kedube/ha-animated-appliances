@@ -20,6 +20,8 @@
  * (white keeps its full gloss). The pictures were only measured; none of them
  * ships with the card.
  */
+import { msg } from '../../i18n';
+
 export type FinishId = 'white' | 'satin_nickel' | 'sapphire_blue' | 'diamond_gray' | 'carbon_graphite' | 'jade_green';
 
 export interface Finish {
@@ -38,12 +40,12 @@ export interface Finish {
 }
 
 export const FINISHES: Record<FinishId, Finish> = {
-  white: { id: 'white', name: 'White', codes: ['WW', 'WS'], paint: [0.86, 0.865, 0.87], gloss: 1, print: 'dark' },
-  satin_nickel: { id: 'satin_nickel', name: 'Satin Nickel', codes: ['SN'], paint: [0.1612, 0.1555, 0.1435], gloss: 0.25, print: 'light', drawer: [0.081, 0.0771, 0.07] },
-  sapphire_blue: { id: 'sapphire_blue', name: 'Sapphire Blue', codes: ['RS'], paint: [0.0272, 0.0294, 0.0418], gloss: 0.25, print: 'light', drawer: [0.002, 0.003, 0.013] },
-  diamond_gray: { id: 'diamond_gray', name: 'Diamond Gray', codes: ['DG'], paint: [0.0854, 0.0832, 0.0841], gloss: 0.25, print: 'light', drawer: [0.0466, 0.0454, 0.0462] },
-  carbon_graphite: { id: 'carbon_graphite', name: 'Carbon Graphite', codes: ['DS'], paint: [0.0631, 0.0635, 0.0631], gloss: 0.25, print: 'light', drawer: [0.0278, 0.028, 0.0278] },
-  jade_green: { id: 'jade_green', name: 'Jade Green', codes: ['GN'], paint: [0.0322, 0.0421, 0.035], gloss: 0.25, print: 'light', drawer: [0.0092, 0.0144, 0.0106] },
+  white: { id: 'white', name: msg('White'), codes: ['WW', 'WS'], paint: [0.86, 0.865, 0.87], gloss: 1, print: 'dark' },
+  satin_nickel: { id: 'satin_nickel', name: msg('Satin Nickel'), codes: ['SN'], paint: [0.1612, 0.1555, 0.1435], gloss: 0.25, print: 'light', drawer: [0.081, 0.0771, 0.07] },
+  sapphire_blue: { id: 'sapphire_blue', name: msg('Sapphire Blue'), codes: ['RS'], paint: [0.0272, 0.0294, 0.0418], gloss: 0.25, print: 'light', drawer: [0.002, 0.003, 0.013] },
+  diamond_gray: { id: 'diamond_gray', name: msg('Diamond Gray'), codes: ['DG'], paint: [0.0854, 0.0832, 0.0841], gloss: 0.25, print: 'light', drawer: [0.0466, 0.0454, 0.0462] },
+  carbon_graphite: { id: 'carbon_graphite', name: msg('Carbon Graphite'), codes: ['DS'], paint: [0.0631, 0.0635, 0.0631], gloss: 0.25, print: 'light', drawer: [0.0278, 0.028, 0.0278] },
+  jade_green: { id: 'jade_green', name: msg('Jade Green'), codes: ['GN'], paint: [0.0322, 0.0421, 0.035], gloss: 0.25, print: 'light', drawer: [0.0092, 0.0144, 0.0106] },
 };
 
 export const FINISH_IDS = Object.keys(FINISHES) as FinishId[];

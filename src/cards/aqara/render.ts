@@ -3,6 +3,7 @@ import type { SVGTemplateResult, TemplateResult } from 'lit';
 import { LED, makeCamera, project, puckSilhouette, type Camera } from './model';
 import { puckImageNow, stageImages, type Raster } from './raster';
 import { puddleDefs, puddleLayers, type PuddleSpec } from '../../shared/puddle';
+import { t } from '../../i18n';
 
 /**
  * Aqara water leak sensor lying on a wooden floor, seen from a modest height.
@@ -158,7 +159,7 @@ export function renderAqara(v: AqaraView, uid: string): TemplateResult {
   const led = LED_AT;
   const ledS = floorScale(LED[0], LED[2]);
 
-  return html`<svg class=${v.muted ? 'aq-muted' : ''} viewBox="0 0 ${VB[0]} ${VB[1]}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Aqara water leak sensor on the floor">
+  return html`<svg class=${v.muted ? 'aq-muted' : ''} viewBox="0 0 ${VB[0]} ${VB[1]}" preserveAspectRatio="xMidYMid meet" role="img" aria-label=${t('Aqara water leak sensor on the floor')}>
     <defs>
       ${puddleDefs(uid, dark)}
       <radialGradient id=${id('led')} cx="0.5" cy="0.5" r="0.5">

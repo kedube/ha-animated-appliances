@@ -32,6 +32,7 @@ import { saturnFixture } from './fixture';
 import { BUILD_H, LIFT, PLATE_HOME, plateY, stageCam } from './model';
 import { clockText, duration, entityDate, entityMinutes, factStyles, factsRow, measured, sentence, shortDuration, type Fact } from '../../shared/printer';
 import { statistics, type StatRow } from '../../shared/stats';
+import { msg, t, tn, tx } from '../../i18n';
 
 type Role =
   | 'status'
@@ -142,11 +143,11 @@ const Z_SPEED = 18;
 
 /** What a print error means (the integration's names for them are terse). */
 const PRINT_ERRORS: Record<string, string> = {
-  check: "The print file failed its checksum: it may be corrupt. Send it again.",
-  fileio: "The printer couldn't read the print file.",
-  invalid_resolution: "The print file's resolution doesn't match this printer's screen: slice it for the Saturn 4 Ultra 16K.",
-  unknown_format: "The printer doesn't recognise the print file's format.",
-  unknown_model: 'The print file was sliced for another printer.',
+  check: msg("The print file failed its checksum: it may be corrupt. Send it again."),
+  fileio: msg("The printer couldn't read the print file."),
+  invalid_resolution: msg("The print file's resolution doesn't match this printer's screen: slice it for the Saturn 4 Ultra 16K."),
+  unknown_format: msg("The printer doesn't recognise the print file's format."),
+  unknown_model: msg('The print file was sliced for another printer.'),
 };
 
 const ease = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
@@ -414,7 +415,7 @@ export class ElegooSaturnCard extends ApplianceCard<Role, SaturnConfig> {
 
   protected readonly primaryRole = 'status' as const;
   protected readonly viewBox = VB;
-  protected readonly defaultName = 'Saturn 4 Ultra 16K';
+  protected readonly defaultName = msg('Saturn 4 Ultra 16K');
   protected readonly roleSpecs: RoleSpecs<Role> = {
     status: { domains: ['sensor'], keys: ['print_status'], patterns: [/_print_status$/], platforms: PLATFORMS },
     machine: { domains: ['sensor'], keys: ['current_status'], patterns: [/_current_status$/] },
@@ -487,7 +488,8 @@ export class ElegooSaturnCard extends ApplianceCard<Role, SaturnConfig> {
   private liveRatio?: number;
   /** The address typed for update_ip, from the IP address sensor until it's edited. */
   private ipDraft?: string;
-  private note?: { key: string; text: string; tone: 'ok' | 'warn'; until: number };
+  /** How an action went, for a while: its text is built as it's drawn, in the language of the moment. */
+  private note?: { key: string; text: () => string; tone: 'ok' | 'warn'; until: number };
   private hist?: TempHistory;
   /** Where the chart's crosshair is (ms), while the pointer or the keyboard is on it. */
   private hover?: number;
@@ -678,7 +680,7 @@ export class ElegooSaturnCard extends ApplianceCard<Role, SaturnConfig> {
   }
 
   protected powerLabel(on: boolean): string {
-    return on ? 'Pause print' : 'Resume print';
+    return on ? t('Pause print') : t('Resume print');
   }
 
   protected togglePower(): void {
@@ -703,23 +705,23 @@ export class ElegooSaturnCard extends ApplianceCard<Role, SaturnConfig> {
     const pct = this.num('progress');
     switch (p) {
       case 'missing':
-        return 'Not found';
+        return t('Not found');
       case 'offline':
-        return 'Offline';
+        return t('Offline');
       case 'printing':
-        return `Printing${pct !== undefined ? ` · ${this.fmt(pct, 0)} %` : ''}`;
+        return pct !== undefined ? t('Printing · {pct} %', { pct: this.fmt(pct, 0) }) : t('Printing');
       case 'preparing':
-        return this.stageName() ?? 'Preparing';
+        return this.stageName() ?? t('Preparing');
       case 'paused':
-        return this.stageName() ?? 'Paused';
+        return this.stageName() ?? t('Paused');
       case 'stopping':
-        return 'Stopping';
+        return t('Stopping');
       case 'stopped':
-        return 'Stopped';
+        return t('Stopped');
       case 'finished':
-        return 'Finished';
+        return t('Finished');
       default:
-        return this.machineTask() ?? 'Idle';
+        return this.machineTask() ?? t('Idle');
     }
   }
 
@@ -730,15 +732,16 @@ export class ElegooSaturnCard extends ApplianceCard<Role, SaturnConfig> {
       out.push({
         icon: mdiWifiOff,
         tone: 'warn',
-        text: `Home Assistant can't reach the printer: it's switched off or off the network.${
-          this.canUpdateIp() ? ' If its address has changed, enter the new one under Diagnostics.' : ''
-        }`,
+        text: this.canUpdateIp()
+          ? t("Home Assistant can't reach the printer: it's switched off or off the network. If its address has changed, enter the new one under Diagnostics.")
+          : t("Home Assistant can't reach the printer: it's switched off or off the network."),
       });
       return out;
     }
     const err = this.st('error');
     if (err && err !== 'none' && err !== 'unknown' && err !== 'unavailable') {
-      out.push({ icon: ICON_WARN, tone: 'error', text: PRINT_ERRORS[err] ?? `Print error: ${sentence(err)}.` });
+      const known = PRINT_ERRORS[err];
+      out.push({ icon: ICON_WARN, tone: 'error', text: known ? t(known) : t('Print error: {error}.', { error: sentence(err) }) });
     }
     const why = this.ent('error_reason');
     if (why && isAvailable(why) && why.state !== 'ok' && why.state !== 'unknown') {
@@ -748,10 +751,19 @@ export class ElegooSaturnCard extends ApplianceCard<Role, SaturnConfig> {
     const used = this.num('film');
     const max = this.num('film_max');
     if (used !== undefined && max && used >= max * 0.9) {
+      const film = { n: this.fmt(max), used: this.fmt(used) };
       out.push({
         icon: mdiFilmstrip,
         tone: used >= max ? 'warn' : 'info',
-        text: `The release film has made ${this.fmt(used)} of its ${this.fmt(max)} layers: ${used >= max ? 'replace it' : 'have a new one ready'}.`,
+        text:
+          used >= max
+            ? tn('The release film has made {used} of its {n} layer: replace it.', 'The release film has made {used} of its {n} layers: replace it.', max, film)
+            : tn(
+                'The release film has made {used} of its {n} layer: have a new one ready.',
+                'The release film has made {used} of its {n} layers: have a new one ready.',
+                max,
+                film,
+              ),
       });
     }
     if (this.isTrue('firmware')) {
@@ -759,7 +771,11 @@ export class ElegooSaturnCard extends ApplianceCard<Role, SaturnConfig> {
       out.push({
         icon: mdiUpdate,
         tone: 'info',
-        text: fw.next ? `Firmware ${fw.next} is available for the printer${fw.now ? ` (it has ${fw.now})` : ''}.` : 'A firmware update is available for the printer.',
+        text: fw.next
+          ? fw.now
+            ? t('Firmware {version} is available for the printer (it has {current}).', { version: fw.next, current: fw.now })
+            : t('Firmware {version} is available for the printer.', { version: fw.next })
+          : t('A firmware update is available for the printer.'),
       });
     }
     return out;
@@ -794,14 +810,15 @@ export class ElegooSaturnCard extends ApplianceCard<Role, SaturnConfig> {
     if (this.ent('progress')) {
       const layer = this.num('layer');
       const total = this.num('total_layers');
+      const at = { n: this.fmt(layer, 0), total: this.fmt(total, 0) };
       out.push({
         key: 'progress',
-        label: 'Progress',
+        label: t('Progress'),
         icon: mdiProgressClock,
         value: p === 'idle' ? '—' : this.fmt(p === 'finished' ? 100 : this.num('progress'), 0),
         unit: p === 'idle' ? undefined : '%',
         // a resin print runs to thousands of layers: kept short enough for a narrow tile
-        sub: total && p !== 'idle' ? `Layer ${this.fmt(layer, 0)}${total >= 1000 ? '/' : ' of '}${this.fmt(total, 0)}` : undefined,
+        sub: total && p !== 'idle' ? (total >= 1000 ? t('Layer {n}/{total}', at) : t('Layer {n} of {total}', at)) : undefined,
         entity: this.eid('progress'),
       });
     }
@@ -810,23 +827,24 @@ export class ElegooSaturnCard extends ApplianceCard<Role, SaturnConfig> {
       const end = this.endClock();
       out.push({
         key: 'remaining',
-        label: 'Time left',
+        label: t('Time left'),
         icon: mdiClockEnd,
         value: job && left !== undefined ? duration(left) : '—',
-        sub: job && end ? `Done at ${end}` : p === 'finished' && end ? `Finished ${end}` : undefined,
+        sub: job && end ? t('Done at {time}', { time: end }) : p === 'finished' && end ? t('Finished {time}', { time: end }) : undefined,
         entity: this.eid('remaining'),
       });
     }
     if (this.ent('vat_temp')) {
       const [v, u] = this.temp('vat_temp');
-      const t = this.num('vat_target');
+      const target = this.num('vat_target');
+      const aim = target ? `${this.fmt(target, 0)} ${u}` : undefined;
       out.push({
         key: 'vat',
-        label: 'Vat',
+        label: t('Vat'),
         icon: mdiThermometer,
         value: v,
         unit: u,
-        sub: this.isTrue('vat_heating') ? `Heating${t ? ` to ${this.fmt(t, 0)} ${u}` : ''}` : t ? `Target ${this.fmt(t, 0)} ${u}` : undefined,
+        sub: this.isTrue('vat_heating') ? (aim ? t('Heating to {temp}', { temp: aim }) : t('Heating')) : aim ? t('Target {temp}', { temp: aim }) : undefined,
         entity: this.eid('vat_temp'),
       });
     }
@@ -836,11 +854,11 @@ export class ElegooSaturnCard extends ApplianceCard<Role, SaturnConfig> {
       const lim = measured(this.ent('uv_max'), {}, 0);
       out.push({
         key: 'uv',
-        label: 'UV light',
+        label: t('UV light'),
         icon: mdiLedOn,
         value: v,
         unit: u,
-        sub: lim && lim.value > 0 ? `Limit ${this.fmt(lim.value, 0)}${lim.unit ? ` ${lim.unit}` : ''}` : undefined,
+        sub: lim && lim.value > 0 ? t('Limit {temp}', { temp: `${this.fmt(lim.value, 0)}${lim.unit ? ` ${lim.unit}` : ''}` }) : undefined,
         entity: this.eid('uv_temp'),
       });
     }
@@ -849,11 +867,11 @@ export class ElegooSaturnCard extends ApplianceCard<Role, SaturnConfig> {
       const max = this.num('film_max');
       out.push({
         key: 'film',
-        label: 'Release film',
+        label: t('Release film'),
         icon: mdiFilmstrip,
         value: max && used !== undefined ? this.fmt(Math.min(100, (used / max) * 100), 0) : this.fmt(used, 0),
-        unit: max && used !== undefined ? '% used' : 'layers',
-        sub: max && used !== undefined ? `${this.fmt(used, 0)} of ${this.fmt(max, 0)}` : undefined,
+        unit: max && used !== undefined ? t('% used') : tn('layer', 'layers', used ?? 0),
+        sub: max && used !== undefined ? t('{n} of {total}', { n: this.fmt(used, 0), total: this.fmt(max, 0) }) : undefined,
         entity: this.eid('film'),
       });
     }
@@ -877,16 +895,16 @@ export class ElegooSaturnCard extends ApplianceCard<Role, SaturnConfig> {
       ${job
         ? html`${p === 'paused'
             ? this.eid('resume')
-              ? html`<button class="chip on" ?disabled=${!this.pressable('resume') || pend === 'resume'} @click=${() => this.press('resume')}>${icon(mdiPlay)} Resume</button>`
+              ? html`<button class="chip on" ?disabled=${!this.pressable('resume') || pend === 'resume'} @click=${() => this.press('resume')}>${icon(mdiPlay)} ${t('Resume')}</button>`
               : nothing
             : this.eid('pause')
-              ? html`<button class="chip" ?disabled=${!this.pressable('pause') || pend === 'pause'} @click=${() => this.press('pause')}>${icon(mdiPause)} Pause</button>`
+              ? html`<button class="chip" ?disabled=${!this.pressable('pause') || pend === 'pause'} @click=${() => this.press('pause')}>${icon(mdiPause)} ${t('Pause')}</button>`
               : nothing}
           ${this.eid('stop')
             ? html`<button
                 class="chip ${armed ? 'confirm' : ''}"
                 ?disabled=${!this.pressable('stop')}
-                title="Stop the print (it can't be resumed)"
+                title=${t("Stop the print (it can't be resumed)")}
                 @click=${() => {
                   if (Date.now() - this.stopArmed < 4000) {
                     this.stopArmed = 0;
@@ -898,7 +916,7 @@ export class ElegooSaturnCard extends ApplianceCard<Role, SaturnConfig> {
                   }
                 }}
               >
-                ${icon(mdiStop)} ${armed ? 'Tap again to stop' : 'Stop'}
+                ${icon(mdiStop)} ${armed ? t('Tap again to stop') : tx('action', 'Stop')}
               </button>`
             : nothing}`
         : nothing}
@@ -907,10 +925,10 @@ export class ElegooSaturnCard extends ApplianceCard<Role, SaturnConfig> {
             class="chip ${this.liveWanted() ? 'on' : ''}"
             aria-pressed=${this.liveWanted() ? 'true' : 'false'}
             ?disabled=${!this.streamUrl()}
-            title=${this.liveWanted() ? 'Stop the camera' : 'Play the camera here, under the printer'}
+            title=${this.liveWanted() ? t('Stop the camera') : t('Play the camera here, under the printer')}
             @click=${() => this.toggleLive()}
           >
-            ${icon(mdiCamera)} Camera
+            ${icon(mdiCamera)} ${t('Camera')}
           </button>`
         : nothing}
     </div>`;
@@ -968,7 +986,7 @@ export class ElegooSaturnCard extends ApplianceCard<Role, SaturnConfig> {
     const max = this.num('video_max');
     return html`<div class="live" style="aspect-ratio:${this.liveRatio ?? 16 / 9}">
       <img
-        alt="What the printer's camera sees"
+        alt=${t("What the printer's camera sees")}
         @load=${(e: Event) => {
           const img = e.target as HTMLImageElement;
           if (!this.liveSrc || img.getAttribute('src') !== this.liveSrc || img.naturalWidth < 2) return;
@@ -991,9 +1009,14 @@ export class ElegooSaturnCard extends ApplianceCard<Role, SaturnConfig> {
         : html`<div class="note" role="status">
             ${state === 'failed'
               ? html`<span
-                    >The camera didn't answer.${max !== undefined && max > 0
-                      ? ` The printer streams to ${max === 1 ? 'one viewer' : `${this.fmt(max, 0)} viewers`} at a time.`
-                      : ''}</span
+                    >${max !== undefined && max > 0
+                      ? tn(
+                          "The camera didn't answer. The printer streams to one viewer at a time.",
+                          "The camera didn't answer. The printer streams to {n} viewers at a time.",
+                          max,
+                          { n: this.fmt(max, 0) },
+                        )
+                      : t("The camera didn't answer.")}</span
                   >
                   <button
                     class="chip"
@@ -1003,9 +1026,9 @@ export class ElegooSaturnCard extends ApplianceCard<Role, SaturnConfig> {
                       this.requestUpdate();
                     }}
                   >
-                    ${icon(mdiCamera)} Try again
+                    ${icon(mdiCamera)} ${t('Try again')}
                   </button>`
-              : html`<span>Connecting to the camera…</span>`}
+              : html`<span>${t('Connecting to the camera…')}</span>`}
           </div>`}
     </div>`;
   }
@@ -1076,8 +1099,8 @@ export class ElegooSaturnCard extends ApplianceCard<Role, SaturnConfig> {
     const from = to - hours * 3_600_000;
     const unit = this.attr<string>('vat_temp', 'unit_of_measurement') ?? this.attr<string>('uv_temp', 'unit_of_measurement') ?? '°C';
     const lines = [
-      { key: 'vat', label: 'Vat', s: this.series('vat_temp', from), now: this.num('vat_temp') },
-      { key: 'uv', label: 'UV light', s: this.series('uv_temp', from), now: this.num('uv_temp') },
+      { key: 'vat', label: t('Vat'), s: this.series('vat_temp', from), now: this.num('vat_temp') },
+      { key: 'uv', label: t('UV light'), s: this.series('uv_temp', from), now: this.num('uv_temp') },
     ].filter((l) => l.s.length >= 2);
     if (!lines.length) return nothing;
     const all = lines.flatMap((l) => l.s.map(([, v]) => v));
@@ -1122,14 +1145,14 @@ export class ElegooSaturnCard extends ApplianceCard<Role, SaturnConfig> {
     };
     const hover = this.hover;
     const marks = hover !== undefined ? lines.map((l) => ({ l, p: at(l.s, hover) })).filter((m) => m.p) : [];
-    const range = (s: Series) => {
-      const vs = s.map(([, v]) => v);
-      return `${this.fmt(Math.min(...vs), 0)} to ${this.fmt(Math.max(...vs), 0)} ${unit}`;
+    // a line's lowest and highest, and its value now (or its last, out of reach)
+    const reading = (l: (typeof lines)[number]) => {
+      const vs = l.s.map(([, v]) => v);
+      const p = { name: l.label, low: this.fmt(Math.min(...vs), 0), high: this.fmt(Math.max(...vs), 0), unit, value: val(l.s[l.s.length - 1][1]) };
+      return l.now !== undefined ? t('{name}: {low} to {high} {unit}, now {value}.', p) : t('{name}: {low} to {high} {unit}, last {value}.', p);
     };
-    const label = `Temperatures over the last ${hours} hours. ${lines
-      .map((l) => `${l.label}: ${range(l.s)}, ${l.now !== undefined ? 'now' : 'last'} ${val(l.s[l.s.length - 1][1])}.`)
-      .join(' ')}`;
-    const span = hours === 24 ? 'Last 24 hours' : `Last ${hours} ${hours === 1 ? 'hour' : 'hours'}`;
+    const label = [tn('Temperatures over the last {n} hour.', 'Temperatures over the last {n} hours.', hours), ...lines.map(reading)].join(' ');
+    const span = tn('Last {n} hour', 'Last {n} hours', hours);
     // where along the plot a pointer is, as the time of the nearest five minutes
     const pick = (e: PointerEvent) => {
       const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -1137,7 +1160,7 @@ export class ElegooSaturnCard extends ApplianceCard<Role, SaturnConfig> {
       this.setHover(Math.max(from, Math.min(to, Math.round((from + f * (to - from)) / 300_000) * 300_000)));
     };
     return html`<div class="row temps ${this.dark ? 'dark' : ''}">
-      <div class="row-head"><span>Temperatures</span><span class="val">${span}</span></div>
+      <div class="row-head"><span>${t('Temperatures')}</span><span class="val">${span}</span></div>
       <div class="legend">
         ${lines.map(
           // the value now, where the sensor has one (out of reach, the line ends at its last)
@@ -1181,7 +1204,7 @@ export class ElegooSaturnCard extends ApplianceCard<Role, SaturnConfig> {
                 <span>${this.when(hover, { weekday: hours > 24 ? 'short' : undefined, hour: 'numeric', minute: '2-digit' })}</span>
                 ${marks.length
                   ? marks.map(({ l, p }) => html`<span style="--c:var(--c-${l.key})"><i></i><b>${val(p![1], 1)}</b>${l.label}</span>`)
-                  : html`<span>No readings</span>`}
+                  : html`<span>${t('No readings')}</span>`}
               </div>`}
       </div>
     </div>`;
@@ -1213,7 +1236,7 @@ export class ElegooSaturnCard extends ApplianceCard<Role, SaturnConfig> {
     const v = this.num(n);
     if (v === undefined) return undefined;
     const m = this.num(max);
-    return m !== undefined && m > 0 ? `${this.fmt(v, 0)} of ${this.fmt(m, 0)}` : this.fmt(v, 0);
+    return m !== undefined && m > 0 ? t('{n} of {total}', { n: this.fmt(v, 0), total: this.fmt(m, 0) }) : this.fmt(v, 0);
   }
 
   /** The job's times and layers, the firmware and the storage, each opening its entity. */
@@ -1223,19 +1246,19 @@ export class ElegooSaturnCard extends ApplianceCard<Role, SaturnConfig> {
     const add = (k: string, v: string | undefined, id?: string) => v && items.push({ k, v, id });
     const job = p === 'printing' || p === 'paused' || p === 'preparing';
     if (job || p === 'finished' || p === 'stopping' || p === 'stopped') {
-      add('Started', clockText(this.h, entityDate(this.ent('begin_time')), true), this.eid('begin_time'));
+      add(t('Started'), clockText(this.h, entityDate(this.ent('begin_time')), true), this.eid('begin_time'));
       const el = this.minutes('elapsed');
-      if (el !== undefined && el > 0) add('Elapsed', duration(el), this.eid('elapsed'));
+      if (el !== undefined && el > 0) add(t('Elapsed'), duration(el), this.eid('elapsed'));
       const tot = this.minutes('total_time');
-      if (tot !== undefined && tot > 0) add('Total print time', duration(tot), this.eid('total_time'));
+      if (tot !== undefined && tot > 0) add(t('Total print time'), duration(tot), this.eid('total_time'));
     }
     const left = this.num('layers_left');
-    if (job && left !== undefined && this.num('total_layers')) add('Layers left', this.fmt(left, 0), this.eid('layers_left'));
-    add('Firmware', this.firmware().now, this.eid('firmware'));
+    if (job && left !== undefined && this.num('total_layers')) add(t('Layers left'), this.fmt(left, 0), this.eid('layers_left'));
+    add(t('Firmware'), this.firmware().now, this.eid('firmware'));
     const mem = measured(this.ent('memory'), {}, 1);
-    if (mem) add('Free storage', `${this.fmt(mem.value, mem.value >= 100 ? 0 : 1)}${mem.unit ? ` ${mem.unit}` : ''}`, this.eid('memory'));
+    if (mem) add(t('Free storage'), `${this.fmt(mem.value, mem.value >= 100 ? 0 : 1)}${mem.unit ? ` ${mem.unit}` : ''}`, this.eid('memory'));
     const usb = this.ent('usb');
-    if (usb && isAvailable(usb)) add('USB drive', usb.state === 'on' ? 'Plugged in' : 'None', usb.entity_id);
+    if (usb && isAvailable(usb)) add(t('USB drive'), usb.state === 'on' ? t('Plugged in') : t('None'), usb.entity_id);
     return factsRow(items, this._config?.demo ? undefined : (id) => this.moreInfo(id));
   }
 
@@ -1302,23 +1325,23 @@ export class ElegooSaturnCard extends ApplianceCard<Role, SaturnConfig> {
   private diagnostics(): Fact[] {
     const items: Fact[] = [];
     const add = (k: string, v: string | undefined, id?: string) => v && items.push({ k, v, id });
-    add('Serial number', this.serial());
+    add(t('Serial number'), this.serial());
     const ip = this.text('ip');
     // out of reach, the address it's sought at, to check against the printer's screen
-    if (ip) add('IP address', ip, this.eid('ip'));
-    else add('Address set up', this.setupAddress());
-    add('MAC address', this.text('mac'), this.eid('mac'));
-    add('Web interface', this.text('url') ?? this.device()?.configuration_url ?? undefined, this.eid('url'));
+    if (ip) add(t('IP address'), ip, this.eid('ip'));
+    else add(t('Address set up'), this.setupAddress());
+    add(t('MAC address'), this.text('mac'), this.eid('mac'));
+    add(t('Web interface'), this.text('url') ?? this.device()?.configuration_url ?? undefined, this.eid('url'));
     const sdcp = this.ent('sdcp');
-    if (sdcp && isAvailable(sdcp)) add('SDCP', sdcp.state === 'on' ? 'Connected' : 'Not connected', sdcp.entity_id);
-    add('Camera viewers', this.ofMax('video_conn', 'video_max'), this.eid('video_conn'));
-    add('Cloud connections', this.ofMax('cloud_conn', 'cloud_max'), this.eid('cloud_conn'));
-    add('Task ID', this.text('task'), this.eid('task'));
+    if (sdcp && isAvailable(sdcp)) add('SDCP', sdcp.state === 'on' ? t('Connected') : t('Not connected'), sdcp.entity_id);
+    add(t('Camera viewers'), this.ofMax('video_conn', 'video_max'), this.eid('video_conn'));
+    add(t('Cloud connections'), this.ofMax('cloud_conn', 'cloud_max'), this.eid('cloud_conn'));
+    add(t('Task ID'), this.text('task'), this.eid('task'));
     return items;
   }
 
   /** Say how an action went, under it, for a while. */
-  private showNote(key: string, text: string, tone: 'ok' | 'warn', ms = 8000): void {
+  private showNote(key: string, text: () => string, tone: 'ok' | 'warn', ms = 8000): void {
     this.note = { key, text, tone, until: Date.now() + ms };
     setTimeout(() => this.requestUpdate(), ms + 50);
     this.requestUpdate();
@@ -1326,7 +1349,7 @@ export class ElegooSaturnCard extends ApplianceCard<Role, SaturnConfig> {
 
   private noteFor(key: string) {
     const n = this.note;
-    return n && n.key === key && Date.now() < n.until ? html`<div class="hint ${n.tone}" role="status">${n.text}</div>` : undefined;
+    return n && n.key === key && Date.now() < n.until ? html`<div class="hint ${n.tone}" role="status">${n.text()}</div>` : undefined;
   }
 
   /** The printer's web page, and Diagnostics, under the details. */
@@ -1344,22 +1367,22 @@ export class ElegooSaturnCard extends ApplianceCard<Role, SaturnConfig> {
               href=${this._config?.demo ? nothing : url}
               target="_blank"
               rel="noopener noreferrer"
-              title=${`Open the printer's own page (${url})`}
+              title=${t("Open the printer's own page ({url})", { url })}
             >
-              ${icon(mdiOpenInNew)} Web interface
+              ${icon(mdiOpenInNew)} ${t('Web interface')}
             </a>`
           : nothing}
         ${diag
           ? html`<button
               class="chip ${open ? 'on' : ''}"
               aria-expanded=${open ? 'true' : 'false'}
-              title="The serial number, the network and the connections"
+              title=${t('The serial number, the network and the connections')}
               @click=${() => {
                 this.openMenu = open ? undefined : 'diagnostics';
                 this.requestUpdate();
               }}
             >
-              ${icon(mdiStethoscope)} Diagnostics
+              ${icon(mdiStethoscope)} ${t('Diagnostics')}
             </button>`
           : nothing}
       </div>
@@ -1384,7 +1407,7 @@ export class ElegooSaturnCard extends ApplianceCard<Role, SaturnConfig> {
       if (ok && !busy) void this.updateIp(draft);
     };
     return html`<div class="row">
-      <div class="row-head"><span>Printer address</span></div>
+      <div class="row-head"><span>${t('Printer address')}</span></div>
       <div class="addr">
         <input
           type="text"
@@ -1392,7 +1415,7 @@ export class ElegooSaturnCard extends ApplianceCard<Role, SaturnConfig> {
           placeholder="192.168.1.50"
           spellcheck="false"
           autocomplete="off"
-          aria-label="The printer's IP address"
+          aria-label=${t("The printer's IP address")}
           ?disabled=${busy}
           @input=${(e: Event) => {
             this.ipDraft = (e.target as HTMLInputElement).value;
@@ -1400,12 +1423,13 @@ export class ElegooSaturnCard extends ApplianceCard<Role, SaturnConfig> {
           }}
           @keydown=${(e: KeyboardEvent) => e.key === 'Enter' && go()}
         />
-        <button class="chip" ?disabled=${!ok || busy} @click=${go}>${icon(mdiLanConnect)} ${busy ? 'Connecting…' : 'Update'}</button>
+        <button class="chip" ?disabled=${!ok || busy} @click=${go}>${icon(mdiLanConnect)} ${busy ? t('Connecting…') : tx('action', 'Update')}</button>
       </div>
       ${this.noteFor('ip') ??
       html`<div class="hint">
-        When the printer gets a new address on your network, Home Assistant loses it: type the new one (the printer's screen shows it) and the
-        integration connects to it there.
+        ${t(
+          "When the printer gets a new address on your network, Home Assistant loses it: type the new one (the printer's screen shows it) and the integration connects to it there.",
+        )}
       </div>`}
     </div>`;
   }
@@ -1420,18 +1444,24 @@ export class ElegooSaturnCard extends ApplianceCard<Role, SaturnConfig> {
     const res = r.response as { success?: boolean; error?: string; message?: string } | undefined;
     if (res?.success) {
       this.ipDraft = undefined;
-      this.showNote('ip', `The integration connects to the printer at ${ip} now.`, 'ok');
+      this.showNote('ip', () => t('The integration connects to the printer at {ip} now.', { ip }), 'ok');
     } else if (res?.success === false) {
       const why = res.error ?? '';
+      // the integration's own words, when it gives some
       this.showNote(
         'ip',
-        /unreachable/i.test(why) ? `The printer didn't answer at ${ip}: check the address on its screen.` : `${why || "The address didn't change"}`.replace(/\.?$/, '.'),
+        () =>
+          /unreachable/i.test(why)
+            ? t("The printer didn't answer at {ip}: check the address on its screen.", { ip })
+            : why
+              ? why.replace(/\.?$/, '.')
+              : t("The address didn't change."),
         'warn',
         12000,
       );
     } else if (r.ok) {
       this.ipDraft = undefined;
-      this.showNote('ip', `Sent: the integration reconnects at ${ip}.`, 'ok');
+      this.showNote('ip', () => t('Sent: the integration reconnects at {ip}.', { ip }), 'ok');
     }
   }
 
@@ -1484,41 +1514,42 @@ export class ElegooSaturnCard extends ApplianceCard<Role, SaturnConfig> {
     // The second line: short phrases, run together on wide cards and one
     // under the other on narrow ones; or the file's name, cut short.
     let cap2: string[] = [];
+    const at = { n: this.fmt(layer, 0), total: this.fmt(total, 0) };
     switch (p) {
       case 'printing':
         big = html`${this.fmt(pct, 0)}<span class="u">%</span>`;
-        cap = total ? `Layer ${this.fmt(layer, 0)} of ${this.fmt(total, 0)}` : 'Printing';
-        cap2 = [left !== undefined ? `${duration(left)} left` : '', end ? `done ${end}` : ''].filter(Boolean);
+        cap = total ? t('Layer {n} of {total}', at) : t('Printing');
+        cap2 = [left !== undefined ? t('{time} left', { time: duration(left) }) : '', end ? t('done {time}', { time: end }) : ''].filter(Boolean);
         break;
       case 'preparing':
-        big = 'Preparing';
-        cap = this.stageName() ?? 'Getting ready';
+        big = t('Preparing');
+        cap = this.stageName() ?? t('Getting ready');
         break;
       case 'paused':
-        big = 'Paused';
-        cap = pct !== undefined ? `${this.fmt(pct, 0)} %${total ? ` · layer ${this.fmt(layer, 0)} of ${this.fmt(total, 0)}` : ''}` : 'Paused';
+        big = t('Paused');
+        cap = pct !== undefined ? (total ? t('{pct} % · layer {n} of {total}', { pct: this.fmt(pct, 0), ...at }) : `${this.fmt(pct, 0)} %`) : t('Paused');
         break;
       case 'stopping':
       case 'stopped':
-        big = p === 'stopping' ? 'Stopping' : 'Stopped';
+        big = p === 'stopping' ? t('Stopping') : t('Stopped');
         cls = 'dim';
-        cap = pct !== undefined ? `At ${this.fmt(pct, 0)} %` : 'Stopped';
+        cap = pct !== undefined ? t('At {pct} %', { pct: this.fmt(pct, 0) }) : t('Stopped');
         break;
       case 'finished':
-        big = 'Done';
-        cap = end ? `Finished ${end}` : 'Finished';
+        big = t('Done');
+        cap = end ? t('Finished {time}', { time: end }) : t('Finished');
         break;
       case 'offline':
-        big = 'Offline';
+        big = t('Offline');
         cls = 'dim';
-        cap = 'Out of reach';
+        cap = t('Out of reach');
         break;
       default: {
-        big = 'Idle';
+        big = t('Idle');
         const task = this.machineTask();
-        cap = task ?? 'Ready to print';
+        cap = task ?? t('Ready to print');
         const [vt, vu] = this.temp('vat_temp');
-        cap2 = this.ent('vat_temp') && vt !== '—' ? [`Vat ${vt} ${vu}`] : [];
+        cap2 = this.ent('vat_temp') && vt !== '—' ? [t('Vat {temp}', { temp: `${vt} ${vu}` })] : [];
       }
     }
     const name = p !== 'printing' && p !== 'idle' && p !== 'offline' && file ? file : undefined;

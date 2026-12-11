@@ -31,6 +31,7 @@ import { WalkStage, type Quality } from './stage';
 import { glAvailable, onRestore } from './gl';
 import { vitalwalkFixture } from './fixture';
 import { MAX_INCLINE, tiltFor } from './model';
+import { msg, t, tx } from '../../i18n';
 
 type Role =
   | 'speed'
@@ -121,7 +122,7 @@ export class VitalWalkCard extends ApplianceCard<Role, WalkingPadConfig> {
 
   protected readonly primaryRole = 'speed' as const;
   protected readonly viewBox = VB;
-  protected readonly defaultName = 'VitalWalk Apollo 11 Vibe';
+  protected readonly defaultName = msg('VitalWalk Apollo 11 Vibe');
   protected readonly roleSpecs: RoleSpecs<Role> = {
     speed: {
       domains: ['sensor'],
@@ -338,7 +339,7 @@ export class VitalWalkCard extends ApplianceCard<Role, WalkingPadConfig> {
   }
 
   protected powerLabel(on: boolean): string {
-    return on ? (this.eid('pause') ? 'Pause' : 'Stop') : this.phase() === 'paused' ? 'Resume' : 'Start';
+    return on ? (this.eid('pause') ? t('Pause') : tx('action', 'Stop')) : this.phase() === 'paused' ? t('Resume') : t('Start');
   }
 
   protected togglePower(): void {
@@ -351,21 +352,21 @@ export class VitalWalkCard extends ApplianceCard<Role, WalkingPadConfig> {
     const p = this.phase();
     switch (p) {
       case 'missing':
-        return 'Not found';
+        return t('Not found');
       case 'released':
-        return 'Bluetooth released';
+        return t('Bluetooth released');
       case 'offline':
-        return 'Out of reach';
+        return t('Out of reach');
       case 'starting':
-        return 'Starting…';
+        return t('Starting…');
       case 'running': {
         const k = this.kmh();
-        return k !== undefined ? `Walking · ${this.fmt(this.toShown(k), 1)} ${this.speedUnit()}` : 'Walking';
+        return k !== undefined ? t('Walking · {speed} {unit}', { speed: this.fmt(this.toShown(k), 1), unit: this.speedUnit() }) : t('Walking');
       }
       case 'paused':
-        return 'Paused';
+        return t('Paused');
       default:
-        return (this.seconds('elapsed') ?? 0) > 0 ? 'Stopped' : 'Ready';
+        return (this.seconds('elapsed') ?? 0) > 0 ? t('Stopped') : t('Ready');
     }
   }
 
@@ -376,20 +377,24 @@ export class VitalWalkCard extends ApplianceCard<Role, WalkingPadConfig> {
         out.push({
           icon: mdiBluetoothOff,
           tone: 'info',
-          text: "Home Assistant has let go of the treadmill (its Connection switch is off), so an app or another device can connect to it. Turn Connection on to see and control it here.",
+          text: t("Home Assistant has let go of the treadmill (its Connection switch is off), so an app or another device can connect to it. Turn Connection on to see and control it here."),
         });
         break;
       case 'offline':
         out.push({
           icon: ICON_WARN,
           tone: 'warn',
-          text: "Home Assistant can't reach the treadmill over Bluetooth: it's off or asleep, out of range of the adapter or proxy, or another app (FitShow, Zwift, Kinomap) has the connection; it takes one at a time. It reconnects once it's free.",
+          text: t("Home Assistant can't reach the treadmill over Bluetooth: it's off or asleep, out of range of the adapter or proxy, or another app (FitShow, Zwift, Kinomap) has the connection; it takes one at a time. It reconnects once it's free."),
         });
         break;
     }
     const ts = this.st('status');
     if (ts === 'speed_too_low' || ts === 'speed_too_high') {
-      out.push({ icon: ICON_INFO, tone: 'info', text: `The treadmill says the speed is too ${ts === 'speed_too_low' ? 'low' : 'high'} for its programme.` });
+      out.push({
+        icon: ICON_INFO,
+        tone: 'info',
+        text: ts === 'speed_too_low' ? t('The treadmill says the speed is too low for its programme.') : t('The treadmill says the speed is too high for its programme.'),
+      });
     }
     return out;
   }
@@ -455,19 +460,19 @@ export class VitalWalkCard extends ApplianceCard<Role, WalkingPadConfig> {
         if (!this.ent('elapsed')) return undefined;
         const s = this.seconds('elapsed');
         const left = this.seconds('remaining');
-        return { key: r, label: 'Time', icon: mdiTimerOutline, value: s !== undefined ? clock(s) : '—', sub: left ? `${clock(left)} to go` : undefined, entity: this.eid('elapsed') };
+        return { key: r, label: t('Time'), icon: mdiTimerOutline, value: s !== undefined ? clock(s) : '—', sub: left ? t('{time} to go', { time: clock(left) }) : undefined, entity: this.eid('elapsed') };
       }
       case 'distance': {
         if (!this.ent('distance')) return undefined;
         const [v, u] = this.distText(this.meters('distance'));
-        return { key: r, label: 'Distance', icon: mdiMapMarkerDistance, value: v, unit: u, entity: this.eid('distance') };
+        return { key: r, label: t('Distance'), icon: mdiMapMarkerDistance, value: v, unit: u, entity: this.eid('distance') };
       }
       case 'energy': {
         if (!this.ent('energy')) return undefined;
         const perH = this.num('energy_hour') ?? (this.num('energy_minute') !== undefined ? this.num('energy_minute')! * 60 : undefined);
         return {
           key: r,
-          label: 'Burned',
+          label: t('Burned'),
           icon: mdiFire,
           value: this.fmt(this.kcal(), 0),
           unit: 'kcal',
@@ -477,28 +482,28 @@ export class VitalWalkCard extends ApplianceCard<Role, WalkingPadConfig> {
       }
       case 'steps':
         if (!this.ent('steps')) return undefined;
-        return { key: r, label: 'Steps', icon: mdiFootPrint, value: this.fmt(this.num('steps'), 0), entity: this.eid('steps') };
+        return { key: r, label: t('Steps'), icon: mdiFootPrint, value: this.fmt(this.num('steps'), 0), entity: this.eid('steps') };
       case 'heart_rate': {
         if (!this.ent('heart_rate')) return undefined;
         const bpm = this.num('heart_rate');
-        return { key: r, label: 'Heart rate', icon: mdiHeartPulse, value: bpm ? this.fmt(bpm, 0) : '—', unit: 'bpm', entity: this.eid('heart_rate') };
+        return { key: r, label: t('Heart rate'), icon: mdiHeartPulse, value: bpm ? this.fmt(bpm, 0) : '—', unit: t('bpm'), entity: this.eid('heart_rate') };
       }
       case 'pace': {
         const avg = this.kmh('speed_avg');
         return {
           key: r,
-          label: 'Pace',
+          label: t('Pace'),
           icon: mdiRun,
           value: this.paceText(this.kmh()),
           unit: this.imperial() ? '/mi' : '/km',
-          sub: avg ? `avg ${this.paceText(avg)}` : undefined,
+          sub: avg ? t('avg {pace}', { pace: this.paceText(avg) }) : undefined,
           entity: this.eid('speed'),
         };
       }
       case 'speed_avg': {
         const a = this.kmh('speed_avg');
         if (!this.ent('speed_avg')) return undefined;
-        return { key: r, label: 'Avg speed', icon: mdiSpeedometer, value: a !== undefined ? this.fmt(this.toShown(a), 1) : '—', unit: this.speedUnit(), entity: this.eid('speed_avg') };
+        return { key: r, label: t('Avg speed'), icon: mdiSpeedometer, value: a !== undefined ? this.fmt(this.toShown(a), 1) : '—', unit: this.speedUnit(), entity: this.eid('speed_avg') };
       }
       case 'elevation': {
         if (!this.ent('elev_up')) return undefined;
@@ -508,34 +513,34 @@ export class VitalWalkCard extends ApplianceCard<Role, WalkingPadConfig> {
         const f = (m: number | undefined) => (m === undefined ? '—' : this.fmt(ft ? m / 0.3048 : m, 0));
         return {
           key: r,
-          label: 'Climbed',
+          label: t('Climbed'),
           icon: mdiTrendingUp,
           value: f(up),
           unit: ft ? 'ft' : 'm',
-          sub: down ? `${f(down)} ${ft ? 'ft' : 'm'} down` : undefined,
+          sub: down ? t('{distance} {unit} down', { distance: f(down), unit: ft ? 'ft' : 'm' }) : undefined,
           entity: this.eid('elev_up'),
         };
       }
       case 'incline': {
         const p = this.incline();
         if (p === undefined && !this.ent('incline') && !this.ent('ramp')) return undefined;
-        return { key: r, label: 'Incline', icon: mdiTrendingUp, value: this.fmt(p, 0), unit: '%', entity: this.eid('incline') ?? this.eid('ramp') };
+        return { key: r, label: t('Incline'), icon: mdiTrendingUp, value: this.fmt(p, 0), unit: '%', entity: this.eid('incline') ?? this.eid('ramp') };
       }
       case 'met':
         if (!this.ent('met')) return undefined;
-        return { key: r, label: 'Effort', icon: mdiWeightLifter, value: this.fmt(this.num('met'), 1), unit: 'MET', entity: this.eid('met') };
+        return { key: r, label: t('Effort'), icon: mdiWeightLifter, value: this.fmt(this.num('met'), 1), unit: 'MET', entity: this.eid('met') };
       case 'power': {
         const w = this.num('power');
         const n = this.num('force');
         if (!this.ent('power') && !this.ent('force')) return undefined;
         return w !== undefined || !this.ent('force')
-          ? { key: r, label: 'Power', icon: mdiLightningBolt, value: this.fmt(w, 0), unit: 'W', sub: n !== undefined ? `${this.fmt(n, 0)} N on the belt` : undefined, entity: this.eid('power') }
-          : { key: r, label: 'Force', icon: mdiLightningBolt, value: this.fmt(n, 0), unit: 'N', entity: this.eid('force') };
+          ? { key: r, label: t('Power'), icon: mdiLightningBolt, value: this.fmt(w, 0), unit: 'W', sub: n !== undefined ? t('{force} N on the belt', { force: this.fmt(n, 0) }) : undefined, entity: this.eid('power') }
+          : { key: r, label: t('Force'), icon: mdiLightningBolt, value: this.fmt(n, 0), unit: 'N', entity: this.eid('force') };
       }
       case 'remaining': {
         if (!this.ent('remaining')) return undefined;
         const s = this.seconds('remaining');
-        return { key: r, label: 'Remaining', icon: mdiTimerOutline, value: s !== undefined ? clock(s) : '—', entity: this.eid('remaining') };
+        return { key: r, label: t('Remaining'), icon: mdiTimerOutline, value: s !== undefined ? clock(s) : '—', entity: this.eid('remaining') };
       }
     }
   }
@@ -558,8 +563,8 @@ export class VitalWalkCard extends ApplianceCard<Role, WalkingPadConfig> {
     const snap = (v: number) => Math.round(v / step) * step;
     const min = Math.max(step, snap(this.toShown(r.min * toKmh) + step * 0.49));
     const max = snap(this.toShown(r.max * toKmh) + step * 0.01);
-    const t = this.kmh('target_speed');
-    return { min, max, step, value: t !== undefined ? snap(this.toShown(t)) : min, toKmh, unit, r };
+    const target = this.kmh('target_speed');
+    return { min, max, step, value: target !== undefined ? snap(this.toShown(target)) : min, toKmh, unit, r };
   }
 
   private setSpeed(shown: number): void {
@@ -584,9 +589,9 @@ export class VitalWalkCard extends ApplianceCard<Role, WalkingPadConfig> {
     const ok = this.reachable();
     const seg = p === 'running' || p === 'starting' ? 'run' : p === 'paused' ? 'pause' : 'stop';
     const opts: SegmentOption[] = [];
-    if (this.eid('stop')) opts.push({ value: 'stop', label: 'Stop', icon: mdiStop });
-    if (this.eid('pause')) opts.push({ value: 'pause', label: 'Pause', icon: mdiPause, disabled: !(p === 'running' || p === 'starting') });
-    if (this.eid('start')) opts.push({ value: 'run', label: p === 'paused' ? 'Resume' : 'Start', icon: mdiPlay });
+    if (this.eid('stop')) opts.push({ value: 'stop', label: tx('action', 'Stop'), icon: mdiStop });
+    if (this.eid('pause')) opts.push({ value: 'pause', label: t('Pause'), icon: mdiPause, disabled: !(p === 'running' || p === 'starting') });
+    if (this.eid('start')) opts.push({ value: 'run', label: p === 'paused' ? t('Resume') : t('Start'), icon: mdiPlay });
     const speed = this.ent('target_speed') ? this.speedSlider() : undefined;
     const actual = this.kmh();
     const inc = this.ent('target_incline') ? this.range('target_incline', 0, MAX_INCLINE, 1) : undefined;
@@ -599,7 +604,7 @@ export class VitalWalkCard extends ApplianceCard<Role, WalkingPadConfig> {
         ? html`<aa-segmented
             .options=${opts}
             .value=${this.pending('transport', seg)}
-            label="Belt"
+            label=${t('Belt')}
             ?disabled=${!ok}
             @value-changed=${(e: CustomEvent) => {
               const v = e.detail.value as 'run' | 'pause' | 'stop';
@@ -611,12 +616,12 @@ export class VitalWalkCard extends ApplianceCard<Role, WalkingPadConfig> {
       ${speed
         ? html`<div class="row">
             <div class="row-head">
-              <span>Speed${actual !== undefined && p === 'running' ? html` · now ${this.fmt(this.toShown(actual), 1)}` : nothing}</span>
+              <span>${actual !== undefined && p === 'running' ? t('Speed · now {speed}', { speed: this.fmt(this.toShown(actual), 1) }) : t('Speed')}</span>
               <span class="val">${this.fmt(this.pending('target_speed', speed.value), 1)} ${this.speedUnit()}</span>
             </div>
             <aa-slider
               novalue
-              label="Speed"
+              label=${t('Speed')}
               unit=${this.speedUnit()}
               ?disabled=${!ok}
               .min=${speed.min}
@@ -631,12 +636,12 @@ export class VitalWalkCard extends ApplianceCard<Role, WalkingPadConfig> {
       ${inc
         ? html`<div class="row">
             <div class="row-head">
-              <span>Incline${incNow !== undefined && incT !== undefined && Math.abs(incNow - incT) >= 0.5 ? html` · now ${this.fmt(incNow, 0)} %` : nothing}</span>
+              <span>${incNow !== undefined && incT !== undefined && Math.abs(incNow - incT) >= 0.5 ? t('Incline · now {incline} %', { incline: this.fmt(incNow, 0) }) : t('Incline')}</span>
               <span class="val">${this.fmt(this.pending('target_incline', incT ?? incNow ?? 0), 0)} %</span>
             </div>
             <aa-slider
               novalue
-              label="Incline"
+              label=${t('Incline')}
               unit="%"
               ?disabled=${!ok}
               .min=${inc.min}
@@ -653,19 +658,19 @@ export class VitalWalkCard extends ApplianceCard<Role, WalkingPadConfig> {
             ${conn
               ? html`<button
                   class="chip ${linked ? 'on' : ''}"
-                  title=${linked ? 'Let go of the treadmill, so an app can connect' : 'Connect Home Assistant to the treadmill'}
+                  title=${linked ? t('Let go of the treadmill, so an app can connect') : t('Connect Home Assistant to the treadmill')}
                   @click=${() => {
                     this.setPending('connection', !linked);
                     void this.call('switch', linked ? 'turn_off' : 'turn_on', { entity_id: this.eid('connection') });
                   }}
                 >
-                  ${icon(linked ? mdiBluetooth : mdiBluetoothOff)} Connection
-                  <span class="state">${this.pending('connection', linked) ? 'On' : 'Off'}</span>
+                  ${icon(linked ? mdiBluetooth : mdiBluetoothOff)} ${t('Connection')}
+                  <span class="state">${this.pending('connection', linked) ? t('On') : t('Off')}</span>
                 </button>`
               : nothing}
             ${this.eid('reset')
-              ? html`<button class="chip" ?disabled=${!ok || p === 'running'} title="Reset the walk's time, distance and counters" @click=${() => this.send('reset')}>
-                  ${icon(mdiRestart)} Reset
+              ? html`<button class="chip" ?disabled=${!ok || p === 'running'} title=${t("Reset the walk's time, distance and counters")} @click=${() => this.send('reset')}>
+                  ${icon(mdiRestart)} ${t('Reset')}
                 </button>`
               : nothing}
           </div>`
@@ -741,33 +746,33 @@ export class VitalWalkCard extends ApplianceCard<Role, WalkingPadConfig> {
       case 'running':
       case 'starting':
         big = html`${p === 'starting' && !k ? '0.0' : this.fmt(this.toShown(k ?? 0), 1)}<span class="u">${this.speedUnit()}</span>`;
-        cap = p === 'starting' ? 'Starting' : inc !== undefined && inc >= 0.5 ? `Walking · ${this.fmt(inc, 0)} % incline` : 'Walking';
+        cap = p === 'starting' ? t('Starting') : inc !== undefined && inc >= 0.5 ? t('Walking · {incline} % incline', { incline: this.fmt(inc, 0) }) : t('Walking');
         cap2 = [s !== undefined ? clock(s) : '', dist].filter(Boolean).join(' · ') || undefined;
         break;
       case 'paused':
-        big = s !== undefined ? clock(s) : 'Paused';
-        cap = 'Paused';
+        big = s !== undefined ? clock(s) : t('Paused');
+        cap = t('Paused');
         cap2 = [dist, kcal !== undefined ? `${this.fmt(kcal, 0)} kcal` : ''].filter(Boolean).join(' · ') || undefined;
         break;
       case 'stopped':
         if ((s ?? 0) > 0) {
           big = clock(s!);
-          cap = 'Walk ended';
+          cap = t('Walk ended');
           cap2 = [dist, kcal !== undefined ? `${this.fmt(kcal, 0)} kcal` : ''].filter(Boolean).join(' · ') || undefined;
         } else {
-          big = 'Ready';
-          cap = inc !== undefined && inc >= 0.5 ? `${this.fmt(inc, 0)} % incline` : 'Stopped';
+          big = t('Ready');
+          cap = inc !== undefined && inc >= 0.5 ? t('{incline} % incline', { incline: this.fmt(inc, 0) }) : t('Stopped');
         }
         break;
       case 'released':
-        big = 'Released';
+        big = t('Released');
         cls = 'dim';
-        cap = 'Connection off';
+        cap = t('Connection off');
         break;
       default:
-        big = 'Offline';
+        big = t('Offline');
         cls = 'dim';
-        cap = 'Out of reach';
+        cap = t('Out of reach');
     }
     return html`<div class="hero left">
       <div class="big ${cls}">${big}</div>

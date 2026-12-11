@@ -24,6 +24,7 @@ import { findNgMeters, nextReadText, ngAccountDevice, ngMeterKey, ngStatId } fro
 import { mdiCalendarMonth, mdiCash, mdiFire, mdiGauge } from '../../shared/icons';
 import { VB, applyDials, applyTestDials, renderGasMeter, type GasView } from './render';
 import { energyFixture } from '../revelo/fixture';
+import { locale, msg, t, tn } from '../../i18n';
 
 type Role =
   | 'usage_bill'
@@ -136,7 +137,7 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
 
   protected readonly primaryRole = 'usage_bill' as const;
   protected readonly viewBox = VB;
-  protected readonly defaultName = 'Gas Meter';
+  protected readonly defaultName = msg('Gas Meter');
   protected readonly roleSpecs: RoleSpecs<Role> = {
     usage_bill: { domains: ['sensor'], keys: ['energy_usage'], platforms: NG },
     cost_bill: { domains: ['sensor'], keys: ['energy_cost'], platforms: NG },
@@ -181,7 +182,8 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
   private replay?: { t0: number; from: number; dur: number; fade: boolean };
   private replayDue = false;
   private replayedOnce = false;
-  private replayLabel = '';
+  /** What the last replay showed: today's gas, a past day's, or an average day's (CCF). Its note is worded at render time. */
+  private replayOf?: { when: 'today' | 'average' | Date; ccf: number };
   private replayTimer?: ReturnType<typeof setInterval>;
 
   static getConfigElement() {
@@ -427,15 +429,15 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
   protected statusText(): string {
     const f = this.flow();
     if (f.source === 'boiler') {
-      if (!f.cfh) return 'Boiler idle';
-      const what = this.isTrue('dhw_charging') ? 'Heating water' : 'Heating';
-      return `${what} · burner ${f.modulation !== undefined ? `${this.fmt(f.modulation)}%` : 'on'}`;
+      if (!f.cfh) return t('Boiler idle');
+      const what = this.isTrue('dhw_charging') ? t('Heating water') : t('Heating');
+      return `${what} · ${f.modulation !== undefined ? t('burner {pct}%', { pct: this.fmt(f.modulation) }) : t('burner on')}`;
     }
-    if (f.source === 'burner' || f.source === 'sensor') return f.cfh > 0 ? `Gas flowing · ~${this.fmt(f.cfh)} ft³/h` : 'No burners running';
+    if (f.source === 'burner' || f.source === 'sensor') return f.cfh > 0 ? t('Gas flowing · ~{flow} ft³/h', { flow: this.fmt(f.cfh) }) : t('No burners running');
     const last = this.lastCompleteDay();
-    if (last) return `${this.fmt(last.value, 1)} thm on ${last.day.toLocaleDateString(undefined, { weekday: 'long' })}`;
+    if (last) return t('{value} thm on {day}', { value: this.fmt(last.value, 1), day: last.day.toLocaleDateString(locale(), { weekday: 'long' }) });
     if (this.standardMeter()) return nextReadText(this.st('next_read'));
-    return this.ent('usage_bill') ? 'Billing data from National Grid' : 'Waiting for data';
+    return this.ent('usage_bill') ? t('Billing data from National Grid') : t('Waiting for data');
   }
 
   protected stats(): StatItem[] {
@@ -447,7 +449,7 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
       items.push({
         key: 'today',
         icon: mdiFire,
-        label: 'Today',
+        label: t('Today'),
         value: this.fmt(today.therms, 2),
         unit: 'thm',
         sub: `${this.fmt(today.native, 1)} ${unitLabel}${rate !== undefined ? ` · ≈ ${this.money(today.therms * rate)}` : ''}`,
@@ -460,7 +462,7 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
         items.push({
           key: 'day',
           icon: mdiFire,
-          label: last.day.toLocaleDateString(undefined, { weekday: 'short' }),
+          label: last.day.toLocaleDateString(locale(), { weekday: 'short' }),
           value: this.fmt(last.value, 1),
           unit: 'thm',
           sub: rate !== undefined ? `≈ ${this.money(last.value * rate)}` : undefined,
@@ -469,10 +471,10 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
         items.push({
           key: 'day',
           icon: mdiFire,
-          label: 'Average day',
+          label: t('Average day'),
           value: this.fmt(avg, 1),
           unit: 'thm',
-          sub: rate !== undefined ? `≈ ${this.money(avg * rate)} · last bill` : 'Last bill',
+          sub: rate !== undefined ? t('≈ {cost} · last bill', { cost: this.money(avg * rate) }) : t('Last bill'),
           entity: this.eid('avg_daily'),
         });
       }
@@ -481,23 +483,23 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
       items.push({
         key: 'bill',
         icon: mdiCalendarMonth,
-        label: 'Last bill',
+        label: t('Last bill'),
         value: this.fmt(this.num('usage_bill')),
         unit: 'thm',
         sub: this.ent('cost_bill') ? this.money(this.num('cost_bill')) : undefined,
         entity: this.eid('usage_bill'),
       });
     }
-    if (rate !== undefined) items.push({ key: 'rate', icon: mdiCash, label: 'Rate', value: this.money(rate), unit: '/thm', entity: this.eid('rate') });
+    if (rate !== undefined) items.push({ key: 'rate', icon: mdiCash, label: t('Rate'), value: this.money(rate), unit: '/thm', entity: this.eid('rate') });
     const cf = this.cubicFeet();
     if (cf !== undefined) {
       items.push({
         key: 'reg',
         icon: mdiGauge,
-        label: 'Register',
+        label: t('Register'),
         value: String(Math.floor(cf / 100)).padStart(4, '0'),
         unit: 'CCF',
-        sub: this._config?.meter_reading ? 'Calibrated to your meter' : 'Set your reading to match',
+        sub: this._config?.meter_reading ? t('Calibrated to your meter') : t('Set your reading to match'),
       });
     }
     return items;
@@ -522,7 +524,19 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
   protected renderOverlay() {
     const r = this.replay;
     return html`${this.renderHero()}
-      <div class="replay-note ${r ? 'on' : ''}" aria-hidden="true">${this.replayLabel ? `Dials replaying ${this.replayLabel}` : nothing}</div>`;
+      <div class="replay-note ${r ? 'on' : ''}" aria-hidden="true">${this.replayOf ? this.replayText(this.replayOf) : nothing}</div>`;
+  }
+
+  /** "Dials replaying today’s 1.9 CCF", with "today’s 1.9 CCF" kept together so a narrow card wraps after "replaying". */
+  private replayText(r: { when: 'today' | 'average' | Date; ccf: number }): string {
+    const amount = this.fmt(r.ccf, 1);
+    const what =
+      r.when === 'today'
+        ? t('today’s {amount} CCF', { amount })
+        : r.when === 'average'
+          ? t('an average day’s {amount} CCF', { amount })
+          : t('{day}’s {amount} CCF', { day: r.when.toLocaleDateString(locale(), { weekday: 'long' }), amount });
+    return t('Dials replaying {what}', { what: what.replace(/ /g, '\u00a0') });
   }
 
   private renderHero() {
@@ -532,21 +546,21 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
     if (f.source === 'boiler') {
       return html`<div class="hero right" style="top:24%;max-width:36%">
         ${f.cfh > 0
-          ? html`<div class="big"><span class="flame"></span>${f.modulation !== undefined ? html`${this.fmt(f.modulation)}<span class="u">%</span>` : 'On'}</div>
-              <div class="cap">${this.isTrue('dhw_charging') ? 'Burner · hot water' : 'Burner firing'}</div>
+          ? html`<div class="big"><span class="flame"></span>${f.modulation !== undefined ? html`${this.fmt(f.modulation)}<span class="u">%</span>` : t('On')}</div>
+              <div class="cap">${this.isTrue('dhw_charging') ? t('Burner · hot water') : t('Burner firing')}</div>
               <div class="cap2">≈ ${this.fmt(f.cfh)} ft³/h</div>`
           : today
             ? html`<div class="big">${this.fmt(today.therms, 2)}<span class="u">thm</span></div>
-                <div class="cap">Today · burner idle</div>
-                <div class="cap2">${this.fmt(today.native, 1)} ${/kwh/i.test(today.unit) ? 'kWh' : 'm³'} measured by the boiler</div>`
+                <div class="cap">${t('Today · burner idle')}</div>
+                <div class="cap2">${t('{amount} {unit} measured by the boiler', { amount: this.fmt(today.native, 1), unit: /kwh/i.test(today.unit) ? 'kWh' : 'm³' })}</div>`
             : // A boiler without ViCare's gas-consumption sensors: the meter's last full day, or an average day from the bill.
-              this.restingReadout('burner idle')}
+              this.restingReadout(t('burner idle'))}
       </div>`;
     }
     return html`<div class="hero right" style="top:26%;max-width:36%">
       ${live
         ? html`<div class="big">${f.cfh > 0 ? html`<span class="flame"></span>` : nothing}${this.fmt(f.cfh)}<span class="u">ft³/h</span></div>
-            <div class="cap">${f.cfh > 0 ? 'Gas flowing' : 'Burners idle'}</div>
+            <div class="cap">${f.cfh > 0 ? t('Gas flowing') : t('Burners idle')}</div>
             ${this.burning().length ? html`<div class="cap2">${this.burning().map((e) => e.attributes.friendly_name ?? e.entity_id).join(', ')}</div>` : nothing}`
         : this.restingReadout()}
     </div>`;
@@ -557,12 +571,12 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
     const last = this.lastCompleteDay();
     const avg = last ? undefined : this.averageDay();
     const therms = last?.value ?? avg;
-    if (therms === undefined) return html`<div class="big">—</div><div class="cap">${note ? `No data · ${note}` : 'Waiting for data'}</div>`;
-    const when = last ? last.day.toLocaleDateString(undefined, { weekday: 'long' }) : 'Average day';
+    if (therms === undefined) return html`<div class="big">—</div><div class="cap">${note ? `${t('No data')} · ${note}` : t('Waiting for data')}</div>`;
+    const when = last ? last.day.toLocaleDateString(locale(), { weekday: 'long' }) : t('Average day');
     const cfh = ((therms / this.factor()) * 100) / 24;
     return html`<div class="big">${this.fmt(therms, 1)}<span class="u">thm</span></div>
       <div class="cap">${note ? `${when} · ${note}` : when}</div>
-      <div class="cap2">${last ? '' : 'Last bill · '}≈ ${this.fmt(cfh)} ft³/h average</div>`;
+      <div class="cap2">${last ? t('≈ {flow} ft³/h average', { flow: this.fmt(cfh) }) : t('Last bill · ≈ {flow} ft³/h average', { flow: this.fmt(cfh) })}</div>`;
   }
 
   connectedCallback(): void {
@@ -585,15 +599,15 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
   }
 
   /** Gas to replay on the dials (ft³): today's so far, else the last full day. */
-  private replayAmount(): { cf: number; label: string } | undefined {
+  private replayAmount(): { cf: number; when: 'today' | 'average' | Date } | undefined {
     const today = new Date().toDateString();
-    const t = this.boilerToday()?.therms ?? this.liveDays().find((d) => d.day.toDateString() === today)?.value;
+    const sofar = this.boilerToday()?.therms ?? this.liveDays().find((d) => d.day.toDateString() === today)?.value;
     const toCf = (therms: number) => (therms / this.factor()) * 100;
-    if (t !== undefined && toCf(t) >= 3) return { cf: toCf(t), label: 'today' };
+    if (sofar !== undefined && toCf(sofar) >= 3) return { cf: toCf(sofar), when: 'today' };
     const last = this.lastCompleteDay();
-    if (last && toCf(last.value) >= 3) return { cf: toCf(last.value), label: last.day.toLocaleDateString(undefined, { weekday: 'long' }) };
+    if (last && toCf(last.value) >= 3) return { cf: toCf(last.value), when: last.day };
     const avg = last ? undefined : this.averageDay();
-    if (avg !== undefined && toCf(avg) >= 3) return { cf: toCf(avg), label: 'an average day' };
+    if (avg !== undefined && toCf(avg) >= 3) return { cf: toCf(avg), when: 'average' };
     return undefined;
   }
 
@@ -635,8 +649,7 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
     // Slow enough to follow: the right-hand dial turns a few degrees a second.
     const dur = Math.min(9000, Math.max(4500, 3500 + (amt.cf / 1000) * 7000));
     this.replay = { t0: now, from: this.shown - amt.cf, dur, fade };
-    // Keep "today’s 1.9 CCF" together so a narrow card wraps after "replaying".
-    this.replayLabel = `${amt.label}’s ${this.fmt(amt.cf / 100, 1)} CCF`.replace(/ /g, '\u00a0');
+    this.replayOf = { when: amt.when, ccf: amt.cf / 100 };
     this.bump();
   }
 
@@ -709,20 +722,25 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
     const anyBoiler = days.some((d) => d.source === 'vicare');
     const anyNg = days.some((d) => d.source === 'ng');
     const bars: Bar[] = days.map((d) => ({
-      label: d.day.toLocaleDateString(undefined, { weekday: 'narrow' }),
+      label: d.day.toLocaleDateString(locale(), { weekday: 'narrow' }),
       value: d.value,
       partial: d.source !== 'ng',
       highlight: d.day.toDateString() === today,
-      title:
-        d.source === 'none'
-          ? `${d.day.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}: not reported yet`
-          : `${d.day.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}: ${d.value.toFixed(2)} thm${d.source === 'vicare' ? ' (boiler)' : d.source === 'bill' ? ' (the bill, spread over its days)' : ''}`,
+      title: this.barTitle(d),
     }));
-    const src = anyNg && anyBoiler ? 'therms · lighter = boiler' : anyNg ? 'therms · ~1 day behind' : 'therms · boiler';
+    const src = anyNg && anyBoiler ? t('therms · lighter = boiler') : anyNg ? t('therms · ~1 day behind') : t('therms · boiler');
     return html`<div>
-      <div class="section-title"><span>Last ${n} days</span><span class="aside">${src}</span></div>
+      <div class="section-title"><span>${tn('Last {n} day', 'Last {n} days', n)}</span><span class="aside">${src}</span></div>
       ${barChart(bars, 'thm', 2)}
     </div>`;
+  }
+
+  /** A day's bar tooltip: its date and gas, and where the number came from. */
+  private barTitle(d: Day): string {
+    if (d.source === 'none') return t('{date}: not reported yet', { date: d.day.toLocaleDateString(locale(), { month: 'short', day: 'numeric' }) });
+    const p = { date: d.day.toLocaleDateString(locale(), { weekday: 'short', month: 'short', day: 'numeric' }), value: this.fmt(d.value, 2) };
+    if (d.source === 'vicare') return t('{date}: {value} thm (boiler)', p);
+    return d.source === 'bill' ? t('{date}: {value} thm (the bill, spread over its days)', p) : t('{date}: {value} thm', p);
   }
 }
 

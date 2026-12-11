@@ -20,6 +20,7 @@ import { cardStyles } from '../../shared/styles';
 import { heroStyles } from '../../shared/hero';
 import { icon } from '../../shared/controls';
 import { isAvailable, type HassEntity, type HomeAssistant } from '../../ha-types';
+import { msg, t, tx } from '../../i18n';
 import { VB, kiddeStageStyles, renderKidde, type KiddeView } from './render';
 import { kiddeFixture } from './fixture';
 
@@ -59,6 +60,8 @@ const GUIDED_WINDOW_MS = 120_000;
 const RESULT_MS = 60_000;
 /** A test started from a smart alarm's test button counts as running for this long. */
 const REMOTE_TEST_MS = 20_000;
+/** The alarm's TEST button as printed on it: the card's sentences name it, and it stays as printed in every language. */
+const TEST_LABEL = 'TEST';
 
 /** Object ids and device classes that are never the alarm signal itself. */
 const NOT_ALARM =
@@ -303,7 +306,7 @@ export class KiddeHd135fCard extends ApplianceCard<Role, KiddeConfig> {
 
   protected readonly primaryRole = 'alarm' as const;
   protected readonly viewBox = VB;
-  protected readonly defaultName = 'Kidde HD135F Heat Alarm';
+  protected readonly defaultName = msg('Kidde HD135F Heat Alarm');
   protected readonly roleSpecs: RoleSpecs<Role> = {
     // Whatever relays the alarm: on = an alarm on the interconnect is sounding.
     alarm: {
@@ -594,8 +597,11 @@ export class KiddeHd135fCard extends ApplianceCard<Role, KiddeConfig> {
     return Math.min(1, (t - 95) / 55);
   }
 
-  /** The device carrying the alarm signal, e.g. "Zooz ZEN17". */
-  private bridgeName(): string {
+  /**
+   * The device carrying the alarm signal, e.g. "Zooz ZEN17"; undefined when there is none to name, and
+   * the card says "the bridge" (its sentences come in both forms).
+   */
+  private bridgeName(): string | undefined {
     const h = this.h;
     const id = this.eid('alarm');
     const reg = id ? h?.entities?.[id] : undefined;
@@ -606,7 +612,7 @@ export class KiddeHd135fCard extends ApplianceCard<Role, KiddeConfig> {
     // Z-Wave JS gives a product's description as the model ("DC Signal Sensor") and its code as the model id ("ZEN55 LR").
     const code = dev?.model_id && dev.model_id.length <= 12 ? dev.model_id : undefined;
     if (code && dev?.manufacturer) return `${dev.manufacturer} ${code}`;
-    return dev?.name_by_user || dev?.name || model || 'the bridge';
+    return dev?.name_by_user || dev?.name || model || undefined;
   }
 
   private replaceBy(): Date | undefined {
@@ -640,36 +646,45 @@ export class KiddeHd135fCard extends ApplianceCard<Role, KiddeConfig> {
     return { pct: Number.isFinite(pct) ? pct : undefined, low: lowFlag || (Number.isFinite(pct) && pct <= 20), entity: e };
   }
 
-  private where(): string {
+  /** Where the temperature is read: its area, else its device's name; undefined when it has neither. */
+  private place(): string | undefined {
     const e = this.ent('temperature');
-    if (!e) return '';
+    if (!e) return undefined;
     const h = this.h;
     const reg = h?.entities?.[e.entity_id];
     const dev = reg?.device_id ? h?.devices?.[reg.device_id] : undefined;
     const areaId = reg?.area_id ?? dev?.area_id;
     const area = areaId ? h?.areas?.[areaId]?.name : undefined;
-    return area || dev?.name_by_user || dev?.name || 'Nearby';
+    return area || dev?.name_by_user || dev?.name || undefined;
+  }
+
+  /** The place to show beside the temperature: its area or device, else "Nearby". */
+  private where(): string {
+    if (!this.ent('temperature')) return '';
+    return this.place() ?? t('Nearby');
   }
 
   // ---- header / stats / alerts --------------------------------------------------
 
   protected statusText(): string {
     const a = this.ent('alarm');
-    if (!a) return 'Not found';
+    if (!a) return t('Not found');
     const m = this.mode();
-    const t = this.tempF();
+    const temp = this.tempF();
     switch (m) {
       case 'offline':
-        return a.state === 'unknown' ? 'Waiting for the first report' : 'No signal from the bridge';
+        return a.state === 'unknown' ? t('Waiting for the first report') : t('No signal from the bridge');
       case 'alarm':
-        return t !== undefined ? `Heat alarm · ${this.fmtTemp(t)}\u00a0${this.userUnit()} nearby` : 'Alarm sounding';
+        return temp !== undefined
+          ? t('Heat alarm · {temp}\u00a0{unit} nearby', { temp: this.fmtTemp(temp), unit: this.userUnit() })
+          : t('Alarm sounding');
       case 'sounding':
-        return 'Sounding · set off on the interconnect';
+        return t('Sounding · set off on the interconnect');
       case 'test':
-        return 'Test · alarms sounding';
+        return t('Test · alarms sounding');
     }
-    if (this.guidedRunning()) return 'Test · waiting for the alarm';
-    const parts = ['Standby', this.acPower() ? 'AC power' : 'battery backup'];
+    if (this.guidedRunning()) return t('Test · waiting for the alarm');
+    const parts = [t('Standby'), this.acPower() ? t('AC power') : t('battery backup')];
     return parts.join(' · ');
   }
 
@@ -678,36 +693,54 @@ export class KiddeHd135fCard extends ApplianceCard<Role, KiddeConfig> {
     const a = this.ent('alarm');
     if (!a) return out;
     const m = this.mode();
-    const t = this.tempF();
+    const temp = this.tempF();
+    const unit = this.userUnit();
+    // Without a device to name, the sentences say "the bridge" (a sentence each way).
     const bridge = this.bridgeName();
     if (m === 'alarm') {
       out.push({
         icon: mdiThermometerAlert,
         tone: 'error',
         text:
-          t !== undefined
-            ? `Heat alarm: the air at the alarm is above ${this.tripText()}. Check for fire; if there is one, get out and call the fire department.`
-            : 'The alarm is sounding. Check for fire; if there is one, get out and call the fire department.',
+          temp !== undefined
+            ? t('Heat alarm: the air at the alarm is above {trip}. Check for fire; if there is one, get out and call the fire department.', {
+                trip: this.tripText(),
+              })
+            : t('The alarm is sounding. Check for fire; if there is one, get out and call the fire department.'),
       });
     } else if (m === 'sounding') {
+      // "The air here" when the sensor has no area or device to name.
+      const place = this.place();
+      const reads = { temp: this.fmtTemp(temp ?? 0), unit };
       out.push({
         icon: mdiBellRingOutline,
         tone: 'error',
-        text: `Every alarm on the interconnect is sounding, but ${this.where().toLowerCase() === 'nearby' ? 'the air here' : this.where()} reads ${this.fmtTemp(t ?? 0)}\u00a0${this.userUnit()}, so another alarm (or a test) probably set it off. Check the other alarms.`,
+        text:
+          !place || place.toLowerCase() === 'nearby'
+            ? t(
+                'Every alarm on the interconnect is sounding, but the air here reads {temp}\u00a0{unit}, so another alarm (or a test) probably set it off. Check the other alarms.',
+                reads,
+              )
+            : t(
+                'Every alarm on the interconnect is sounding, but {place} reads {temp}\u00a0{unit}, so another alarm (or a test) probably set it off. Check the other alarms.',
+                { ...reads, place },
+              ),
       });
     } else if (m === 'test') {
       out.push({
         icon: ICON_INFO,
         tone: 'info',
         text: this.guidedRunning()
-          ? 'Test received: the alarm reached Home Assistant. Let go of TEST; the horns stop a few seconds later.'
-          : 'Test running: every alarm on the interconnect sounds for a few seconds.',
+          ? t('Test received: the alarm reached Home Assistant. Let go of {test}; the horns stop a few seconds later.', { test: TEST_LABEL })
+          : t('Test running: every alarm on the interconnect sounds for a few seconds.'),
       });
     } else if (m === 'offline') {
       out.push({
         icon: ICON_WARN,
         tone: 'warn',
-        text: `${bridge} isn't reporting, so this card can't see the alarm. The alarm itself still works on its own.`,
+        text: bridge
+          ? t("{bridge} isn't reporting, so this card can't see the alarm. The alarm itself still works on its own.", { bridge })
+          : t("The bridge isn't reporting, so this card can't see the alarm. The alarm itself still works on its own."),
       });
     }
     const g = this.guided;
@@ -716,38 +749,54 @@ export class KiddeHd135fCard extends ApplianceCard<Role, KiddeConfig> {
         out.push({
           icon: mdiGestureTapHold,
           tone: 'info',
-          text: 'Press and hold TEST on the alarm for 5\u00a0seconds. Every alarm on the interconnect sounds; the card waits up to 2\u00a0minutes for it to arrive.',
+          text: t(
+            'Press and hold {test} on the alarm for 5\u00a0seconds. Every alarm on the interconnect sounds; the card waits up to 2\u00a0minutes for it to arrive.',
+            { test: TEST_LABEL },
+          ),
         });
       } else if (g.done === 'pass') {
         const secs = g.on !== undefined && g.off !== undefined ? Math.round((g.off - g.on) / 1000) : undefined;
+        const time = this.clock(g.off ?? Date.now());
         out.push({
           icon: ICON_INFO,
           tone: 'info',
-          text: `Test passed at ${this.clock(g.off ?? Date.now())}: the alarm reached Home Assistant${secs ? `, sounded for ${secs}\u00a0s` : ''} and reset.`,
+          text: secs
+            ? t('Test passed at {time}: the alarm reached Home Assistant, sounded for {secs}\u00a0s and reset.', { time, secs })
+            : t('Test passed at {time}: the alarm reached Home Assistant and reset.', { time }),
         });
       } else {
         out.push({
           icon: ICON_WARN,
           tone: 'warn',
-          text: `No alarm reached Home Assistant. If the horn sounded, check the relay module and ${bridge}; if it didn't, check the alarm's power and battery.`,
+          text: bridge
+            ? t("No alarm reached Home Assistant. If the horn sounded, check the relay module and {bridge}; if it didn't, check the alarm's power and battery.", {
+                bridge,
+              })
+            : t("No alarm reached Home Assistant. If the horn sounded, check the relay module and the bridge; if it didn't, check the alarm's power and battery."),
         });
       }
     }
     if (!this.acPower()) {
-      out.push({ icon: mdiPowerPlugOff, tone: 'warn', text: 'No AC power: the alarm is running on its 9\u00a0V backup battery.' });
+      out.push({ icon: mdiPowerPlugOff, tone: 'warn', text: t('No AC power: the alarm is running on its 9\u00a0V backup battery.') });
     }
-    if (m !== 'alarm' && t !== undefined && t > MAX_AMBIENT_F && t < TRIP_F) {
+    if (m !== 'alarm' && temp !== undefined && temp > MAX_AMBIENT_F && temp < TRIP_F) {
       out.push({
         icon: mdiThermometer,
         tone: 'warn',
-        text: `${this.fmtTemp(t)}\u00a0${this.userUnit()} here is above the ${this.userUnit() === '°C' ? '38\u00a0°C' : '100\u00a0°F'} the alarm is rated for at the ceiling, so it may sound.`,
+        text: t('{temp}\u00a0{unit} here is above the {max} the alarm is rated for at the ceiling, so it may sound.', {
+          temp: this.fmtTemp(temp),
+          unit,
+          max: unit === '°C' ? '38\u00a0°C' : '100\u00a0°F',
+        }),
       });
     }
-    if (t !== undefined && t < 32 && m === 'standby') {
+    if (temp !== undefined && temp < 32 && m === 'standby') {
       out.push({
         icon: ICON_INFO,
         tone: 'info',
-        text: 'Below freezing the TEST button may not set the alarm off. Test with a hair dryer about 1\u00a0ft from the sensor instead.',
+        text: t('Below freezing the {test} button may not set the alarm off. Test with a hair dryer about 1\u00a0ft from the sensor instead.', {
+          test: TEST_LABEL,
+        }),
       });
     }
     const bat = this.batteryInfo();
@@ -755,50 +804,79 @@ export class KiddeHd135fCard extends ApplianceCard<Role, KiddeConfig> {
       out.push({
         icon: mdiBatteryAlertVariantOutline,
         tone: 'warn',
-        text: `${bridge} battery is low${bat.pct !== undefined ? ` (${this.fmt(bat.pct)}\u00a0%)` : ''}. Replace it so alarms keep reaching Home Assistant.`,
+        text: this.batteryText(bridge, bat.pct === undefined ? undefined : this.fmt(bat.pct)),
       });
     }
     if (this.isTrue('problem')) {
-      const n = String(this.ent('problem')?.attributes.friendly_name ?? 'The bridge');
-      out.push({ icon: ICON_WARN, tone: 'warn', text: `${n}: problem reported.` });
+      const name: unknown = this.ent('problem')?.attributes.friendly_name;
+      out.push({
+        icon: ICON_WARN,
+        tone: 'warn',
+        text: name === undefined || name === null ? t('The bridge: problem reported.') : t('{name}: problem reported.', { name: String(name) }),
+      });
     }
-    if (this.isTrue('tamper')) out.push({ icon: ICON_WARN, tone: 'warn', text: `${bridge}: cover removed or tampered with.` });
+    if (this.isTrue('tamper')) {
+      out.push({
+        icon: ICON_WARN,
+        tone: 'warn',
+        text: bridge ? t('{bridge}: cover removed or tampered with.', { bridge }) : t('The bridge: cover removed or tampered with.'),
+      });
+    }
     const rb = this.replaceBy();
     if (rb) {
       const days = (rb.getTime() - Date.now()) / 86_400_000;
       if (days < 0) {
-        out.push({ icon: mdiCalendarClock, tone: 'error', text: `Past its 10-year life (${this.monthYear(rb)}). Replace the alarm.` });
+        out.push({ icon: mdiCalendarClock, tone: 'error', text: t('Past its 10-year life ({date}). Replace the alarm.', { date: this.monthYear(rb) }) });
       } else if (days < 365) {
-        out.push({ icon: mdiCalendarClock, tone: 'warn', text: `Replace the alarm by ${this.monthYear(rb)}, 10 years after its date code.` });
+        out.push({ icon: mdiCalendarClock, tone: 'warn', text: t('Replace the alarm by {date}, 10 years after its date code.', { date: this.monthYear(rb) }) });
       }
     }
     return out;
   }
 
+  /** The bridge's battery is low: named when it has a name, with the level when it reports one. */
+  private batteryText(bridge: string | undefined, pct: string | undefined): string {
+    if (bridge) {
+      return pct !== undefined
+        ? t('{bridge} battery is low ({pct}\u00a0%). Replace it so alarms keep reaching Home Assistant.', { bridge, pct })
+        : t('{bridge} battery is low. Replace it so alarms keep reaching Home Assistant.', { bridge });
+    }
+    return pct !== undefined
+      ? t('The bridge battery is low ({pct}\u00a0%). Replace it so alarms keep reaching Home Assistant.', { pct })
+      : t('The bridge battery is low. Replace it so alarms keep reaching Home Assistant.');
+  }
+
   protected stats(): StatItem[] {
     const out: StatItem[] = [];
     const m = this.mode();
-    const t = this.tempF();
+    const temp = this.tempF();
     const te = this.ent('temperature');
     if (te) {
       out.push({
         key: 'temp',
         icon: mdiThermometer,
-        label: this.tempNearby ? this.where() : 'Temperature',
-        value: t === undefined ? '—' : this.fmtTemp(t),
-        unit: t === undefined ? undefined : this.userUnit(),
-        sub: `Alarm at ${this.tripText()}`,
-        tone: t === undefined ? undefined : t >= TRIP_F ? 'error' : t > MAX_AMBIENT_F ? 'warn' : undefined,
+        label: this.tempNearby ? this.where() : t('Temperature'),
+        value: temp === undefined ? '—' : this.fmtTemp(temp),
+        unit: temp === undefined ? undefined : this.userUnit(),
+        sub: t('Alarm at {trip}', { trip: this.tripText() }),
+        tone: temp === undefined ? undefined : temp >= TRIP_F ? 'error' : temp > MAX_AMBIENT_F ? 'warn' : undefined,
         entity: te.entity_id,
       });
     }
-    const alarmValue: Record<Mode, string> = { offline: 'No signal', standby: 'Quiet', alarm: 'Sounding', sounding: 'Sounding', test: 'Test' };
+    const alarmValue: Record<Mode, string> = {
+      offline: t('No signal'),
+      standby: t('Quiet'),
+      alarm: t('Sounding'),
+      sounding: t('Sounding'),
+      test: tx('state', 'Test'),
+    };
+    const bridge = this.bridgeName();
     out.push({
       key: 'alarm',
       icon: m === 'standby' ? mdiBellRingOutline : mdiVolumeHigh,
-      label: 'Alarm',
+      label: t('Alarm'),
       value: alarmValue[m],
-      sub: `via ${this.bridgeName()}`,
+      sub: bridge ? t('via {bridge}', { bridge }) : t('via the bridge'),
       tone: m === 'standby' ? 'good' : m === 'alarm' || m === 'sounding' ? 'error' : m === 'offline' ? 'warn' : undefined,
       entity: this.eid('alarm'),
     });
@@ -807,9 +885,9 @@ export class KiddeHd135fCard extends ApplianceCard<Role, KiddeConfig> {
       out.push({
         key: 'ac',
         icon: ac ? mdiPowerPlug : mdiPowerPlugOff,
-        label: 'Power',
-        value: ac ? 'AC' : 'Battery',
-        sub: ac ? 'Green LED on' : '9\u00a0V backup',
+        label: tx('supply', 'Power'),
+        value: ac ? t('AC') : t('Battery'),
+        sub: ac ? t('Green LED on') : t('9\u00a0V backup'),
         tone: ac ? undefined : 'warn',
         entity: this.eid('power'),
       });
@@ -819,10 +897,10 @@ export class KiddeHd135fCard extends ApplianceCard<Role, KiddeConfig> {
       out.push({
         key: 'bat',
         icon: bat.low ? mdiBatteryAlertVariantOutline : mdiBattery,
-        label: 'Battery',
-        value: bat.pct !== undefined ? this.fmt(bat.pct) : bat.low ? 'Low' : 'OK',
+        label: t('Battery'),
+        value: bat.pct !== undefined ? this.fmt(bat.pct) : bat.low ? t('Low') : t('OK'),
         unit: bat.pct !== undefined ? '%' : undefined,
-        sub: this.bridgeName(),
+        sub: bridge ?? t('the bridge'),
         tone: bat.low ? 'warn' : undefined,
         entity: bat.entity.entity_id,
       });
@@ -833,9 +911,9 @@ export class KiddeHd135fCard extends ApplianceCard<Role, KiddeConfig> {
       out.push({
         key: 'life',
         icon: mdiCalendarClock,
-        label: 'Replace by',
+        label: t('Replace by'),
         value: this.monthYear(rb),
-        sub: '10 years from date code',
+        sub: t('10 years from date code'),
         tone: days < 0 ? 'error' : days < 365 ? 'warn' : undefined,
       });
     }
@@ -866,28 +944,29 @@ export class KiddeHd135fCard extends ApplianceCard<Role, KiddeConfig> {
 
   protected renderOverlay() {
     const m = this.mode();
-    const t = this.tempF();
+    const temp = this.tempF();
     const hasTemp = !!this.ent('temperature');
     const sounding = m === 'alarm' || m === 'sounding' || m === 'test';
     // Gauge from freezing to 150 °F with the 135 °F trip point marked.
     const lo = 32;
     const hi = 150;
     const pos = (f: number) => `${(Math.max(0, Math.min(1, (f - lo) / (hi - lo))) * 100).toFixed(1)}%`;
+    const alarmAt = t('Alarm at {trip}', { trip: this.tripText() });
     return html`${hasTemp
       ? html`<div class="hero left">
-          <div class="big ${t !== undefined && t >= TRIP_F ? 'hot' : ''}">
-            ${t === undefined ? '—' : this.fmtTemp(t)}<span class="u">${this.userUnit()}</span>
+          <div class="big ${temp !== undefined && temp >= TRIP_F ? 'hot' : ''}">
+            ${temp === undefined ? '—' : this.fmtTemp(temp)}<span class="u">${this.userUnit()}</span>
           </div>
           <div class="cap">${this.where()}</div>
-          <div class="kd-gauge" title=${`Alarm at ${this.tripText()}`}>
-            <div class="fill ${t !== undefined && t >= TRIP_F ? 'hot' : t !== undefined && t > MAX_AMBIENT_F ? 'warm' : ''}" style=${`width:${t === undefined ? '0%' : pos(t)}`}></div>
+          <div class="kd-gauge" title=${alarmAt}>
+            <div class="fill ${temp !== undefined && temp >= TRIP_F ? 'hot' : temp !== undefined && temp > MAX_AMBIENT_F ? 'warm' : ''}" style=${`width:${temp === undefined ? '0%' : pos(temp)}`}></div>
             <div class="trip" style=${`left:${pos(TRIP_F)}`}></div>
           </div>
-          <div class="cap2">Alarm at ${this.tripText()}</div>
+          <div class="cap2">${alarmAt}</div>
         </div>`
       : nothing}
     ${sounding
-      ? html`<div class="kd-horn ${m === 'test' ? 'test' : ''}">${icon(mdiVolumeHigh)}<span>Horn sounding · 85\u00a0dB</span></div>`
+      ? html`<div class="kd-horn ${m === 'test' ? 'test' : ''}">${icon(mdiVolumeHigh)}<span>${t('Horn sounding · 85\u00a0dB')}</span></div>`
       : nothing}`;
   }
 
@@ -903,31 +982,31 @@ export class KiddeHd135fCard extends ApplianceCard<Role, KiddeConfig> {
     if (testId) {
       testChip = html`<button
         class="chip ${confirming ? 'confirm' : ''}"
-        title="Sounds every alarm on the interconnect"
+        title=${t('Sounds every alarm on the interconnect')}
         @click=${() => this.pressTest()}
       >
-        ${icon(mdiGestureTapHold)} ${confirming ? 'Sound every alarm? Tap again' : 'Test'}
+        ${icon(mdiGestureTapHold)} ${confirming ? t('Sound every alarm? Tap again') : tx('action', 'Test')}
       </button>`;
     } else {
       const running = !!g && !g.done;
       testChip = html`<button
         class="chip ${running ? 'on' : ''}"
-        title="Watch for the alarm while you press TEST on it"
+        title=${t('Watch for the alarm while you press {test} on it', { test: TEST_LABEL })}
         @click=${() => this.guidedTest()}
       >
-        ${icon(mdiGestureTapHold)} ${running ? 'Cancel test' : 'Test'}
-        ${running ? html`<span class="state">${g?.on ? 'Received' : 'Waiting'}</span>` : nothing}
+        ${icon(mdiGestureTapHold)} ${running ? t('Cancel test') : tx('action', 'Test')}
+        ${running ? html`<span class="state">${g?.on ? t('Received') : t('Waiting')}</span>` : nothing}
       </button>`;
     }
     const hush =
       this.eid('hush') && sounding
-        ? html`<button class="chip" title="Hush the smart alarm (the HD135F has no hush)" @click=${() => this.press('hush')}>
-            ${icon(mdiVolumeOff)} Hush
+        ? html`<button class="chip" title=${t('Hush the smart alarm (the HD135F has no hush)')} @click=${() => this.press('hush')}>
+            ${icon(mdiVolumeOff)} ${t('Hush')}
           </button>`
         : nothing;
     const hint = testId
-      ? 'Test sounds every alarm on the interconnect for a few seconds.'
-      : 'Test weekly: press and hold TEST on the alarm for 5\u00a0seconds. Every alarm on the interconnect sounds.';
+      ? t('Test sounds every alarm on the interconnect for a few seconds.')
+      : t('Test weekly: press and hold {test} on the alarm for 5\u00a0seconds. Every alarm on the interconnect sounds.', { test: TEST_LABEL });
     return html`<div class="chips">${testChip}${hush}</div>
       <div class="hint">${hint}</div>`;
   }

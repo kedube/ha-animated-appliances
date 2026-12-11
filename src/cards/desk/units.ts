@@ -1,3 +1,4 @@
+import { locale } from '../../i18n';
 import type { HomeAssistant, Unit, UnitSetting } from './types';
 
 export const CM_PER_IN = 2.54;
@@ -12,8 +13,9 @@ export const fromUnit = (value: number, unit: Unit): number => (unit === 'in' ? 
 
 export const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
 
+/** A height as the card writes it, in the user's number format ("72.4 cm", "72,4 cm"). */
 export function formatHeight(cm: number, unit: Unit, withUnit = true): string {
-  const text = toUnit(cm, unit).toFixed(1);
+  const text = new Intl.NumberFormat(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(toUnit(cm, unit));
   if (!withUnit) return text;
   return unit === 'in' ? `${text}″` : `${text} cm`;
 }

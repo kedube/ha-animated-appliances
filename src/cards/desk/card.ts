@@ -26,6 +26,7 @@ import {
   toUnit,
   unitLabel,
 } from './units';
+import { hassLanguage, language, setLanguage, t, th } from '../../i18n';
 
 export const CARD_TYPE = 'standing-desk-card';
 const EDITOR_TYPE = 'standing-desk-card-editor';
@@ -47,7 +48,8 @@ interface DeskState {
 
 interface EntryState {
   value: string;
-  error?: string;
+  /** The typed height is out of range. */
+  error?: boolean;
 }
 
 export class StandingDeskCard extends LitElement {
@@ -88,6 +90,8 @@ export class StandingDeskCard extends LitElement {
   private demo?: DemoHass;
   private demoHass?: HomeAssistant;
   private demoUnsub?: () => void;
+  /** The language the card last drew in (Home Assistant's code for it). */
+  private drawnLanguage?: string;
 
   /** The hass the card draws from: Home Assistant's, or the simulation's with `demo: true`. */
   get hass(): HomeAssistant | undefined {
@@ -98,6 +102,13 @@ export class StandingDeskCard extends LitElement {
     // Lit wraps this setter and redraws only if the getter's answer changed, so the
     // simulation keeps the card to itself while Home Assistant goes on setting hass.
     this.liveHass = hass;
+    // ...but it speaks the user's language.
+    if (this.demo && this.languageCode() !== this.drawnLanguage) this.requestUpdate();
+  }
+
+  /** The user's language: Home Assistant's, even in demo mode (the simulation speaks the browser's). */
+  private languageCode(): string | undefined {
+    return hassLanguage(this.liveHass) ?? hassLanguage(this.hass);
   }
 
   constructor() {
@@ -359,12 +370,15 @@ export class StandingDeskCard extends LitElement {
     if (previous.entities !== hass.entities || previous.themes !== hass.themes || previous.config !== hass.config) {
       return true;
     }
+    if (this.languageCode() !== this.drawnLanguage) return true;
     if (!this.entities.height) return previous.states !== hass.states;
     return Object.values(this.entities).some((id) => id && previous.states[id] !== hass.states[id]);
   }
 
   protected override willUpdate(): void {
     if (!this.hass || !this._config) return;
+    this.drawnLanguage = this.languageCode();
+    setLanguage(this.drawnLanguage);
     const state = this.deskState();
     this.updatePending(state);
     // Before render, so the scale is drawn against the refitted camera.
@@ -434,7 +448,7 @@ export class StandingDeskCard extends LitElement {
   private press(role: EntityRole, onFail?: () => void): void {
     const entityId = this.entities[role];
     if (!entityId) {
-      this.notify(`Standing desk: no entity found for ${role.replace(/_/g, ' ')}`);
+      this.notify(t('Standing desk: no entity found for {role}', { role: role.replace(/_/g, ' ') }));
       onFail?.();
       return;
     }
@@ -453,7 +467,7 @@ export class StandingDeskCard extends LitElement {
     this.hass?.callService(domain, service, data).catch((error: unknown) => {
       onFail?.();
       const message = error instanceof Error ? error.message : (error as { message?: string })?.message ?? String(error);
-      this.notify(`Standing desk: ${message}`);
+      this.notify(t('Standing desk: {error}', { error: message }));
     });
   }
 
@@ -518,16 +532,18 @@ export class StandingDeskCard extends LitElement {
     const value = parseFloat(entry.value);
     const cm = fromUnit(value, unit);
     if (!Number.isFinite(value) || cm < state.min - 0.05 || cm > state.max + 0.05) {
-      this._entry = { ...entry, error: `Enter a height from ${this.rangeText(state)}` };
+      this._entry = { ...entry, error: true };
       return;
     }
     this._entry = undefined;
     this.moveTo(clamp(cm, state.min, state.max));
   }
 
-  private rangeText(state: DeskState): string {
+  /** The heights the desk can go to, or (error) a request for one of them. */
+  private rangeText(state: DeskState, error = false): string {
     const unit = this.unit;
-    return `${toUnit(state.min, unit).toFixed(1)} to ${formatHeight(state.max, unit)}`;
+    const range = { min: formatHeight(state.min, unit, false), max: formatHeight(state.max, unit) };
+    return error ? t('Enter a height from {min} to {max}', range) : t('{min} to {max}', range);
   }
 
   // --- Height scale ------------------------------------------------------------------------------
@@ -618,8 +634,8 @@ export class StandingDeskCard extends LitElement {
     if (!entities.height) {
       return html`<ha-card>
         <div class="setup">
-          <strong>No DeskUp Pro controller found.</strong>
-          Choose the controller's device in the card editor, or set <code>device</code> in YAML.
+          <strong>${t('No DeskUp Pro controller found.')}</strong>
+          ${th("Choose the controller's device in the card editor, or set {device} in YAML.", { device: html`<code>device</code>` })}
         </div>
       </ha-card>`;
     }
@@ -627,7 +643,7 @@ export class StandingDeskCard extends LitElement {
     const state = this.deskState();
     const unit = this.unit;
     const missing = missingRoles(entities, this.presetCount);
-    const statusText = !state.available ? 'Unavailable' : state.moving ? `${state.status}…` : '';
+    const statusText = !state.available ? t('Unavailable') : state.moving ? `${state.status}…` : '';
     const target = this._dragTarget ?? this._pendingTarget;
     const showScale = config.show_scale !== false;
 
@@ -642,11 +658,10 @@ export class StandingDeskCard extends LitElement {
         <div class="viewport">
           <div class="gl"></div>
           ${this._webglFailed
-            ? html`<div class="notice">The 3D view needs WebGL, which this browser has turned off. The keypad still works.</div>`
+            ? html`<div class="notice">${t('The 3D view needs WebGL, which this browser has turned off. The keypad still works.')}</div>`
             : this._contextLost
               ? html`<div class="notice">
-                  The browser paused the 3D view to free graphics memory. Reload the page if it doesn't come back. The
-                  keypad still works.
+                  ${t("The browser paused the 3D view to free graphics memory. Reload the page if it doesn't come back. The keypad still works.")}
                 </div>`
               : nothing}
           ${!config.name && statusText ? html`<div class="chip">${statusText}</div>` : nothing}
@@ -667,8 +682,9 @@ export class StandingDeskCard extends LitElement {
         .held=${this.keypad.heldDirection}
         .disabled=${!state.available}
         .label=${state.available
-          ? `Desk height ${formatHeight(state.height, unit)}. Tap to type a height.`
-          : 'Desk unavailable'}
+          ? t('Desk height {height}. Tap to type a height.', { height: formatHeight(state.height, unit) })
+          : t('Desk unavailable')}
+        .language=${language()}
         @keypad-hold=${this.onHold}
         @keypad-key=${this.onKey}
         @display-click=${this.openEntry}
@@ -677,7 +693,7 @@ export class StandingDeskCard extends LitElement {
         ? html`<div class="footer">${formatIdle(state.idleSeconds)}</div>`
         : nothing}
       ${missing.length
-        ? html`<div class="warning">Missing entities: ${missing.map((role) => role.replace(/_/g, ' ')).join(', ')}</div>`
+        ? html`<div class="warning">${t('Missing entities: {roles}', { roles: missing.map((role) => role.replace(/_/g, ' ')).join(', ') })}</div>`
         : nothing}
     </ha-card>`;
   }
@@ -710,7 +726,7 @@ export class StandingDeskCard extends LitElement {
           @pointerdown=${(ev: PointerEvent) => ev.stopPropagation()}
           @click=${() => state.available && this.keypad.pressPreset(marker.index + 1)}
         >
-          <title>${`Memory ${marker.index + 1}: ${formatHeight(presetHeight, unit)}`}</title>
+          <title>${t('Memory {n}: {height}', { n: marker.index + 1, height: formatHeight(presetHeight, unit) })}</title>
           ${Math.abs(marker.y - marker.trueY) > 1
             ? svg`<line class="leader" x1="18" y1=${marker.y} x2="24" y2=${marker.trueY} />`
             : nothing}
@@ -725,7 +741,7 @@ export class StandingDeskCard extends LitElement {
       class="scale"
       tabindex="0"
       role="slider"
-      aria-label="Target height. Drag, or use the arrow keys and Enter."
+      aria-label=${t('Target height. Drag, or use the arrow keys and Enter.')}
       aria-valuemin=${toUnit(state.min, unit).toFixed(1)}
       aria-valuemax=${toUnit(state.max, unit).toFixed(1)}
       aria-valuenow=${toUnit(now, unit).toFixed(1)}
@@ -754,7 +770,7 @@ export class StandingDeskCard extends LitElement {
         if (ev.key === 'Escape') this._entry = undefined;
       }}
     >
-      <label for="desk-target">Move to</label>
+      <label for="desk-target">${t('Move to')}</label>
       <div class="field">
         <input
           id="desk-target"
@@ -768,9 +784,9 @@ export class StandingDeskCard extends LitElement {
         />
         <span>${unitLabel(unit)}</span>
       </div>
-      <button type="submit" class="go">Go</button>
-      <button type="button" class="close" aria-label="Cancel" @click=${() => (this._entry = undefined)}>×</button>
-      <div class="hint ${entry.error ? 'error' : ''}">${entry.error ?? this.rangeText(state)}</div>
+      <button type="submit" class="go">${t('Go')}</button>
+      <button type="button" class="close" aria-label=${t('Cancel')} @click=${() => (this._entry = undefined)}>×</button>
+      <div class="hint ${entry.error ? 'error' : ''}">${this.rangeText(state, entry.error)}</div>
     </form>`;
   }
 
@@ -1030,8 +1046,8 @@ function cssColor(value: string): string | undefined {
 }
 
 function formatIdle(seconds: number): string {
-  if (seconds < 60) return `Idle for ${Math.round(seconds)} s`;
+  if (seconds < 60) return t('Idle for {s} s', { s: Math.round(seconds) });
   const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `Idle for ${minutes} min`;
-  return `Idle for ${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+  if (minutes < 60) return t('Idle for {m} min', { m: minutes });
+  return t('Idle for {h} h {m} min', { h: Math.floor(minutes / 60), m: minutes % 60 });
 }

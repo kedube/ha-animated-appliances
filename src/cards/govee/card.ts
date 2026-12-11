@@ -16,6 +16,7 @@ import {
 } from '../../shared/icons';
 import { BODY_STAGE, OUTLET, VB, WINDOW, goveeStageStyles, renderGovee, type GoveeView } from './render';
 import { goveeFixture } from './fixture';
+import { msg, t, tn, tx } from '../../i18n';
 
 type Role =
   | 'humidifier'
@@ -46,7 +47,7 @@ export class GoveeH7152Card extends ApplianceCard<Role, GoveeConfig> {
 
   protected readonly primaryRole = 'humidifier' as const;
   protected readonly viewBox = VB;
-  protected readonly defaultName = 'Govee H7152 Dehumidifier';
+  protected readonly defaultName = msg('Govee H7152 Dehumidifier');
   protected readonly roleSpecs: RoleSpecs<Role> = {
     humidifier: { domains: ['humidifier'], keys: ['govee_humidifier'], anyOfDomain: true },
     humidity: { domains: ['sensor'], keys: ['sensor_humidity'], deviceClasses: ['humidity'], patterns: [/humidity$/] },
@@ -104,18 +105,25 @@ export class GoveeH7152Card extends ApplianceCard<Role, GoveeConfig> {
 
   /**
    * How long the bucket has been flagged full: from the earlier of the latch's own `changed_at` stamp
-   * (kept across restarts, renewed by a repeat event) and its last change (the reverse).
+   * (kept across restarts, renewed by a repeat event) and its last change (the reverse). Whole days, else
+   * whole hours; neither when it is under an hour.
    */
-  private flaggedFor(): string | undefined {
+  private flaggedFor(): { days?: number; hours?: number } | undefined {
     const e = this.latched() ? this.ent('water_latch') : this.full() ? this.ent('water_full') : undefined;
     if (!e) return undefined;
-    const times = [Date.parse(String(e.attributes.changed_at ?? '')), Date.parse(e.last_changed)].filter((t) => Number.isFinite(t));
+    const times = [Date.parse(String(e.attributes.changed_at ?? '')), Date.parse(e.last_changed)].filter((x) => Number.isFinite(x));
     if (!times.length) return undefined;
     const ms = Date.now() - Math.min(...times);
     const days = Math.floor(ms / 86_400_000);
-    if (days >= 1) return `${days} day${days === 1 ? '' : 's'}`;
+    if (days >= 1) return { days };
     const hours = Math.floor(ms / 3_600_000);
-    return hours >= 1 ? `${hours} h` : 'under an hour';
+    return hours >= 1 ? { hours } : {};
+  }
+
+  /** How long it has been flagged, on its own: "2 days", "3 h", "under an hour". */
+  private flaggedText(f: { days?: number; hours?: number }): string {
+    if (f.days !== undefined) return tn('{n} day', '{n} days', f.days);
+    return f.hours !== undefined ? t('{h} h', { h: f.hours }) : t('under an hour');
   }
 
   private pumpMode(): boolean {
@@ -151,42 +159,56 @@ export class GoveeH7152Card extends ApplianceCard<Role, GoveeConfig> {
 
   protected statusText(): string {
     const e = this.ent('humidifier');
-    if (!e || e.state === 'unavailable') return 'Offline';
-    if (!this.pending('power', this.isOn())) return 'Off';
+    if (!e || e.state === 'unavailable') return t('Offline');
+    if (!this.pending('power', this.isOn())) return t('Off');
     if (this.full()) {
-      const d = this.flaggedFor();
-      return `Bucket full${d ? ` for ${d}` : ''} · stopped`;
+      const f = this.flaggedFor();
+      if (!f) return t('Bucket full · stopped');
+      if (f.days !== undefined) return tn('Bucket full for {n} day · stopped', 'Bucket full for {n} days · stopped', f.days);
+      return f.hours !== undefined ? t('Bucket full for {h} h · stopped', { h: f.hours }) : t('Bucket full for under an hour · stopped');
     }
     const m = this.mode();
     const tgt = this.target();
     const run = this.compressor();
-    if (m === 'auto') return run ? `Auto · Drying to ${this.fmt(tgt)}%` : `Auto · ${this.fmt(tgt)}% reached, idle`;
-    if (m === 'dryer') return 'Laundry drying · High speed';
-    const speed = m === 'low' ? 'Low' : m === 'medium' ? 'Medium' : 'High';
-    return `Continuous · ${speed} speed`;
+    if (m === 'auto') return run ? t('Auto · Drying to {target}%', { target: this.fmt(tgt) }) : t('Auto · {target}% reached, idle', { target: this.fmt(tgt) });
+    if (m === 'dryer') return t('Laundry drying · High speed');
+    return m === 'low' ? t('Continuous · Low speed') : m === 'medium' ? t('Continuous · Medium speed') : t('Continuous · High speed');
   }
 
   protected alerts(): AlertItem[] {
     const out: AlertItem[] = [];
-    const d = this.flaggedFor();
-    const since = d ? ` Flagged ${d} ago.` : '';
+    const f = this.flaggedFor();
+    // A sentence of its own, between the alert's two.
+    const flagged = !f
+      ? undefined
+      : f.days !== undefined
+        ? tn('Flagged {n} day ago.', 'Flagged {n} days ago.', f.days)
+        : f.hours !== undefined
+          ? t('Flagged {h} h ago.', { h: f.hours })
+          : t('Flagged under an hour ago.');
     if (this.full()) {
       out.push({
         icon: ICON_WATER_ALERT,
         text: this.pumpMode()
-          ? `Bucket full or removed.${since} Check the drain hose and pump.`
-          : `Bucket full or removed.${since} Empty it, then clear the alert.`,
+          ? flagged
+            ? t('Bucket full or removed. {flagged} Check the drain hose and pump.', { flagged })
+            : t('Bucket full or removed. Check the drain hose and pump.')
+          : flagged
+            ? t('Bucket full or removed. {flagged} Empty it, then clear the alert.', { flagged })
+            : t('Bucket full or removed. Empty it, then clear the alert.'),
         tone: 'warn',
       });
     } else if (this.latched()) {
       // Govee's alert is still latched (no "cleared" event ever comes) while the bucket-full signal says otherwise.
       out.push({
         icon: ICON_WATER_ALERT,
-        text: `Govee still flags the bucket full.${since} If it has been emptied, clear the alert.`,
+        text: flagged
+          ? t('Govee still flags the bucket full. {flagged} If it has been emptied, clear the alert.', { flagged })
+          : t('Govee still flags the bucket full. If it has been emptied, clear the alert.'),
         tone: 'info',
       });
     }
-    if (this.isTrue('pump_fault')) out.push({ icon: ICON_WARN, text: 'Pump malfunction reported. Check the hose for kinks or blockage.', tone: 'error' });
+    if (this.isTrue('pump_fault')) out.push({ icon: ICON_WARN, text: t('Pump malfunction reported. Check the hose for kinks or blockage.'), tone: 'error' });
     return out;
   }
 
@@ -197,7 +219,7 @@ export class GoveeH7152Card extends ApplianceCard<Role, GoveeConfig> {
       items.push({
         key: 't',
         icon: mdiThermometer,
-        label: 'Temperature',
+        label: t('Temperature'),
         value: this.fmt(this.num('temperature'), 1),
         unit: temp.attributes.unit_of_measurement,
         entity: temp.entity_id,
@@ -208,24 +230,27 @@ export class GoveeH7152Card extends ApplianceCard<Role, GoveeConfig> {
       items.push({
         key: 'p',
         icon: mdiFlash,
-        label: 'Power',
+        label: t('Power'),
         value: this.fmt(watts),
         unit: 'W',
-        sub: this.compressor() ? 'Compressor on' : (watts ?? 0) > 15 ? 'Fan only' : 'Standby',
+        sub: this.compressor() ? t('Compressor on') : (watts ?? 0) > 15 ? t('Fan only') : t('Standby'),
         entity: this.eid('power'),
       });
     }
+    const f = this.flaggedFor();
     items.push({
       key: 'drain',
       icon: this.pumpMode() ? mdiWaterPump : mdiWaterCheck,
-      label: 'Drain',
-      value: this.pumpMode() ? 'Pump' : this.ent('drain_mode') ? 'Bucket' : '—',
+      label: t('Drain'),
+      value: this.pumpMode() ? t('Pump') : this.ent('drain_mode') ? t('Bucket') : '—',
       sub: this.full()
-        ? `Full${this.flaggedFor() ? ` · ${this.flaggedFor()}` : '!'}`
+        ? f
+          ? t('Full · {time}', { time: this.flaggedText(f) })
+          : t('Full!')
         : this.isTrue('pump_fault')
-          ? 'Pump fault'
+          ? t('Pump fault')
           : this.latched()
-            ? 'Alert latched'
+            ? t('Alert latched')
             : undefined,
       tone: this.full() || this.isTrue('pump_fault') ? 'warn' : undefined,
       entity: this.eid('drain_mode'),
@@ -263,8 +288,10 @@ export class GoveeH7152Card extends ApplianceCard<Role, GoveeConfig> {
     const tgt = this.target();
     return html`<div class="hero left">
       <div class="big">${this.fmt(cur, cur % 1 ? 1 : 0)}<span class="u">%</span></div>
-      <div class="cap">Room humidity</div>
-      ${tgt !== undefined ? html`<div class="cap2">${this.mode() === 'auto' ? 'Target' : 'Auto target'} ${this.fmt(tgt)}%</div>` : nothing}
+      <div class="cap">${t('Room humidity')}</div>
+      ${tgt !== undefined
+        ? html`<div class="cap2">${this.mode() === 'auto' ? t('Target {target}%', { target: this.fmt(tgt) }) : t('Auto target {target}%', { target: this.fmt(tgt) })}</div>`
+        : nothing}
     </div>`;
   }
 
@@ -364,11 +391,12 @@ export class GoveeH7152Card extends ApplianceCard<Role, GoveeConfig> {
       (m) => m.toLowerCase(),
     );
     const label: Record<string, [string, string]> = {
-      auto: ['Auto', mdiAutorenew],
-      low: ['Low', SPEED_ICONS.low],
-      medium: ['Med', SPEED_ICONS.medium],
-      high: ['High', SPEED_ICONS.high],
-      dryer: ['Dryer', mdiTshirtCrewOutline],
+      auto: [t('Auto'), mdiAutorenew],
+      low: [t('Low'), SPEED_ICONS.low],
+      medium: [t('Med'), SPEED_ICONS.medium],
+      high: [t('High'), SPEED_ICONS.high],
+      // the dehumidifier's mode for drying laundry, not the appliance ("Dryer" elsewhere)
+      dryer: [tx('mode', 'Dryer'), mdiTshirtCrewOutline],
     };
     const order = ['auto', 'low', 'medium', 'high', 'dryer'].filter((m) => modes.includes(m));
     const opts: SegmentOption[] = order.map((m) => ({ value: m, label: label[m][0], icon: label[m][1] }));
@@ -380,16 +408,16 @@ export class GoveeH7152Card extends ApplianceCard<Role, GoveeConfig> {
       <aa-segmented
         .options=${opts}
         .value=${on ? this.mode() : ''}
-        label="Mode"
+        label=${t('Mode')}
         @value-changed=${(e: CustomEvent) => this.setMode(e.detail.value)}
       ></aa-segmented>
       <div class="row">
         <div class="row-head">
-          <span>Target humidity${isAuto ? '' : ' · switches to Auto'}</span><span class="val">${this.fmt(tgt)}%</span>
+          <span>${isAuto ? t('Target humidity') : t('Target humidity · switches to Auto')}</span><span class="val">${this.fmt(tgt)}%</span>
         </div>
         <aa-slider
           novalue
-          label="Target humidity"
+          label=${t('Target humidity')}
           unit="%"
           .min=${min}
           .max=${max}
@@ -403,13 +431,13 @@ export class GoveeH7152Card extends ApplianceCard<Role, GoveeConfig> {
       ${(this.full() || this.latched()) && this.ent('clear_alert')
         ? html`<div class="chips">
             <button class="chip" @click=${() => this.clearAlert()}>
-              ${icon(mdiWaterCheck)} Bucket emptied · clear alert
+              ${icon(mdiWaterCheck)} ${t('Bucket emptied · clear alert')}
             </button>
           </div>`
         : nothing}
       ${this.has('humidity')
         ? nothing
-        : html`<div class="row-head"><span>Room humidity needs the Govee account login in the integration options.</span></div>`}
+        : html`<div class="row-head"><span>${t('Room humidity needs the Govee account login in the integration options.')}</span></div>`}
     `;
   }
 

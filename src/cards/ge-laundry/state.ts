@@ -1,3 +1,4 @@
+import { t } from '../../i18n';
 import { KNOB_CYCLES, type Kind } from './model';
 
 /**
@@ -329,26 +330,25 @@ export function clock(s: number): { h: string; mm: string } {
 export function minutesText(s: number | undefined): string {
   if (s === undefined) return '';
   const m = Math.ceil(s / 60);
-  if (m < 1) return 'under a minute';
+  if (m < 1) return t('under a minute');
   const h = Math.floor(m / 60);
-  return h ? `${h} h ${String(m % 60).padStart(2, '0')} min` : `${m} min`;
+  return h ? t('{h} h {mm} min', { h, mm: String(m % 60).padStart(2, '0') }) : t('{m} min', { m });
 }
 
 /** "2 h 15 min ago" style age, for how long a load's been left. */
 export function ageText(ms: number): string {
   const m = Math.max(0, Math.floor(ms / 60000));
-  if (m < 1) return 'just now';
-  if (m < 60) return `${m} min`;
+  if (m < 1) return t('just now');
+  if (m < 60) return t('{m} min', { m });
   const h = Math.floor(m / 60);
-  if (h < 24) return m % 60 ? `${h} h ${m % 60} min` : `${h} h`;
+  if (h < 24) return m % 60 ? t('{h} h {m} min', { h, m: m % 60 }) : t('{h} h', { h });
   const d = Math.floor(h / 24);
-  return h % 24 ? `${d} d ${h % 24} h` : `${d} d`;
+  return h % 24 ? t('{d} d {h} h', { d, h: h % 24 }) : t('{d} d', { d });
 }
 
 /** "5 min ago", or "just now" (not "just now ago"). */
 export function agoText(ms: number): string {
-  const a = ageText(ms);
-  return a === 'just now' ? a : `${a} ago`;
+  return ms < 60000 ? t('just now') : t('{age} ago', { age: ageText(ms) });
 }
 
 /** The integration's title-cased names in sentence case ("Normal Or Mixed Load" → "Normal or mixed load"). */

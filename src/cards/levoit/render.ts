@@ -2,6 +2,7 @@ import { html, nothing, svg } from 'lit';
 import type { SVGTemplateResult, TemplateResult } from 'lit';
 import { segText } from '../../shared/segments';
 import { mdiPower } from '../../shared/icons';
+import { t } from '../../i18n';
 
 /** View model for the Classic 300S drawing. */
 export interface LevoitView {
@@ -360,7 +361,7 @@ export function renderLevoit(v: LevoitView, uid: string): TemplateResult {
     </g>`;
 
   return html`<svg viewBox=${v.trace ? `0 0 ${LEVOIT_REF.w} ${LEVOIT_REF.h}` : `0 0 ${VB[0]} ${VB[1]}`}
-    preserveAspectRatio="xMidYMid meet" role="img" aria-label="Levoit Classic 300S humidifier">
+    preserveAspectRatio="xMidYMid meet" role="img" aria-label=${t('Levoit Classic 300S humidifier')}>
     <defs>
       <linearGradient id=${id('baseH')} x1="0" x2="1">
         <stop offset="0" stop-color="#cdd2d8" />

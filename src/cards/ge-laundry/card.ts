@@ -7,6 +7,7 @@ import { cardStyles } from '../../shared/styles';
 import { heroStyles } from '../../shared/hero';
 import { clockText, factStyles, factsRow, type Fact } from '../../shared/printer';
 import { icon } from '../../shared/controls';
+import { msg, t, tn, tx } from '../../i18n';
 import {
   mdiBottleTonic,
   mdiCheck,
@@ -58,18 +59,18 @@ const SETTLE_MS = 10 * 60e3;
 
 /** What each step is called while it runs. */
 const DOING: Record<string, string> = {
-  fill: 'Filling',
-  soak: 'Soaking',
-  wash: 'Washing',
-  rinse: 'Rinsing',
-  drain: 'Draining',
-  spin: 'Spinning',
-  sense: 'Sensing the load',
-  tumble: 'Drying',
-  steam: 'Steaming',
-  cool: 'Cooling down',
-  care: 'Tumbling',
-  vent: 'Venting',
+  fill: msg('Filling'),
+  soak: msg('Soaking'),
+  wash: msg('Washing'),
+  rinse: msg('Rinsing'),
+  drain: msg('Draining'),
+  spin: msg('Spinning'),
+  sense: msg('Sensing the load'),
+  tumble: msg('Drying'),
+  steam: msg('Steaming'),
+  cool: msg('Cooling down'),
+  care: msg('Tumbling'),
+  vent: msg('Venting'),
   still: '',
 };
 
@@ -485,8 +486,16 @@ export abstract class GeLaundryCard extends ApplianceCard<Role, LaundryConfig> {
   private view(s: LaundryState, now: number): LaundryView {
     const display = displayView(s, this.options(), now);
     const fin = this.finish();
-    const name = `${this.kind === 'washer' ? 'GE front-load washer' : 'GE gas dryer'}${fin.id === 'white' ? '' : ` in ${fin.name}`}`;
-    const what = this.headline(s);
+    const finish = t(fin.name);
+    const name =
+      this.kind === 'washer'
+        ? fin.id === 'white'
+          ? t('GE front-load washer')
+          : t('GE front-load washer in {finish}', { finish })
+        : fin.id === 'white'
+          ? t('GE gas dryer')
+          : t('GE gas dryer in {finish}', { finish });
+    const what = [this.headline(s), s.open ? t('door open') : '', s.loaded ? t('clothes inside') : ''].filter(Boolean).join(', ');
     return {
       kind: this.kind,
       dark: this.dark,
@@ -495,15 +504,11 @@ export abstract class GeLaundryCard extends ApplianceCard<Role, LaundryConfig> {
       knob: s.knob ?? 0,
       power: display.awake,
       start: s.phase === 'running' || s.phase === 'delay' ? 'on' : s.phase === 'paused' ? 'blink' : 'off',
-      label: `${name}: ${what}${s.open ? ', door open' : ''}${s.loaded ? ', clothes inside' : ''}`,
+      label: `${name}: ${what}`,
     };
   }
 
   // ---- words ---------------------------------------------------------------------------------------
-
-  private noun(): string {
-    return this.kind === 'washer' ? 'washer' : 'dryer';
-  }
 
   /** A cycle's done and its load is still in the drum or coming out: Finished, or off or on again after it (the history says). */
   private done(s: LaundryState): boolean {
@@ -512,25 +517,25 @@ export abstract class GeLaundryCard extends ApplianceCard<Role, LaundryConfig> {
 
   /** "Washing", "Paused", "Done"… */
   private headline(s: LaundryState): string {
-    if (this.done(s)) return 'Done';
+    if (this.done(s)) return t('Done');
     switch (s.phase) {
       case 'none':
-        return 'Unavailable';
+        return t('Unavailable');
       case 'off':
-        return 'Off';
+        return t('Off');
       case 'standby':
-        return 'Ready';
+        return t('Ready');
       case 'delay':
-        return s.remote ? 'Remote start ready' : 'Delay start';
+        return s.remote ? t('Remote start ready') : t('Delay start');
       case 'running':
-        return DOING[s.activity] || (this.kind === 'washer' ? 'Washing' : 'Drying');
+        return t(DOING[s.activity] || (this.kind === 'washer' ? 'Washing' : 'Drying'));
       case 'paused':
-        return 'Paused';
+        return t('Paused');
       case 'finished':
-        return 'Done';
+        return t('Done');
       case 'service': {
         const m = (this.st('machine') ?? '').toLowerCase();
-        return m === 'drain timeout' ? 'Drain timeout' : m === 'commissioning' ? 'Connecting' : m === 'bulk flush' ? 'Flushing the tank' : 'Busy';
+        return m === 'drain timeout' ? t('Drain timeout') : m === 'commissioning' ? t('Connecting') : m === 'bulk flush' ? t('Flushing the tank') : t('Busy');
       }
     }
   }
@@ -547,16 +552,20 @@ export abstract class GeLaundryCard extends ApplianceCard<Role, LaundryConfig> {
   }
 
   protected statusText(): string {
-    if (!this.ent('machine')) return 'Not found';
+    if (!this.ent('machine')) return t('Not found');
     const s = this.laundry();
     const head = this.headline(s);
-    if (this.arming() && this.hasPower()) return `Tap again to start ${this.cycleName(s)?.toLowerCase() ?? `the ${this.noun()}`}`;
-    if (s.phase === 'running' && s.remaining !== undefined) return `${head} · ${minutesText(s.remaining)} left`;
-    if (s.phase === 'paused' && s.remaining !== undefined) return `Paused · ${minutesText(s.remaining)} left`;
-    if (s.phase === 'delay' && s.delay !== undefined && !s.remote) return `Delay start · in ${minutesText(s.delay)}`;
+    if (this.arming() && this.hasPower()) {
+      const cycle = this.cycleName(s)?.toLowerCase();
+      if (cycle) return t('Tap again to start {cycle}', { cycle });
+      return this.kind === 'washer' ? t('Tap again to start the washer') : t('Tap again to start the dryer');
+    }
+    if (s.phase === 'running' && s.remaining !== undefined) return t('{state} · {time} left', { state: head, time: minutesText(s.remaining) });
+    if (s.phase === 'paused' && s.remaining !== undefined) return t('Paused · {time} left', { time: minutesText(s.remaining) });
+    if (s.phase === 'delay' && s.delay !== undefined && !s.remote) return t('Delay start · in {time}', { time: minutesText(s.delay) });
     if (s.unattended !== undefined) {
       const age = Date.now() - s.unattended;
-      return age < 60e3 ? 'Done · just finished' : `Done · waiting ${ageText(age)}`;
+      return age < 60e3 ? t('Done · just finished') : t('Done · waiting {age}', { age: ageText(age) });
     }
     return head;
   }
@@ -584,7 +593,8 @@ export abstract class GeLaundryCard extends ApplianceCard<Role, LaundryConfig> {
   }
 
   protected powerLabel(): string {
-    return this.arming() ? `Tap again to start the ${this.noun()}` : `Start the ${this.noun()}`;
+    if (this.kind === 'washer') return this.arming() ? t('Tap again to start the washer') : t('Start the washer');
+    return this.arming() ? t('Tap again to start the dryer') : t('Start the dryer');
   }
 
   protected togglePower(): void {
@@ -636,36 +646,51 @@ export abstract class GeLaundryCard extends ApplianceCard<Role, LaundryConfig> {
 
   protected alerts(): AlertItem[] {
     if (!this.ent('machine')) return [];
-    const noun = this.noun();
+    const washer = this.kind === 'washer';
     if (!this.has('machine')) {
-      return [{ icon: mdiWifiOff, text: `The ${noun} is offline: SmartHQ can’t reach it, or Home Assistant can’t reach SmartHQ.` }];
+      const text = washer
+        ? t('The washer is offline: SmartHQ can’t reach it, or Home Assistant can’t reach SmartHQ.')
+        : t('The dryer is offline: SmartHQ can’t reach it, or Home Assistant can’t reach SmartHQ.');
+      return [{ icon: mdiWifiOff, text }];
     }
     const s = this.laundry();
     const out: AlertItem[] = [];
     if (this.flag('vent')) {
-      out.push({ icon: mdiTumbleDryerAlert, tone: 'error', text: 'Check Vent: the dryer found its exhaust vent blocked or restricted. Clean the lint filter and check the duct and the outside hood.' });
+      out.push({ icon: mdiTumbleDryerAlert, tone: 'error', text: t('{check_vent}: the dryer found its exhaust vent blocked or restricted. Clean the lint filter and check the duct and the outside hood.', { check_vent: 'Check Vent' }) });
     }
     if ((this.st('machine') ?? '').toLowerCase() === 'drain timeout') {
-      out.push({ icon: mdiWashingMachineAlert, tone: 'error', text: 'Drain timeout: the washer couldn’t pump the water out. Check the drain hose for kinks and clean the pump filter.' });
+      out.push({ icon: mdiWashingMachineAlert, tone: 'error', text: t('Drain timeout: the washer couldn’t pump the water out. Check the drain hose for kinks and clean the pump filter.') });
     }
     if (s.unattended !== undefined) {
       const age = Date.now() - s.unattended;
       const late = age >= this.remindAfter();
-      const what = this.kind === 'washer' ? 'Wet laundry left in the washer for hours starts to smell.' : 'Wrinkles set in as the clothes cool.';
+      const what = washer ? t('Wet laundry left in the washer for hours starts to smell.') : t('Wrinkles set in as the clothes cool.');
+      const at = s.finishedAt ? clockText(this.h, new Date(s.finishedAt), true) : undefined;
+      const when = at ? `${agoText(age)} (${at})` : agoText(age);
+      const waiting = washer
+        ? t('Clothes waiting in the washer: it finished {when} and the door hasn’t opened since.', { when })
+        : t('Clothes waiting in the dryer: it finished {when} and the door hasn’t opened since.', { when });
       out.push({
-        icon: this.kind === 'washer' ? mdiWashingMachineAlert : mdiHanger,
+        icon: washer ? mdiWashingMachineAlert : mdiHanger,
         tone: late ? 'warn' : 'info',
-        text: `Clothes waiting in the ${noun}: it finished ${agoText(age)}${s.finishedAt ? ` (${clockText(this.h, new Date(s.finishedAt), true)})` : ''} and the door hasn’t opened since. ${late ? what : ''}`.trim(),
+        text: late ? `${waiting} ${what}` : waiting,
       });
     }
     if (this.val('dispense_tank')?.toLowerCase() === 'low') {
       const n = this.num('loads_left');
-      out.push({ icon: mdiBottleTonic, tone: 'warn', text: `The SmartDispense tank is low${n !== undefined ? ` (about ${Math.round(n)} loads left)` : ''}: refill it with HE detergent.` });
+      const text =
+        n !== undefined
+          ? tn('The SmartDispense tank is low (about {n} load left): refill it with HE detergent.', 'The SmartDispense tank is low (about {n} loads left): refill it with HE detergent.', Math.round(n))
+          : t('The SmartDispense tank is low: refill it with HE detergent.');
+      out.push({ icon: mdiBottleTonic, tone: 'warn', text });
     }
     if (s.phase === 'delay' && s.remote && this.eid('start')) {
-      out.push({ icon: mdiInformationOutline, tone: 'info', text: `Remote start is on: start the ${noun} here or in the SmartHQ app${this.kind === 'dryer' ? ' (it starts by itself after 24 hours)' : ''}.` });
+      const text = washer
+        ? t('Remote start is on: start the washer here or in the SmartHQ app.')
+        : t('Remote start is on: start the dryer here or in the SmartHQ app (it starts by itself after 24 hours).');
+      out.push({ icon: mdiInformationOutline, tone: 'info', text });
     }
-    if (this.isTrue('sabbath')) out.push({ icon: mdiStarDavid, tone: 'info', text: 'Sabbath mode is on: the display and the sounds stay off.' });
+    if (this.isTrue('sabbath')) out.push({ icon: mdiStarDavid, tone: 'info', text: t('Sabbath mode is on: the display and the sounds stay off.') });
     return out;
   }
 
@@ -675,26 +700,26 @@ export abstract class GeLaundryCard extends ApplianceCard<Role, LaundryConfig> {
     const out: StatItem[] = [];
     // time
     if (s.phase === 'running' || s.phase === 'paused') {
-      out.push({ key: 'left', icon: mdiTimerOutline, label: 'Time left', value: s.remaining !== undefined ? minutesText(s.remaining) : '—', sub: s.remaining !== undefined && s.phase === 'running' ? `ends ${this.at(s.remaining) ?? ''}` : undefined, entity: this.eid('remaining') });
+      out.push({ key: 'left', icon: mdiTimerOutline, label: t('Time left'), value: s.remaining !== undefined ? minutesText(s.remaining) : '—', sub: s.remaining !== undefined && s.phase === 'running' ? t('ends {time}', { time: this.at(s.remaining) ?? '' }) : undefined, entity: this.eid('remaining') });
     } else if (s.phase === 'delay') {
-      out.push({ key: 'left', icon: mdiTimerSand, label: s.remote ? 'Remote start' : 'Starts in', value: s.remote ? 'Ready' : s.delay !== undefined ? minutesText(s.delay) : '—', sub: !s.remote && s.delay !== undefined ? `at ${this.at(s.delay) ?? ''}` : undefined, entity: this.eid('delay') });
+      out.push({ key: 'left', icon: mdiTimerSand, label: s.remote ? t('Remote start') : t('Starts in'), value: s.remote ? t('Ready') : s.delay !== undefined ? minutesText(s.delay) : '—', sub: !s.remote && s.delay !== undefined ? t('at {time}', { time: this.at(s.delay) ?? '' }) : undefined, entity: this.eid('delay') });
     } else if (this.done(s)) {
-      out.push({ key: 'left', icon: mdiTimerOutline, label: 'Finished', value: s.finishedAt ? (clockText(this.h, new Date(s.finishedAt), true) ?? 'Done') : 'Done', sub: s.finishedAt ? agoText(Date.now() - s.finishedAt) : undefined, tone: s.unattended !== undefined && Date.now() - s.unattended >= this.remindAfter() ? 'warn' : undefined, entity: this.eid('end') });
+      out.push({ key: 'left', icon: mdiTimerOutline, label: t('Finished'), value: s.finishedAt ? (clockText(this.h, new Date(s.finishedAt), true) ?? t('Done')) : t('Done'), sub: s.finishedAt ? agoText(Date.now() - s.finishedAt) : undefined, tone: s.unattended !== undefined && Date.now() - s.unattended >= this.remindAfter() ? 'warn' : undefined, entity: this.eid('end') });
     } else {
-      out.push({ key: 'left', icon: mdiTimerOutline, label: 'Cycle time', value: s.phase !== 'off' && s.remaining ? minutesText(s.remaining) : '—', entity: this.eid('remaining') });
+      out.push({ key: 'left', icon: mdiTimerOutline, label: t('Cycle time'), value: s.phase !== 'off' && s.remaining ? minutesText(s.remaining) : '—', entity: this.eid('remaining') });
     }
     // cycle
     const cyc = this.cycleName(s);
     const sub = this.val('sub');
-    out.push({ key: 'cycle', icon: this.kind === 'washer' ? mdiWashingMachine : mdiTumbleDryer, label: 'Cycle', value: cyc ?? '—', sub: sub && (s.phase === 'running' || s.phase === 'paused') ? sentenceCase(sub) : undefined, entity: this.eid('cycle') });
+    out.push({ key: 'cycle', icon: this.kind === 'washer' ? mdiWashingMachine : mdiTumbleDryer, label: t('Cycle'), value: cyc ?? '—', sub: sub && (s.phase === 'running' || s.phase === 'paused') ? sentenceCase(sub) : undefined, entity: this.eid('cycle') });
     // door
     if (this.ent('door')) {
       out.push({
         key: 'door',
         icon: s.locked ? mdiDoorClosedLock : s.open ? mdiDoorOpen : mdiDoorClosed,
-        label: 'Door',
-        value: !this.has('door') ? '—' : s.open ? 'Open' : s.locked ? 'Locked' : 'Closed',
-        sub: s.unattended !== undefined ? 'clothes inside' : s.open && s.loaded && this.done(s) ? 'unloading' : undefined,
+        label: t('Door'),
+        value: !this.has('door') ? '—' : s.open ? tx('state', 'Open') : s.locked ? t('Locked') : t('Closed'),
+        sub: s.unattended !== undefined ? t('clothes inside') : s.open && s.loaded && this.done(s) ? t('unloading') : undefined,
         tone: s.unattended !== undefined && Date.now() - s.unattended >= this.remindAfter() ? 'warn' : undefined,
         entity: this.eid('door'),
       });
@@ -705,19 +730,19 @@ export abstract class GeLaundryCard extends ApplianceCard<Role, LaundryConfig> {
       const low = this.val('dispense_tank')?.toLowerCase() === 'low';
       if (n !== undefined || this.ent('tank')) {
         const pct = this.num('tank');
-        out.push({ key: 'detergent', icon: mdiBottleTonic, label: 'Detergent', value: n !== undefined ? `${Math.round(n)} loads` : pct !== undefined ? `${Math.round(pct)} %` : '—', sub: low ? 'tank low' : pct !== undefined && n !== undefined ? `tank ${Math.round(pct)} %` : undefined, tone: low ? 'warn' : undefined, entity: this.eid('loads_left') ?? this.eid('tank') });
+        out.push({ key: 'detergent', icon: mdiBottleTonic, label: t('Detergent'), value: n !== undefined ? tn('{n} load', '{n} loads', Math.round(n)) : pct !== undefined ? `${Math.round(pct)} %` : '—', sub: low ? t('tank low') : pct !== undefined && n !== undefined ? t('tank {pct} %', { pct: Math.round(pct) }) : undefined, tone: low ? 'warn' : undefined, entity: this.eid('loads_left') ?? this.eid('tank') });
       } else {
         const temp = this.val('wash_temp');
         const spin = this.val('spin');
-        if (temp || spin) out.push({ key: 'opts', icon: mdiTshirtCrewOutline, label: temp ? 'Wash' : 'Spin', value: temp ?? spin ?? '—', sub: temp && spin ? `${spin.toLowerCase()} spin` : undefined, entity: this.eid(temp ? 'wash_temp' : 'spin') });
+        if (temp || spin) out.push({ key: 'opts', icon: mdiTshirtCrewOutline, label: temp ? t('Wash') : t('Spin'), value: temp ?? spin ?? '—', sub: temp && spin ? t('{speed} spin', { speed: spin.toLowerCase() }) : undefined, entity: this.eid(temp ? 'wash_temp' : 'spin') });
       }
     } else {
       const dry = this.val('dryness_new') ?? this.val('dryness');
       const temp = this.val('dry_temp_new') ?? this.val('dry_temp');
       if (this.ent('sheets') && this.has('sheets')) {
-        out.push({ key: 'sheets', icon: mdiTrayFull, label: 'Dryer sheets', value: `${this.fmt(this.num('sheets'))}`, unit: 'sheets', entity: this.eid('sheets') });
+        out.push({ key: 'sheets', icon: mdiTrayFull, label: t('Dryer sheets'), value: `${this.fmt(this.num('sheets'))}`, unit: tn('sheet', 'sheets', this.num('sheets') ?? 0), entity: this.eid('sheets') });
       } else if (dry || temp) {
-        out.push({ key: 'opts', icon: mdiTshirtCrewOutline, label: dry ? 'Dryness' : 'Heat', value: dry ?? temp ?? '—', sub: dry && temp ? `${temp.toLowerCase()} heat` : undefined, entity: this.eid(this.ent('dryness_new') ? 'dryness_new' : 'dryness') });
+        out.push({ key: 'opts', icon: mdiTshirtCrewOutline, label: dry ? t('Dryness') : t('Heat'), value: dry ?? temp ?? '—', sub: dry && temp ? t('{level} heat', { level: temp.toLowerCase() }) : undefined, entity: this.eid(this.ent('dryness_new') ? 'dryness_new' : 'dryness') });
       }
     }
     return out;
@@ -742,8 +767,8 @@ export abstract class GeLaundryCard extends ApplianceCard<Role, LaundryConfig> {
     const time = (secs: number) => {
       const m = Math.ceil(secs / 60);
       return m >= 60
-        ? html`<div class="big">${Math.floor(m / 60)}<span class="u">h</span> ${String(m % 60).padStart(2, '0')}<span class="u">min</span></div>`
-        : html`<div class="big">${m}<span class="u">min</span></div>`;
+        ? html`<div class="big">${Math.floor(m / 60)}<span class="u">${t('h')}</span> ${String(m % 60).padStart(2, '0')}<span class="u">${t('min')}</span></div>`
+        : html`<div class="big">${m}<span class="u">${t('min')}</span></div>`;
     };
     const used = this.usage(now);
     const use = (text: string) => html`<div class="use">${text}</div>`;
@@ -751,38 +776,38 @@ export abstract class GeLaundryCard extends ApplianceCard<Role, LaundryConfig> {
     // after a cycle the load's shown as it was left, whether the machine's still on Finished or has switched itself off
     switch (this.done(s) ? 'finished' : s.phase) {
       case 'none':
-        body = html`${big('Offline', true)}<div class="cap">${this.model()}</div>`;
+        body = html`${big(t('Offline'), true)}<div class="cap">${this.model()}</div>`;
         break;
       case 'off':
-        body = html`${big('Off', true)}<div class="cap">${this.model()}</div>`;
+        body = html`${big(t('Off'), true)}<div class="cap">${this.model()}</div>`;
         break;
       case 'standby':
-        body = html`${s.remaining ? time(s.remaining) : big('Ready')}
+        body = html`${s.remaining ? time(s.remaining) : big(t('Ready'))}
           ${cyc ? html`<div class="ttl">${cyc}</div>` : nothing}
-          <div class="cap">${s.remaining ? 'Ready to start' : this.model()}</div>`;
+          <div class="cap">${s.remaining ? t('Ready to start') : this.model()}</div>`;
         break;
       case 'delay':
-        body = html`${s.remote ? big('Ready') : s.delay !== undefined ? time(s.delay) : big('Delay')}
+        body = html`${s.remote ? big(t('Ready')) : s.delay !== undefined ? time(s.delay) : big(t('Delay'))}
           ${cyc ? html`<div class="ttl">${cyc}</div>` : nothing}
-          <div class="cap2">${s.remote ? 'Remote start on' : `Starts at ${this.at(s.delay ?? 0) ?? '—'}`}</div>`;
+          <div class="cap2">${s.remote ? t('Remote start on') : t('Starts at {time}', { time: this.at(s.delay ?? 0) ?? '—' })}</div>`;
         break;
       case 'running': {
         const left = s.remaining;
         const total = this.total;
         body = html`${left !== undefined ? time(left) : big(head)}
           ${cyc ? html`<div class="ttl">${cyc}</div>` : nothing}
-          <div class="cap2">${head}${left !== undefined ? ` · ends ${this.at(left) ?? ''}` : ''}</div>
+          <div class="cap2">${head}${left !== undefined ? ` · ${t('ends {time}', { time: this.at(left) ?? '' })}` : ''}</div>
           ${left !== undefined && total && total > left
             ? html`<span class="prog" role="presentation"><i style="width:${Math.max(2, 100 * (1 - left / total)).toFixed(1)}%"></i></span>`
             : nothing}
-          ${used ? use(`${used} so far`) : nothing}`;
+          ${used ? use(t('{used} so far', { used })) : nothing}`;
         break;
       }
       case 'paused':
-        body = html`${big('Paused', true)}
+        body = html`${big(t('Paused'), true)}
           ${cyc ? html`<div class="ttl">${cyc}</div>` : nothing}
-          ${s.remaining !== undefined ? html`<div class="cap2">${minutesText(s.remaining)} left</div>` : nothing}
-          ${used ? use(`${used} so far`) : nothing}`;
+          ${s.remaining !== undefined ? html`<div class="cap2">${t('{time} left', { time: minutesText(s.remaining) })}</div>` : nothing}
+          ${used ? use(t('{used} so far', { used })) : nothing}`;
         break;
       case 'finished': {
         const age = s.finishedAt !== undefined ? now - s.finishedAt : undefined;
@@ -792,18 +817,18 @@ export abstract class GeLaundryCard extends ApplianceCard<Role, LaundryConfig> {
           <div class="cap2 ${late ? 'warn' : ''}">
             ${s.unattended !== undefined
               ? now - s.unattended < 60e3
-                ? 'Clothes waiting'
-                : `Clothes waiting · ${ageText(now - s.unattended)}`
+                ? t('Clothes waiting')
+                : t('Clothes waiting · {age}', { age: ageText(now - s.unattended) })
               : s.open && s.loaded
-                ? 'Door open · unloading'
+                ? t('Door open · unloading')
                 : age !== undefined
                   ? agoText(age)
                   : ''}
           </div>
           ${s.activity === 'care'
-            ? html`<div class="cap2">${this.kind === 'washer' ? 'Tumble Care' : 'Wrinkle Care'} tumbling</div>`
+            ? html`<div class="cap2">${t('{feature} tumbling', { feature: this.kind === 'washer' ? 'Tumble Care' : 'Wrinkle Care' })}</div>`
             : used
-              ? use(`Used ${used}`)
+              ? use(t('Used {used}', { used }))
               : nothing}`;
         break;
       }
@@ -816,7 +841,7 @@ export abstract class GeLaundryCard extends ApplianceCard<Role, LaundryConfig> {
 
   private model(): string {
     const d = this.device();
-    return d?.model ? `GE ${String(d.model).trim()}` : this.kind === 'washer' ? 'GE washer' : 'GE dryer';
+    return d?.model ? `GE ${String(d.model).trim()}` : this.kind === 'washer' ? t('GE washer') : t('GE dryer');
   }
 
   /** Tapping the machine: its state's history. */
@@ -896,26 +921,35 @@ export abstract class GeLaundryCard extends ApplianceCard<Role, LaundryConfig> {
     const sabbath = this.eid('sabbath') ? this.pending('sabbath', this.isTrue('sabbath')) : undefined;
     const starting = this.pending('start', false);
     const armed = this.arming() && !starting;
-    const what = this.cycleName(s)?.toLowerCase() ?? 'the cycle';
+    const cycle = this.cycleName(s)?.toLowerCase();
+    const go = starting
+      ? t('Starting…')
+      : armed
+        ? cycle
+          ? t('Tap again to start {cycle}', { cycle })
+          : t('Tap again to start the cycle')
+        : cycle
+          ? t('Start {cycle}', { cycle })
+          : t('Start the cycle');
     return html`${this.canStart() && s.phase !== 'running'
         ? html`<div class="startbar">
             <button class="go ${armed ? 'confirm' : ''}" ?disabled=${starting} @click=${() => this.confirmStart()}>
-              ${icon(armed ? mdiCheck : mdiPlay)}${starting ? 'Starting…' : armed ? `Tap again to start ${what}` : `Start ${what}`}
+              ${icon(armed ? mdiCheck : mdiPlay)}${go}
             </button>
-            <span class="what">Remote start is on</span>
+            <span class="what">${t('Remote start is on')}</span>
           </div>`
         : nothing}
       <div class="chips">
         ${sabbath !== undefined
           ? html`<button class="chip ${sabbath ? 'on' : ''}" aria-pressed=${sabbath ? 'true' : 'false'} ?disabled=${!this.has('sabbath')} @click=${() => this.toggleSabbath()}>
-              ${icon(mdiStarDavid)}Sabbath<span class="state">${sabbath ? 'on' : 'off'}</span>
+              ${icon(mdiStarDavid)}${t('Sabbath')}<span class="state">${sabbath ? t('on') : t('off')}</span>
             </button>`
           : nothing}
         <button class="chip ${this.menu === 'details' ? 'on' : ''}" aria-expanded=${this.menu === 'details' ? 'true' : 'false'}
           @click=${() => {
             this.menu = this.menu === 'details' ? undefined : 'details';
             this.requestUpdate();
-          }}>${icon(mdiInformationOutline)}Details</button>
+          }}>${icon(mdiInformationOutline)}${t('Details')}</button>
       </div>
       ${this.menu === 'details' ? this.renderDetails(s) : nothing}`;
   }
@@ -925,12 +959,12 @@ export abstract class GeLaundryCard extends ApplianceCard<Role, LaundryConfig> {
     const e = this.ent(role);
     if (!e) return undefined;
     let v: string;
-    if (!isAvailable(e)) v = 'Unavailable';
+    if (!isAvailable(e)) v = t('Unavailable');
     else if (fmt) v = fmt(e);
     else {
       const unit = e.attributes.unit_of_measurement as string | undefined;
       const n = Number(e.state);
-      v = unit && Number.isFinite(n) ? `${this.fmt(n, Math.abs(n) < 10 && n % 1 ? 1 : 0)} ${unit}` : e.entity_id.startsWith('binary_sensor.') ? (e.state === 'on' ? 'On' : 'Off') : e.state;
+      v = unit && Number.isFinite(n) ? `${this.fmt(n, Math.abs(n) < 10 && n % 1 ? 1 : 0)} ${unit}` : e.entity_id.startsWith('binary_sensor.') ? (e.state === 'on' ? t('On') : t('Off')) : e.state;
     }
     return { k, v, id: e.entity_id };
   }
@@ -938,86 +972,94 @@ export abstract class GeLaundryCard extends ApplianceCard<Role, LaundryConfig> {
   private renderDetails(s: LaundryState): TemplateResult {
     const yes = (on: string, off: string) => (e: HassEntity) => (e.state === 'on' ? on : off);
     const time = (e: HassEntity) => {
-      const t = seconds(e.state, e.attributes.unit_of_measurement as string | undefined);
-      return t === undefined ? e.state : t ? minutesText(t) : 'None';
+      const secs = seconds(e.state, e.attributes.unit_of_measurement as string | undefined);
+      return secs === undefined ? e.state : secs ? minutesText(secs) : t('None');
     };
     const pick = (xs: Array<Fact | undefined>) => xs.filter((x): x is Fact => !!x);
+    const on = yes(t('On'), t('Off'));
     const cycle = pick([
-      this.fact('machine', 'Machine state'),
-      this.fact('cycle', 'Cycle'),
-      this.fact('sub', 'Sub-cycle'),
-      this.fact('remaining', 'Time remaining', time),
-      this.fact('delay', 'Delay remaining', time),
-      this.fact('end', 'End of cycle', yes('Yes', 'No')),
+      this.fact('machine', t('Machine state')),
+      this.fact('cycle', t('Cycle')),
+      this.fact('sub', t('Sub-cycle')),
+      this.fact('remaining', t('Time remaining'), time),
+      this.fact('delay', t('Delay remaining'), time),
+      this.fact('end', t('End of cycle'), yes(t('Yes'), t('No'))),
     ]);
     const options =
       this.kind === 'washer'
         ? pick([
-            this.fact('soil', 'Soil'),
-            this.fact('wash_temp', 'Wash temp'),
-            this.fact('spin', 'Spin'),
-            this.fact('rinse', 'Rinse'),
-            this.fact('timesaver', 'Time Saver', yes('On', 'Off')),
-            this.fact('powersteam', 'Power Steam', yes('On', 'Off')),
-            this.fact('prewash', 'PreWash', yes('On', 'Off')),
-            this.fact('tumblecare', 'Tumble Care', yes('On', 'Off')),
+            this.fact('soil', t('Soil')),
+            this.fact('wash_temp', t('Wash temp')),
+            this.fact('spin', t('Spin')),
+            this.fact('rinse', t('Rinse')),
+            this.fact('timesaver', 'Time Saver', on),
+            this.fact('powersteam', 'Power Steam', on),
+            this.fact('prewash', 'PreWash', on),
+            this.fact('tumblecare', 'Tumble Care', on),
           ])
         : pick([
-            this.fact('dryness_new', 'Dryness') ?? this.fact('dryness', 'Dryness'),
-            this.ent('dryness_new') && this.ent('dryness') ? this.fact('dryness', 'Dryness (older)') : undefined,
-            this.fact('dry_temp_new', 'Temperature') ?? this.fact('dry_temp', 'Temperature'),
-            this.ent('dry_temp_new') && this.ent('dry_temp') ? this.fact('dry_temp', 'Temperature (older)') : undefined,
+            this.fact('dryness_new', t('Dryness')) ?? this.fact('dryness', t('Dryness')),
+            this.ent('dryness_new') && this.ent('dryness') ? this.fact('dryness', t('Dryness (older)')) : undefined,
+            this.fact('dry_temp_new', t('Temperature')) ?? this.fact('dry_temp', t('Temperature')),
+            this.ent('dry_temp_new') && this.ent('dry_temp') ? this.fact('dry_temp', t('Temperature (older)')) : undefined,
             this.fact('wrinkle', 'Wrinkle Care'),
-            this.fact('tumble', 'Tumble status'),
+            this.fact('tumble', t('Tumble status')),
             this.fact('ecodry', 'ecoDry'),
-            this.fact('level_disabled', 'Level sensor', yes('Disabled', 'Enabled')),
-            this.fact('washerlink', 'Washer Link', yes('On', 'Off')),
+            this.fact('level_disabled', t('Level sensor'), yes(t('Disabled'), t('Enabled'))),
+            this.fact('washerlink', 'Washer Link', on),
           ]);
     const supplies =
       this.kind === 'washer'
         ? pick([
-            this.fact('loads_left', 'Loads left'),
-            this.fact('dispense_tank', 'SmartDispense tank'),
-            this.fact('tank', 'Bulk tank'),
-            this.fact('tank_selected', 'Tank selected'),
+            this.fact('loads_left', t('Loads left')),
+            this.fact('dispense_tank', t('SmartDispense tank')),
+            this.fact('tank', t('Bulk tank')),
+            this.fact('tank_selected', t('Tank selected')),
           ])
-        : pick([this.fact('sheets', 'Dryer sheets'), this.fact('sheet_config', 'Sheets a load')]);
+        : pick([this.fact('sheets', t('Dryer sheets')), this.fact('sheet_config', t('Sheets a load'))]);
     const machine = pick([
-      this.fact('door', 'Door', yes('Open', 'Closed')),
-      this.fact('lock', 'Door lock', yes('Locked', 'Unlocked')),
-      this.fact('remote', 'Remote start', yes('Enabled', 'Off')),
-      this.fact('vent', 'Vent', yes('Blocked', 'OK')),
-      this.fact('sabbath', 'Sabbath mode', yes('On', 'Off')),
-      this.fact('clock', 'Clock'),
+      this.fact('door', t('Door'), yes(tx('state', 'Open'), t('Closed'))),
+      this.fact('lock', t('Door lock'), yes(t('Locked'), t('Unlocked'))),
+      this.fact('remote', t('Remote start'), yes(t('Enabled'), t('Off'))),
+      this.fact('vent', t('Vent'), yes(t('Blocked'), t('OK'))),
+      this.fact('sabbath', t('Sabbath mode'), on),
+      this.fact('clock', t('Clock')),
     ]);
     // what the run under way has used, or the last one (from the history)
     const used = this.usage();
     const use = pick([
-      used ? { k: s.phase === 'running' || s.phase === 'paused' ? 'This cycle' : 'Last cycle', v: used } : undefined,
-      this.fact('power', 'Power'),
-      this.fact('energy', 'Energy'),
-      this.fact('energy_wh', 'Energy'),
-      this.fact('hot_water', 'Hot water'),
-      this.fact('cold_water', 'Cold water'),
-      this.fact('gas', 'Gas'),
-      this.fact('gas_type', 'Gas type'),
-      this.fact('demand', 'Demand response'),
+      used ? { k: s.phase === 'running' || s.phase === 'paused' ? t('This cycle') : t('Last cycle'), v: used } : undefined,
+      this.fact('power', t('Power')),
+      this.fact('energy', t('Energy')),
+      this.fact('energy_wh', t('Energy')),
+      this.fact('hot_water', t('Hot water')),
+      this.fact('cold_water', t('Cold water')),
+      this.fact('gas', t('Gas')),
+      this.fact('gas_type', t('Gas type')),
+      this.fact('demand', t('Demand response')),
     ]);
     const dev = this.device();
     const ids: Fact[] = [];
-    if (dev?.model) ids.push({ k: 'Model', v: String(dev.model).trim() });
-    ids.push({ k: 'Finish', v: this.finish().name });
-    if (dev?.serial_number) ids.push({ k: 'Serial number', v: dev.serial_number });
-    if (dev?.sw_version) ids.push({ k: 'Software', v: dev.sw_version });
+    if (dev?.model) ids.push({ k: t('Model'), v: String(dev.model).trim() });
+    ids.push({ k: t('Finish'), v: t(this.finish().name) });
+    if (dev?.serial_number) ids.push({ k: t('Serial number'), v: dev.serial_number });
+    if (dev?.sw_version) ids.push({ k: t('Software'), v: dev.sw_version });
     const open = (id: string) => this.moreInfo(id);
     return html`<div class="menu">
-      ${factsRow(cycle, open, 'Cycle')} ${factsRow(options, open, 'Options')}
-      ${factsRow(supplies, open, this.kind === 'washer' ? 'SmartDispense' : 'Dryer sheets')} ${factsRow(machine, open, this.kind === 'washer' ? 'Washer' : 'Dryer')}
-      ${factsRow(use, open, 'Use')} ${factsRow(ids, undefined, 'Appliance', true)}
+      ${factsRow(cycle, open, t('Cycle'))} ${factsRow(options, open, t('Options'))}
+      ${factsRow(supplies, open, this.kind === 'washer' ? 'SmartDispense' : t('Dryer sheets'))} ${factsRow(machine, open, this.kind === 'washer' ? t('Washer') : t('Dryer'))}
+      ${factsRow(use, open, t('Use'))} ${factsRow(ids, undefined, t('Appliance'), true)}
       <div class="hint">
-        Cycles and options are picked on the ${this.noun()} or in the SmartHQ app; GE Home shows them here. ${s.phase === 'delay' && s.remote
+        ${this.kind === 'washer'
+          ? t('Cycles and options are picked on the washer or in the SmartHQ app; GE Home shows them here.')
+          : t('Cycles and options are picked on the dryer or in the SmartHQ app; GE Home shows them here.')}
+        ${s.phase === 'delay' && s.remote
           ? ''
-          : `To start it from here, turn on remote start: press Delay ${this.kind === 'washer' ? 'Wash' : 'Dry'} until the display shows AP, then press Start.`}
+          : t('To start it from here, turn on remote start: press {delay} until the display shows {ap}, then press {start}.', {
+              delay: this.kind === 'washer' ? 'Delay Wash' : 'Delay Dry',
+              ap: 'AP',
+              start: 'Start',
+            })}
       </div>
     </div>`;
   }
@@ -1035,7 +1077,7 @@ export abstract class GeLaundryCard extends ApplianceCard<Role, LaundryConfig> {
 
 export class GeWasherCard extends GeLaundryCard {
   protected readonly kind = 'washer' as const;
-  protected readonly defaultName = 'GE Washer';
+  protected readonly defaultName = msg('GE Washer');
 
   protected demoFixture() {
     return washerFixture();
@@ -1052,7 +1094,7 @@ export class GeWasherCard extends GeLaundryCard {
 
 export class GeDryerCard extends GeLaundryCard {
   protected readonly kind = 'dryer' as const;
-  protected readonly defaultName = 'GE Dryer';
+  protected readonly defaultName = msg('GE Dryer');
 
   protected demoFixture() {
     return dryerFixture();

@@ -32,6 +32,7 @@ import {
 } from './lcd';
 import { VB, applyLcd, dotPixels, renderScale, type ScaleFinish } from './render';
 import { withingsFixture } from './fixture';
+import { msg, t } from '../../i18n';
 
 type Role =
   | 'fat_ratio'
@@ -110,6 +111,13 @@ interface WeighIn {
   precise: boolean;
 }
 
+/** When a weigh-in was: today, yesterday or this week at a time, or further back a date. */
+type When =
+  | { kind: 'today'; time: string }
+  | { kind: 'yesterday'; time: string }
+  | { kind: 'weekday'; day: string; time: string }
+  | { kind: 'date'; date: string };
+
 interface Sequence {
   t0: number;
   seed: number;
@@ -156,12 +164,19 @@ export class WithingsBodyPlusCard extends ApplianceCard<Role, WithingsConfig> {
       :host {
         --aa-accent: #3f63d6;
       }
+      .hero.weigh {
+        max-width: 31%;
+      }
+      /* the scale's left edge is at 32.6 % of the stage: a translation, longer than the English, wraps before it */
+      .hero.weigh:not(:lang(en)) {
+        max-width: calc(32% - 20px);
+      }
     `,
   ];
 
   protected readonly primaryRole = 'weight' as const;
   protected readonly viewBox = VB;
-  protected readonly defaultName = 'Withings Body+';
+  protected readonly defaultName = msg('Withings Body+');
   protected readonly roleSpecs: RoleSpecs<Role> = {
     // Keyed measurement sensors first, so the weight role can't take one of them.
     fat_ratio: { ...ACCOUNT_SENSOR(['fat_ratio'], /fat_ratio$/), units: ['%'] },
@@ -423,7 +438,7 @@ export class WithingsBodyPlusCard extends ApplianceCard<Role, WithingsConfig> {
     return { at: h[h.length - 1], prev: h[h.length - 2] };
   }
 
-  private whenText(w: WeighIn): string {
+  private when(w: WeighIn): When {
     const lang = this.h?.locale?.language || undefined;
     const d = new Date(w.t);
     const d0 = new Date(w.t);
@@ -439,14 +454,35 @@ export class WithingsBodyPlusCard extends ApplianceCard<Role, WithingsConfig> {
       time = `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
     }
     time = time.replace(/\s/g, NBSP);
-    if (days <= 0) return `Today, ${time}`;
-    if (days === 1) return `Yesterday, ${time}`;
+    if (days <= 0) return { kind: 'today', time };
+    if (days === 1) return { kind: 'yesterday', time };
     try {
-      if (days < 7) return `${d.toLocaleDateString(lang, { weekday: 'long' })}, ${time}`;
-      return d.toLocaleDateString(lang, { day: 'numeric', month: 'short', year: days > 300 ? 'numeric' : undefined });
+      if (days < 7) return { kind: 'weekday', day: d.toLocaleDateString(lang, { weekday: 'long' }), time };
+      return { kind: 'date', date: d.toLocaleDateString(lang, { day: 'numeric', month: 'short', year: days > 300 ? 'numeric' : undefined }) };
     } catch {
-      return d.toDateString();
+      return { kind: 'date', date: d.toDateString() };
     }
+  }
+
+  /** "Today, 7:30 AM", "Monday, 7:30 AM" or "Mar 3". */
+  private whenText(w: WeighIn): string {
+    const x = this.when(w);
+    if (x.kind === 'today') return t('Today, {time}', { time: x.time });
+    if (x.kind === 'yesterday') return t('Yesterday, {time}', { time: x.time });
+    return x.kind === 'weekday' ? t('{day}, {time}', { day: x.day, time: x.time }) : x.date;
+  }
+
+  /** "Weighed today, 7:30 AM"; "Updated …" when the time may only be Home Assistant's last restart. */
+  private weighedText(w: WeighIn, verified: boolean): string {
+    const x = this.when(w);
+    if (verified) {
+      if (x.kind === 'today') return t('Weighed today, {time}', { time: x.time });
+      if (x.kind === 'yesterday') return t('Weighed yesterday, {time}', { time: x.time });
+      return x.kind === 'weekday' ? t('Weighed {day}, {time}', { day: x.day, time: x.time }) : t('Weighed {date}', { date: x.date });
+    }
+    if (x.kind === 'today') return t('Updated today, {time}', { time: x.time });
+    if (x.kind === 'yesterday') return t('Updated yesterday, {time}', { time: x.time });
+    return x.kind === 'weekday' ? t('Updated {day}, {time}', { day: x.day, time: x.time }) : t('Updated {date}', { date: x.date });
   }
 
   private signed(n: number, digits = 1): string {
@@ -856,23 +892,22 @@ export class WithingsBodyPlusCard extends ApplianceCard<Role, WithingsConfig> {
 
   protected statusText(): string {
     const e = this.ent('weight');
-    if (!e) return 'Not found';
-    if (e.state === 'unavailable') return 'Withings unavailable';
-    if (e.state === 'unknown') return 'No recent weigh-in';
-    if (this.seq) return this.seq.replay ? 'Replaying the last weigh-in' : 'New weigh-in';
+    if (!e) return t('Not found');
+    if (e.state === 'unavailable') return t('Withings unavailable');
+    if (e.state === 'unknown') return t('No recent weigh-in');
+    if (this.seq) return this.seq.replay ? t('Replaying the last weigh-in') : t('New weigh-in');
     const { at } = this.latest();
     // Without statistics or a weigh-in seen live, last_changed may just be HA's last restart.
     const verified = !!this.levels?.length || this.session.length > 0;
-    const when = at ? this.whenText(at).replace(/^(Today|Yesterday)/, (m) => m.toLowerCase()) : '';
-    const parts = [at ? `${verified ? 'Weighed' : 'Updated'} ${when}` : 'Waiting for a weigh-in'];
-    if (this.batteryLow()) parts.push('battery low');
+    const parts = [at ? this.weighedText(at, verified) : t('Waiting for a weigh-in')];
+    if (this.batteryLow()) parts.push(t('battery low'));
     return parts.join(' · ');
   }
 
   protected alerts(): AlertItem[] {
     const out: AlertItem[] = [];
-    if (this.batteryLow()) out.push({ icon: mdiBatteryAlertVariantOutline, text: 'The scale’s batteries are low. Replace the four AAA cells soon.' });
-    if (this.st('weight') === 'unknown') out.push({ tone: 'info', text: 'No weigh-in in the last 14 days, so Withings reports no weight.' });
+    if (this.batteryLow()) out.push({ icon: mdiBatteryAlertVariantOutline, text: t('The scale’s batteries are low. Replace the four AAA cells soon.') });
+    if (this.st('weight') === 'unknown') out.push({ tone: 'info', text: t('No weigh-in in the last 14 days, so Withings reports no weight.') });
     return out;
   }
 
@@ -883,22 +918,22 @@ export class WithingsBodyPlusCard extends ApplianceCard<Role, WithingsConfig> {
     const fat = this.fatPct();
     if (fat !== undefined) {
       const fm = this.mass('fat_mass');
-      items.push({ key: 'fat', icon: mdiPercentOutline, label: 'Body fat', value: this.fmt(fat, 1), unit: '%', sub: fm !== undefined ? `${this.fmt(fm, 1)} ${mu} fat mass` : undefined, entity: this.eid('fat_ratio') ?? this.eid('fat_mass') });
+      items.push({ key: 'fat', icon: mdiPercentOutline, label: t('Body fat'), value: this.fmt(fat, 1), unit: '%', sub: fm !== undefined ? t('{mass} {unit} fat mass', { mass: this.fmt(fm, 1), unit: mu }) : undefined, entity: this.eid('fat_ratio') ?? this.eid('fat_mass') });
     }
     const muscle = this.mass('muscle_mass');
     if (muscle !== undefined) {
-      items.push({ key: 'muscle', icon: mdiArmFlexOutline, label: 'Muscle', value: this.fmt(muscle, 1), unit: mu, sub: w ? `${this.fmt((muscle / w) * 100, 0)} % of weight` : undefined, entity: this.eid('muscle_mass') });
+      items.push({ key: 'muscle', icon: mdiArmFlexOutline, label: t('Muscle'), value: this.fmt(muscle, 1), unit: mu, sub: w ? t('{pct} % of weight', { pct: this.fmt((muscle / w) * 100, 0) }) : undefined, entity: this.eid('muscle_mass') });
     }
     const water = this.waterPct();
     if (water !== undefined) {
-      items.push({ key: 'water', icon: mdiWaterPercent, label: 'Water', value: this.fmt(water, 1), unit: '%', sub: `${this.fmt(this.mass('hydration'), 1)} ${mu}`, entity: this.eid('hydration') });
+      items.push({ key: 'water', icon: mdiWaterPercent, label: t('Water'), value: this.fmt(water, 1), unit: '%', sub: `${this.fmt(this.mass('hydration'), 1)} ${mu}`, entity: this.eid('hydration') });
     }
     const bone = this.mass('bone_mass');
-    if (bone !== undefined) items.push({ key: 'bone', icon: mdiBone, label: 'Bone', value: this.fmt(bone, 1), unit: mu, entity: this.eid('bone_mass') });
+    if (bone !== undefined) items.push({ key: 'bone', icon: mdiBone, label: t('Bone'), value: this.fmt(bone, 1), unit: mu, entity: this.eid('bone_mass') });
     const bmi = this.bmi();
     if (bmi !== undefined) {
       const hm = (this.num('height') ?? 0) * (LENGTH[this.unitOf('height') ?? 'm'] ?? 1);
-      items.push({ key: 'bmi', icon: mdiHumanMaleHeightVariant, label: 'BMI', value: this.fmt(bmi, 1), sub: `Height ${this.fmt(hm, 2)} m`, entity: this.eid('height') });
+      items.push({ key: 'bmi', icon: mdiHumanMaleHeightVariant, label: t('BMI'), value: this.fmt(bmi, 1), sub: t('Height {height} m', { height: this.fmt(hm, 2) }), entity: this.eid('height') });
     }
     const goal = this.mass('weight_goal');
     if (goal !== undefined && items.length < 6) {
@@ -906,16 +941,23 @@ export class WithingsBodyPlusCard extends ApplianceCard<Role, WithingsConfig> {
       items.push({
         key: 'goal',
         icon: mdiTarget,
-        label: 'Goal',
+        label: t('Goal'),
         value: this.fmt(goal, 1),
         unit: mu,
-        sub: left === undefined ? undefined : Math.abs(left) < 0.05 ? 'Reached' : `${this.fmt(Math.abs(left), 1)} ${mu} to ${left > 0 ? 'lose' : 'gain'}`,
+        sub:
+          left === undefined
+            ? undefined
+            : Math.abs(left) < 0.05
+              ? t('Reached')
+              : left > 0
+                ? t('{mass} {unit} to lose', { mass: this.fmt(Math.abs(left), 1), unit: mu })
+                : t('{mass} {unit} to gain', { mass: this.fmt(Math.abs(left), 1), unit: mu }),
         entity: this.eid('weight_goal'),
       });
     }
     const steps = this.num('steps');
     if (steps !== undefined && items.length < 6) {
-      items.push({ key: 'steps', icon: mdiShoePrint, label: 'Steps today', value: this.fmt(steps, 0), sub: `Goal ${this.fmt(this.stepGoal(), 0)}`, entity: this.eid('steps') });
+      items.push({ key: 'steps', icon: mdiShoePrint, label: t('Steps today'), value: this.fmt(steps, 0), sub: t('Goal {steps}', { steps: this.fmt(this.stepGoal(), 0) }), entity: this.eid('steps') });
     }
     return items;
   }
@@ -933,11 +975,11 @@ export class WithingsBodyPlusCard extends ApplianceCard<Role, WithingsConfig> {
     const w = this.weight();
     const { at, prev } = this.latest();
     const delta = w !== undefined && prev ? w - prev.v : undefined;
-    return html`<div class="hero left" style="max-width:31%">
+    return html`<div class="hero left weigh">
       <div class="big">${w !== undefined ? html`${this.fmt(w, 1)}<span class="u">${this.massUnit()}</span>` : '—'}</div>
       ${at && w !== undefined ? html`<div class="cap">${this.whenText(at)}</div>` : nothing}
       ${delta !== undefined
-        ? html`<div class="cap2">${Math.abs(delta) < 0.05 ? 'Same as last time' : `${this.signed(delta)} ${this.massUnit()} since last`}</div>`
+        ? html`<div class="cap2">${Math.abs(delta) < 0.05 ? t('Same as last time') : t('{delta} {unit} since last', { delta: this.signed(delta), unit: this.massUnit() })}</div>`
         : nothing}
     </div>`;
   }

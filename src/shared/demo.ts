@@ -53,6 +53,8 @@ export class DemoHass {
   devices: Record<string, DeviceRegistryEntry> = {};
   services: Record<string, Record<string, unknown>> = {};
   darkMode = false;
+  /** The simulated user's language: the browser's, unless the demo page picks one. */
+  language = (typeof navigator !== 'undefined' && navigator.language) || 'en-US';
   private fixtures: DemoFixture[] = [];
   private owners = new Map<string, DemoFixture>();
   private listeners = new Set<Listener>();
@@ -149,6 +151,12 @@ export class DemoHass {
     this.queueEmit();
   }
 
+  setLanguage(language: string): void {
+    this.language = language;
+    this.snap = undefined;
+    this.queueEmit();
+  }
+
   snapshot(): HomeAssistant {
     if (this.snap) return this.snap;
     this.snap = {
@@ -163,8 +171,8 @@ export class DemoHass {
         time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         version: 'demo',
       },
-      locale: { language: navigator.language || 'en-US' },
-      language: 'en',
+      locale: { language: this.language },
+      language: this.language,
       themes: { darkMode: this.darkMode },
       callService: (domain, service, data = {}, target, notifyOnError, returnResponse) => this.callService(domain, service, data, target, notifyOnError, returnResponse),
       callWS: <T>(msg: Record<string, unknown>) => this.callWS<T>(msg),

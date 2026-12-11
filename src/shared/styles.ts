@@ -261,6 +261,19 @@ export const cardStyles = css`
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  /* Translations run longer than the English the tiles were drawn for: a tile's name and its second line may take two
+     lines, hyphenated by the card's language. */
+  .stat .label:not(:lang(en)) {
+    white-space: normal;
+    hyphens: auto;
+  }
+  .stat .sub:not(:lang(en)) {
+    white-space: normal;
+    hyphens: auto;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
   .stat.warn .value {
     color: var(--aa-warn);
   }

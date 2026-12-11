@@ -1,5 +1,6 @@
 import { LitElement, css, html, nothing } from 'lit';
 import type { HomeAssistant, LovelaceCardConfig } from '../ha-types';
+import { hassLanguage, msg, setLanguage, t } from '../i18n';
 
 export interface EditorRole {
   name: string;
@@ -41,18 +42,27 @@ async function ensureHaForm(): Promise<void> {
 }
 
 const BASE_LABELS: Record<string, string> = {
-  device: 'Device',
-  entity: 'Primary entity (optional, instead of device)',
-  name: 'Name (optional)',
-  show_header: 'Show header',
-  show_stats: 'Show readouts',
-  show_controls: 'Show controls',
-  animations: 'Animations',
-  demo: 'Demo mode (simulated data)',
-  stage_tap: 'Tapping the appliance',
-  layout: 'Layout',
-  entities: 'Entity overrides',
+  device: msg('Device'),
+  entity: msg('Primary entity (optional, instead of device)'),
+  name: msg('Name (optional)'),
+  show_header: msg('Show header'),
+  show_stats: msg('Show readouts'),
+  show_controls: msg('Show controls'),
+  animations: msg('Animations'),
+  demo: msg('Demo mode (simulated data)'),
+  stage_tap: msg('Tapping the appliance'),
+  layout: msg('Layout'),
+  entities: msg('Entity overrides'),
 };
+
+/** A form schema in the user's language: its options' labels and its sections' titles (marked with msg()). */
+function translated<T>(node: T): T {
+  if (Array.isArray(node)) return node.map(translated) as T;
+  if (!node || typeof node !== 'object') return node;
+  return Object.fromEntries(
+    Object.entries(node).map(([k, v]) => [k, (k === 'label' || k === 'title') && typeof v === 'string' ? t(v) : translated(v)]),
+  ) as T;
+}
 
 export function defineEditor(tag: string, spec: EditorSpec): void {
   if (customElements.get(tag)) return;
@@ -102,18 +112,18 @@ export function defineEditor(tag: string, spec: EditorSpec): void {
             select: {
               mode: 'dropdown',
               options: [
-                { value: 'more-info', label: 'Open details' },
-                { value: 'toggle', label: 'Toggle power' },
-                { value: 'none', label: 'Nothing' },
+                { value: 'more-info', label: t('Open details') },
+                { value: 'toggle', label: t('Toggle power') },
+                { value: 'none', label: t('Nothing') },
               ],
             },
           },
         },
-        ...(spec.extra ?? []),
+        ...translated(spec.extra ?? []),
         {
           type: 'expandable',
           name: 'entities',
-          title: 'Entity overrides (only if auto-detection picks the wrong one)',
+          title: t('Entity overrides (only if auto-detection picks the wrong one)'),
           schema: spec.roles.map((r) => ({ name: r.name, selector: { entity: { domain: r.domain } } })),
         },
         { name: 'demo', selector: { boolean: {} } },
@@ -122,14 +132,19 @@ export function defineEditor(tag: string, spec: EditorSpec): void {
 
     private computeLabel = (s: { name: string; title?: string }) => {
       const role = spec.roles.find((r) => r.name === s.name);
-      return role?.label ?? spec.labels?.[s.name] ?? BASE_LABELS[s.name] ?? s.title ?? s.name;
+      const label = role?.label ?? spec.labels?.[s.name] ?? BASE_LABELS[s.name];
+      return label ? t(label) : (s.title ?? s.name);
     };
 
-    private computeHelper = (s: { name: string }) => spec.helpers?.[s.name];
+    private computeHelper = (s: { name: string }) => {
+      const helper = spec.helpers?.[s.name];
+      return helper ? t(helper) : undefined;
+    };
 
     protected render() {
       if (!this.hass || !this._config) return nothing;
-      if (!this._ready) return html`<div class="hint">Loading editor…</div>`;
+      setLanguage(hassLanguage(this.hass));
+      if (!this._ready) return html`<div class="hint">${t('Loading editor…')}</div>`;
       const data = {
         show_header: true,
         show_stats: true,
@@ -140,8 +155,7 @@ export function defineEditor(tag: string, spec: EditorSpec): void {
       };
       return html`
         <div class="hint">
-          Pick your device and the card finds its entities automatically. Overrides are only needed for renamed or
-          template entities.
+          ${t('Pick your device and the card finds its entities automatically. Overrides are only needed for renamed or template entities.')}
         </div>
         <ha-form
           .hass=${this.hass}

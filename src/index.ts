@@ -1,6 +1,7 @@
 import './shared/controls';
 import { defineEditor } from './shared/editor';
 import { CARDS } from './registry';
+import { pageLanguage, setLanguage, t } from './i18n';
 
 declare const __VERSION__: string;
 
@@ -31,13 +32,18 @@ for (const card of CARDS) {
   }
   window.customCards = window.customCards || [];
   if (!window.customCards.some((c) => c.type === card.type)) {
-    window.customCards.push({
-      type: card.type,
-      name: card.name,
-      description: card.description,
-      preview: true,
-      documentationURL: 'https://github.com/kedube/ha-animated-appliances',
-    });
+    // The card picker reads the name and description when it opens: in Home Assistant's language then.
+    const said = (text: string) => {
+      setLanguage(pageLanguage());
+      return t(text);
+    };
+    const entry = { type: card.type, preview: true, documentationURL: 'https://github.com/kedube/ha-animated-appliances' };
+    window.customCards.push(
+      Object.defineProperties(entry, {
+        name: { enumerable: true, get: () => said(card.name) },
+        description: { enumerable: true, get: () => said(card.description) },
+      }) as typeof entry & { name: string; description: string },
+    );
   }
 }
 

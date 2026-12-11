@@ -3,13 +3,15 @@ import type { PropertyValues } from 'lit';
 import { CELL_HEIGHT, CELL_WIDTH, DOT, SEGMENT_NAMES, displayCells, segmentPolygon } from './seven-segment';
 import type { Direction } from './keypad-controller';
 import type { KeypadColor } from './types';
+import { t } from '../../i18n';
 
 const PITCH = CELL_WIDTH + 1.4;
 
 /**
  * Replica of the UPLIFT Advanced keypad: display, ▲ ▼, memory keys and M.
  * Emits `keypad-hold` ({ direction, active }) for the arrows, `keypad-key` ({ key }) for 1–4 / M,
- * and `display-click` when the display is tapped.
+ * and `display-click` when the display is tapped. The display and the printed keys are the device's own;
+ * only what a screen reader says is in the user's language.
  */
 export class StandingDeskKeypad extends LitElement {
   static override properties = {
@@ -21,6 +23,7 @@ export class StandingDeskKeypad extends LitElement {
     held: { attribute: false },
     disabled: { attribute: false },
     label: {},
+    language: { attribute: false },
   };
 
   declare text: string;
@@ -31,6 +34,8 @@ export class StandingDeskKeypad extends LitElement {
   declare held: Direction | null;
   declare disabled: boolean;
   declare label: string;
+  /** The language the card speaks: a new one redraws the keys' descriptions. */
+  declare language: string;
 
   private activePointer?: number;
   /** True while ▲/▼ is held with Enter or Space. */
@@ -46,6 +51,7 @@ export class StandingDeskKeypad extends LitElement {
     this.held = null;
     this.disabled = false;
     this.label = '';
+    this.language = '';
   }
 
   protected override willUpdate(changed: PropertyValues<this>): void {
@@ -56,7 +62,7 @@ export class StandingDeskKeypad extends LitElement {
   protected override render() {
     const presets = Array.from({ length: this.presetCount }, (_, i) => i + 1);
     return html`
-      <div class="pad ${this.color}" role="group" aria-label="Desk keypad">
+      <div class="pad ${this.color}" role="group" aria-label=${t('Desk keypad')}>
         <button class="display" aria-label=${this.label} ?disabled=${this.disabled} @click=${this.onDisplay}>
           ${this.renderDigits()}
         </button>
@@ -65,7 +71,7 @@ export class StandingDeskKeypad extends LitElement {
           ${presets.map(
             (n) => html`<button
               class="key"
-              aria-label=${`Memory ${n}`}
+              aria-label=${t('Memory {n}', { n })}
               ?disabled=${this.disabled}
               @click=${() => this.emitKey(n)}
             >
@@ -75,7 +81,7 @@ export class StandingDeskKeypad extends LitElement {
           ${this.allowSave
             ? html`<button
                 class="key ${this.armed ? 'armed' : ''}"
-                aria-label="Memory: save the current height to a preset"
+                aria-label=${t('Memory: save the current height to a preset')}
                 aria-pressed=${this.armed ? 'true' : 'false'}
                 ?disabled=${this.disabled}
                 @click=${() => this.emitKey('M')}
@@ -112,7 +118,7 @@ export class StandingDeskKeypad extends LitElement {
     const path = direction === 'up' ? 'M12 19V5M6 11l6-6 6 6' : 'M12 5v14M6 13l6 6 6-6';
     return html`<button
       class="key arrow ${this.held === direction ? 'down' : ''}"
-      aria-label=${direction === 'up' ? 'Raise (hold to keep moving)' : 'Lower (hold to keep moving)'}
+      aria-label=${direction === 'up' ? t('Raise (hold to keep moving)') : t('Lower (hold to keep moving)')}
       ?disabled=${this.disabled}
       @pointerdown=${(ev: PointerEvent) => this.onArrowDown(ev, direction)}
       @pointerup=${this.onArrowUp}

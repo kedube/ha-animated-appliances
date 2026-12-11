@@ -1,6 +1,7 @@
 import { html, svg } from 'lit';
 import type { SVGTemplateResult, TemplateResult } from 'lit';
 import { segText } from '../../shared/segments';
+import { t } from '../../i18n';
 
 export interface GoveeView {
   on: boolean;
@@ -234,7 +235,7 @@ export function renderGovee(v: GoveeView, uid: string): TemplateResult {
   `;
 
   return html`<svg viewBox=${v.trace ? `0 0 ${GOVEE_REF.w} ${GOVEE_REF.h}` : `0 0 ${VB[0]} ${VB[1]}`}
-    preserveAspectRatio="xMidYMid meet" role="img" aria-label="Govee H7152 dehumidifier">
+    preserveAspectRatio="xMidYMid meet" role="img" aria-label=${t('Govee H7152 dehumidifier')}>
     <defs>
       <linearGradient id=${id('bodyH')} x1="0" x2="1">
         <stop offset="0" stop-color="#d0d5db" />

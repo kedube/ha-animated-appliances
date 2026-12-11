@@ -1,5 +1,6 @@
 import { html, svg } from 'lit';
 import type { TemplateResult } from 'lit';
+import { t } from '../../i18n';
 import { project, type V3 } from '../../shared/space';
 import { LIGHT, STAGE_CAM, VB, frontZ } from './model';
 
@@ -74,7 +75,7 @@ export function renderWallConnector(v: WcView, uid: string, webgl: boolean): Tem
     <canvas class="wc-obj"></canvas>
     <canvas class="wc-prev" style="opacity:0"></canvas>
     <svg class="wc-top ${v.dark ? 'wc-dark' : ''}" viewBox=${vb} preserveAspectRatio="xMidYMid meet" role="img"
-      aria-label="Tesla Universal Wall Connector on a garage wall">
+      aria-label=${t('Tesla Universal Wall Connector on a garage wall')}>
       <defs>
         ${(Object.keys(RGB) as Array<keyof typeof RGB>).map(
           (c) => svg`<radialGradient id=${id(`glow-${c}`)} cx="0.5" cy="0.5" r="0.5">
@@ -97,7 +98,7 @@ export function renderWallConnector(v: WcView, uid: string, webgl: boolean): Tem
       </g>
       ${webgl
         ? svg``
-        : svg`<text x=${VB[0] / 2} y=${VB[1] / 2} text-anchor="middle" font-size="12" fill="currentColor" opacity="0.6">3D view needs WebGL</text>`}
+        : svg`<text x=${VB[0] / 2} y=${VB[1] / 2} text-anchor="middle" font-size="12" fill="currentColor" opacity="0.6">${t('3D view needs WebGL')}</text>`}
     </svg>`;
 }
 

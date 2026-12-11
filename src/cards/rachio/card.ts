@@ -8,6 +8,7 @@ import { cardStyles } from '../../shared/styles';
 import { heroStyles } from '../../shared/hero';
 import { duration, factStyles, factsRow, sentence, type Fact } from '../../shared/printer';
 import { icon } from '../../shared/controls';
+import { t, tn, tx } from '../../i18n';
 import { stubFor } from '../../shared/stub';
 import {
   mdiCalendarClock,
@@ -69,8 +70,8 @@ export function rachioModel(model: string | null | undefined): { gen?: number; z
   if (!m) return { label: 'Rachio' };
   const gen = Number(m[1]);
   const zones = Number(m[2]);
-  const name = gen === 3 ? 'Rachio 3' : gen === 2 ? 'Rachio (2nd gen)' : gen === 1 ? 'Rachio Iro' : 'Rachio';
-  return { gen, zones, label: `${name} · ${zones} zones` };
+  const name = gen === 3 ? 'Rachio 3' : gen === 2 ? t('Rachio (2nd gen)') : gen === 1 ? 'Rachio Iro' : 'Rachio';
+  return { gen, zones, label: `${name} · ${tn('{n} zone', '{n} zones', zones)}` };
 }
 
 /**
@@ -518,8 +519,8 @@ export class Rachio3Card extends ApplianceCard<Role, RachioConfig> {
   /** The zone and level picked to set its moisture. */
   private moistZone?: string;
   private moistLevel = 50;
-  /** What the card last told the controller, for its confirmation. */
-  private sent?: { menu: Menu; text: string };
+  /** What the card last told the controller, for its confirmation (worded when it's shown, in the user's language). */
+  private sent?: { menu: 'several'; names: string[]; minutes: number } | { menu: 'moisture'; zone: string; level: number };
   /** How long the card asked each zone to run (and when), to count down what's left. */
   private asked = new Map<string, { minutes: number; at: number }>();
   /** A pause from the card: the zone it caught watering, until when, and what it had left. */
@@ -682,11 +683,11 @@ export class Rachio3Card extends ApplianceCard<Role, RachioConfig> {
   /** "6 min left", "4 min in", "just started". */
   private runText(z: Zone): string {
     const l = this.leftMs(z);
-    if (l) return `${duration(Math.ceil(l.left / 60000))} left`;
+    if (l) return t('{time} left', { time: duration(Math.ceil(l.left / 60000)) });
     const since = this.since(z);
-    if (!since) return 'Watering';
+    if (!since) return t('Watering');
     const m = Math.floor((Date.now() - since.getTime()) / 60000);
-    return m < 1 ? 'Just started' : `${duration(m)} in`;
+    return m < 1 ? t('Just started') : t('{time} in', { time: duration(m) });
   }
 
   /** The faceplate: 16 zone numbers for a 16-zone controller, else 8. */
@@ -739,7 +740,7 @@ export class Rachio3Card extends ApplianceCard<Role, RachioConfig> {
   }
 
   protected powerLabel(_on: boolean): string {
-    return this.pausedZone() ? 'Resume watering' : 'Stop watering';
+    return this.pausedZone() ? t('Resume watering') : t('Stop watering');
   }
 
   protected togglePower(): void {
@@ -748,16 +749,16 @@ export class Rachio3Card extends ApplianceCard<Role, RachioConfig> {
   }
 
   protected statusText(): string {
-    if (!this.ent('online')) return 'Not found';
-    if (!this.has('online')) return 'Unavailable';
-    if (!this.online()) return 'Offline';
+    if (!this.ent('online')) return t('Not found');
+    if (!this.has('online')) return t('Unavailable');
+    if (!this.online()) return t('Offline');
     const p = this.pausedZone();
-    if (p) return `Paused · ${p.name}`;
+    if (p) return t('Paused · {zone}', { zone: p.name });
     const z = this.watering();
-    if (z) return `Watering · ${z.name}`;
-    const parts = [this.standby() ? 'Standby' : 'Idle'];
-    if (this.rainDelay()) parts.push('Rain delay');
-    if (this.rainWet()) parts.push('Rain sensor wet');
+    if (z) return t('Watering · {zone}', { zone: z.name });
+    const parts = [this.standby() ? t('Standby') : t('Idle')];
+    if (this.rainDelay()) parts.push(t('Rain delay'));
+    if (this.rainWet()) parts.push(t('Rain sensor wet'));
     return parts.join(' · ');
   }
 
@@ -768,15 +769,15 @@ export class Rachio3Card extends ApplianceCard<Role, RachioConfig> {
         {
           icon: mdiWifiOff,
           text: this.has('online')
-            ? 'The controller is offline: Rachio’s cloud can’t reach it. Is it powered, and in range of its Wi-Fi?'
-            : 'Home Assistant can’t reach Rachio’s cloud.',
+            ? t('The controller is offline: Rachio’s cloud can’t reach it. Is it powered, and in range of its Wi-Fi?')
+            : t('Home Assistant can’t reach Rachio’s cloud.'),
         },
       ];
     }
     const out: AlertItem[] = [];
-    if (this.standby()) out.push({ icon: mdiPowerSleep, text: 'In standby: no schedule runs until it’s turned off.', tone: 'info' });
-    if (this.rainDelay()) out.push({ icon: mdiWeatherPouring, text: 'Rain delay: schedules skip until it ends (24 h from when it began).', tone: 'info' });
-    if (this.rainWet()) out.push({ icon: mdiWeatherPouring, text: 'The rain sensor is wet: schedules skip until it dries.', tone: 'info' });
+    if (this.standby()) out.push({ icon: mdiPowerSleep, text: t('In standby: no schedule runs until it’s turned off.'), tone: 'info' });
+    if (this.rainDelay()) out.push({ icon: mdiWeatherPouring, text: t('Rain delay: schedules skip until it ends (24 h from when it began).'), tone: 'info' });
+    if (this.rainWet()) out.push({ icon: mdiWeatherPouring, text: t('The rain sensor is wet: schedules skip until it dries.'), tone: 'info' });
     return out;
   }
 
@@ -787,17 +788,17 @@ export class Rachio3Card extends ApplianceCard<Role, RachioConfig> {
       out.push({
         key: 'zones',
         icon: mdiPlaylistPlay,
-        label: 'Zones',
+        label: t('Zones'),
         value: String(this.zones.length),
-        sub: this.schedules.length ? `${on} ${on === 1 ? 'schedule' : 'schedules'} on` : undefined,
+        sub: this.schedules.length ? tn('{n} schedule on', '{n} schedules on', on) : undefined,
       });
     }
     if (this.ent('rain')) {
       const wet = this.rainWet();
-      out.push({ key: 'rain', icon: mdiWeatherPouring, label: 'Rain sensor', value: this.has('rain') ? (wet ? 'Wet' : 'Dry') : '—', tone: wet ? 'warn' : undefined, entity: this.eid('rain') });
+      out.push({ key: 'rain', icon: mdiWeatherPouring, label: t('Rain sensor'), value: this.has('rain') ? (wet ? t('Wet') : tx('state', 'Dry')) : '—', tone: wet ? 'warn' : undefined, entity: this.eid('rain') });
     }
     if (this.ent('rain_delay')) {
-      out.push({ key: 'delay', icon: mdiCalendarClock, label: 'Rain delay', value: this.rainDelay() ? 'On' : 'Off', entity: this.eid('rain_delay') });
+      out.push({ key: 'delay', icon: mdiCalendarClock, label: t('Rain delay'), value: this.rainDelay() ? t('On') : t('Off'), entity: this.eid('rain_delay') });
     }
     return out;
   }
@@ -813,7 +814,7 @@ export class Rachio3Card extends ApplianceCard<Role, RachioConfig> {
     const model = this.model().label;
     if (!this.online()) {
       return html`<div class="hero left">
-        <div class="big dim">Offline</div>
+        <div class="big dim">${t('Offline')}</div>
         <div class="cap">${model}</div>
       </div>`;
     }
@@ -821,9 +822,9 @@ export class Rachio3Card extends ApplianceCard<Role, RachioConfig> {
     if (p) {
       const back = Math.max(1, Math.ceil(((this.paused?.until ?? Date.now()) - Date.now()) / 60000));
       return html`<div class="hero left">
-        <div class="big dim">Paused</div>
+        <div class="big dim">${t('Paused')}</div>
         <div class="cap2" title=${p.name}>${p.name}</div>
-        <div class="cap">Carries on in ${duration(back)}</div>
+        <div class="cap">${t('Carries on in {time}', { time: duration(back) })}</div>
       </div>`;
     }
     const z = this.watering();
@@ -831,18 +832,18 @@ export class Rachio3Card extends ApplianceCard<Role, RachioConfig> {
       const s = this.runningSchedule();
       const l = this.leftMs(z);
       return html`<div class="hero left">
-        <div class="cap">Watering · zone ${z.n}</div>
+        <div class="cap">${t('Watering · zone {n}', { n: z.n })}</div>
         <div class="ttl" title=${z.name}>${z.name}</div>
         <div class="cap2">${this.runText(z)}</div>
         ${l ? html`<span class="prog" role="presentation"><i style="width:${Math.max(2, 100 * (1 - l.left / l.of)).toFixed(1)}%"></i></span>` : nothing}
         ${s ? html`<div class="cap" title=${s.name}>${s.name}</div>` : nothing}
       </div>`;
     }
-    const word = this.standby() ? 'Standby' : this.rainDelay() ? 'Rain delay' : 'Idle';
+    const word = this.standby() ? t('Standby') : this.rainDelay() ? t('Rain delay') : t('Idle');
     const n = this.zones.length;
     return html`<div class="hero left">
       <div class="big ${this.standby() ? 'dim' : ''}">${word}</div>
-      ${n ? html`<div class="cap2">${n} ${n === 1 ? 'zone' : 'zones'}</div>` : nothing}
+      ${n ? html`<div class="cap2">${tn('{n} zone', '{n} zones', n)}</div>` : nothing}
       <div class="cap">${model}</div>
     </div>`;
   }
@@ -927,8 +928,8 @@ export class Rachio3Card extends ApplianceCard<Role, RachioConfig> {
       if (!this.took(r)) return;
       // each zone's time counts from when it starts
       for (const id of ids) this.asked.set(id, { minutes, at });
-      const names = ids.map((id) => this.zones.find((z) => z.id === id)?.name).filter(Boolean);
-      this.sent = { menu: 'several', text: `Started: ${names.join(', ')}, ${duration(minutes)} each.` };
+      const names = ids.map((id) => this.zones.find((z) => z.id === id)?.name).filter((x): x is string => !!x);
+      this.sent = { menu: 'several', names, minutes };
       this.requestUpdate();
     });
   }
@@ -992,7 +993,7 @@ export class Rachio3Card extends ApplianceCard<Role, RachioConfig> {
     const level = this.moistLevel;
     void this.call('rachio', 'set_zone_moisture_percent', { entity_id: z.id, percent: level }).then((r) => {
       if (!this.took(r)) return;
-      this.sent = { menu: 'moisture', text: `${z.name}: moisture set to ${level} %.` };
+      this.sent = { menu: 'moisture', zone: z.name, level };
       this.requestUpdate();
     });
   }
@@ -1008,7 +1009,7 @@ export class Rachio3Card extends ApplianceCard<Role, RachioConfig> {
   protected renderControls() {
     if (!this.ent('online')) return nothing;
     if (!this.online()) {
-      return html`<div class="chips">${this.menuChip('details', mdiInformationOutline, 'Details')}</div>
+      return html`<div class="chips">${this.menuChip('details', mdiInformationOutline, t('Details'))}</div>
         ${this.renderMenu()}`;
     }
     return html`${this.renderTransport()}
@@ -1027,11 +1028,11 @@ export class Rachio3Card extends ApplianceCard<Role, RachioConfig> {
     return html`<div class="transport">
       ${this.canPause()
         ? p
-          ? html`<button class="round on" title="Resume" aria-label="Resume watering" @click=${() => this.resume()}>${icon(mdiPlay)}</button>`
-          : html`<button class="round" title=${`Pause for ${PAUSE_MINUTES} min`} aria-label="Pause watering" @click=${() => this.pause()}>${icon(mdiPause)}</button>`
+          ? html`<button class="round on" title=${t('Resume')} aria-label=${t('Resume watering')} @click=${() => this.resume()}>${icon(mdiPlay)}</button>`
+          : html`<button class="round" title=${t('Pause for {m} min', { m: PAUSE_MINUTES })} aria-label=${t('Pause watering')} @click=${() => this.pause()}>${icon(mdiPause)}</button>`
         : nothing}
-      <button class="round big" title="Stop" aria-label="Stop watering" @click=${() => this.stop()}>${icon(mdiStop)}</button>
-      <span class="what">${s ? s.name : p ? 'Paused' : 'Quick run'}</span>
+      <button class="round big" title=${tx('action', 'Stop')} aria-label=${t('Stop watering')} @click=${() => this.stop()}>${icon(mdiStop)}</button>
+      <span class="what">${s ? s.name : p ? t('Paused') : t('Quick run')}</span>
     </div>`;
   }
 
@@ -1039,7 +1040,7 @@ export class Rachio3Card extends ApplianceCard<Role, RachioConfig> {
     const cur = this.runMinutes();
     const opts = DURATIONS.includes(cur) ? DURATIONS : [...DURATIONS, cur].sort((a, b) => a - b);
     return html`<div class="dur">
-      <span id="${this.uid}-dur">Run for</span>
+      <span id="${this.uid}-dur">${t('Run for')}</span>
       <div class="seg" role="radiogroup" aria-labelledby="${this.uid}-dur">
         ${opts.map(
           (m) => html`<button role="radio" aria-checked=${m === cur ? 'true' : 'false'} class=${m === cur ? 'on' : ''}
@@ -1049,7 +1050,7 @@ export class Rachio3Card extends ApplianceCard<Role, RachioConfig> {
             }}>${m}</button>`,
         )}
       </div>
-      <span>min</span>
+      <span>${t('min')}</span>
     </div>`;
   }
 
@@ -1065,15 +1066,16 @@ export class Rachio3Card extends ApplianceCard<Role, RachioConfig> {
         const isPaused = paused?.id === z.id;
         const pic = (e?.attributes.entity_picture as string | undefined) || undefined;
         const kind = [e?.attributes.Type, e?.attributes.Shade].filter((x): x is string => typeof x === 'string' && !!x).map(zoneText).join(' · ');
-        const sub = isPaused ? 'Paused' : on ? this.runText(z) : kind || `Zone ${z.n}`;
+        const sub = isPaused ? t('Paused') : on ? this.runText(z) : kind || t('Zone {n}', { n: z.n });
+        const time = duration(this.runMinutes());
         return html`<div class="zone ${on || isPaused ? 'on' : ''} ${ok ? '' : 'off'}">
-          <button class="pic ${pic ? '' : 'bare'}" title=${`${z.name}: zone ${z.n}`} aria-label=${`${z.name} details`} @click=${() => this.moreInfo(z.id)}>
+          <button class="pic ${pic ? '' : 'bare'}" title=${t('{zone}: zone {n}', { zone: z.name, n: z.n })} aria-label=${t('{name} details', { name: z.name })} @click=${() => this.moreInfo(z.id)}>
             ${pic ? html`<img src=${pic} alt="" loading="lazy" />` : nothing}<span>${z.n}</span>
           </button>
           <button class="nm" @click=${() => this.moreInfo(z.id)}><b>${z.name}</b><span>${sub}</span></button>
           ${on || isPaused
-            ? html`<button class="round" title="Stop" aria-label=${`Stop ${z.name}`} @click=${() => this.stop()}>${icon(mdiStop)}</button>`
-            : html`<button class="round" title=${`Water for ${duration(this.runMinutes())}`} aria-label=${`Water ${z.name} for ${duration(this.runMinutes())}`}
+            ? html`<button class="round" title=${tx('action', 'Stop')} aria-label=${t('Stop {name}', { name: z.name })} @click=${() => this.stop()}>${icon(mdiStop)}</button>`
+            : html`<button class="round" title=${t('Water for {time}', { time })} aria-label=${t('Water {zone} for {time}', { zone: z.name, time })}
                 ?disabled=${!ok} @click=${() => this.startZone(z)}>${icon(mdiPlay)}</button>`}
         </div>`;
       })}
@@ -1090,22 +1092,22 @@ export class Rachio3Card extends ApplianceCard<Role, RachioConfig> {
     const running = this.runningSchedule();
     const standby = this.standby();
     const delay = this.rainDelay();
-    return html`${this.zones.length > 1 ? this.menuChip('several', mdiPlaylistPlay, 'Run several') : nothing}
-    ${this.schedules.length ? this.menuChip('schedules', mdiCalendarClock, 'Schedules', running ? 'running' : undefined) : nothing}
-    ${this.zones.length ? this.menuChip('moisture', mdiWaterPercent, 'Moisture') : nothing}
+    return html`${this.zones.length > 1 ? this.menuChip('several', mdiPlaylistPlay, t('Run several')) : nothing}
+    ${this.schedules.length ? this.menuChip('schedules', mdiCalendarClock, t('Schedules'), running ? t('running') : undefined) : nothing}
+    ${this.zones.length ? this.menuChip('moisture', mdiWaterPercent, t('Moisture')) : nothing}
     ${this.eid('standby')
       ? html`<button class="chip ${standby ? 'on' : ''}" aria-pressed=${standby ? 'true' : 'false'} ?disabled=${!this.has('standby')}
-          title=${standby ? 'Out of standby: schedules run again' : 'Standby: no schedule runs'} @click=${() => this.toggleSwitch('standby')}>
-          ${icon(mdiPowerSleep)}Standby<span class="state">${standby ? 'on' : 'off'}</span>
+          title=${standby ? t('Out of standby: schedules run again') : t('Standby: no schedule runs')} @click=${() => this.toggleSwitch('standby')}>
+          ${icon(mdiPowerSleep)}${t('Standby')}<span class="state">${standby ? t('on') : t('off')}</span>
         </button>`
       : nothing}
     ${this.eid('rain_delay')
       ? html`<button class="chip ${delay ? 'on' : ''}" aria-pressed=${delay ? 'true' : 'false'} ?disabled=${!this.has('rain_delay')}
-          title=${delay ? 'End the rain delay' : 'Skip schedules for 24 hours'} @click=${() => this.toggleSwitch('rain_delay')}>
-          ${icon(mdiWeatherPouring)}Rain delay<span class="state">${delay ? 'on' : 'off'}</span>
+          title=${delay ? t('End the rain delay') : t('Skip schedules for 24 hours')} @click=${() => this.toggleSwitch('rain_delay')}>
+          ${icon(mdiWeatherPouring)}${t('Rain delay')}<span class="state">${delay ? t('on') : t('off')}</span>
         </button>`
       : nothing}
-    ${this.menuChip('details', mdiInformationOutline, 'Details')}`;
+    ${this.menuChip('details', mdiInformationOutline, t('Details'))}`;
   }
 
   private renderMenu(): TemplateResult | typeof nothing {
@@ -1137,7 +1139,7 @@ export class Rachio3Card extends ApplianceCard<Role, RachioConfig> {
       this.requestUpdate();
     };
     return html`<div class="menu">
-      <div class="pick" role="group" aria-label="Zones to run">
+      <div class="pick" role="group" aria-label=${t('Zones to run')}>
         ${this.zones.map(
           (z) => html`<button class=${picked.has(z.id) ? 'on' : ''} aria-pressed=${picked.has(z.id) ? 'true' : 'false'} @click=${() => flip(z.id)}>
             ${picked.has(z.id) ? icon(mdiCheck) : nothing}<i>${z.n}</i>${z.name}
@@ -1145,11 +1147,13 @@ export class Rachio3Card extends ApplianceCard<Role, RachioConfig> {
         )}
       </div>
       <button class="go" ?disabled=${!ids.length} @click=${() => this.startSeveral(ids)}>
-        ${icon(mdiPlay)}${ids.length ? `Water ${ids.length} ${ids.length === 1 ? 'zone' : 'zones'} · ${duration(minutes * ids.length)}` : 'Pick zones'}
+        ${icon(mdiPlay)}${ids.length
+          ? tn('Water {n} zone · {time}', 'Water {n} zones · {time}', ids.length, { time: duration(minutes * ids.length) })
+          : t('Pick zones')}
       </button>
       ${this.sent?.menu === 'several'
-        ? html`<div class="hint ok">${this.sent.text}</div>`
-        : html`<div class="hint">One after another, in zone order, ${duration(minutes)} each (the run time above). Anything watering now stops first.</div>`}
+        ? html`<div class="hint ok">${t('Started: {zones}, {time} each.', { zones: this.sent.names.join(', '), time: duration(this.sent.minutes) })}</div>`
+        : html`<div class="hint">${t('One after another, in zone order, {time} each (the run time above). Anything watering now stops first.', { time: duration(minutes) })}</div>`}
     </div>`;
   }
 
@@ -1161,18 +1165,18 @@ export class Rachio3Card extends ApplianceCard<Role, RachioConfig> {
         const on = this.scheduleOn(s);
         const enabled = a.Enabled !== false;
         const flex = String(a.Type ?? '').toUpperCase() === 'FLEX';
-        const sub = [a.Summary, a.Duration, enabled ? undefined : 'Disabled in the Rachio app'].filter((x) => typeof x === 'string' && x).join(' · ');
+        const sub = [a.Summary, a.Duration, enabled ? undefined : t('Disabled in the Rachio app')].filter((x) => typeof x === 'string' && x).join(' · ');
         return html`<div class="sched ${on ? 'on' : ''} ${enabled ? '' : 'disabled'}">
           <button class="nm" @click=${() => this.moreInfo(s.id)}>
-            <b>${s.name}<span class="tag ${flex ? 'flex' : ''}">${flex ? 'Flex' : 'Fixed'}</span></b>
+            <b>${s.name}<span class="tag ${flex ? 'flex' : ''}">${flex ? 'Flex' : t('Fixed')}</span></b>
             ${sub ? html`<span>${sub}</span>` : nothing}
           </button>
           ${on
-            ? html`<button class="round on" title="Stop" aria-label=${`Stop ${s.name}`} @click=${() => this.stop()}>${icon(mdiStop)}</button>`
-            : html`<button class="round" title="Run now" aria-label=${`Run ${s.name} now`} @click=${() => this.startSchedule(s)}>${icon(mdiPlay)}</button>`}
+            ? html`<button class="round on" title=${tx('action', 'Stop')} aria-label=${t('Stop {name}', { name: s.name })} @click=${() => this.stop()}>${icon(mdiStop)}</button>`
+            : html`<button class="round" title=${t('Run now')} aria-label=${t('Run {name} now', { name: s.name })} @click=${() => this.startSchedule(s)}>${icon(mdiPlay)}</button>`}
         </div>`;
       })}
-      <div class="hint">Run now waters each of the schedule’s zones for its own time, now, whatever the weather says.</div>
+      <div class="hint">${t('Run now waters each of the schedule’s zones for its own time, now, whatever the weather says.')}</div>
     </div>`;
   }
 
@@ -1184,7 +1188,7 @@ export class Rachio3Card extends ApplianceCard<Role, RachioConfig> {
   private renderMoisture(): TemplateResult {
     const cur = this.zones.find((z) => z.id === this.moistZone) ?? this.zones[0];
     return html`<div class="menu">
-      <div class="pick" role="radiogroup" aria-label="Zone">
+      <div class="pick" role="radiogroup" aria-label=${t('Zone')}>
         ${this.zones.map(
           (z) => html`<button role="radio" class=${z.id === cur.id ? 'on' : ''} aria-checked=${z.id === cur.id ? 'true' : 'false'}
             @click=${() => {
@@ -1195,17 +1199,17 @@ export class Rachio3Card extends ApplianceCard<Role, RachioConfig> {
         )}
       </div>
       <label class="level">
-        <input type="range" min="0" max="100" step="5" .value=${String(this.moistLevel)} aria-label="Moisture level"
+        <input type="range" min="0" max="100" step="5" .value=${String(this.moistLevel)} aria-label=${t('Moisture level')}
           @input=${(e: Event) => {
             this.moistLevel = Number((e.target as HTMLInputElement).value);
             this.requestUpdate();
           }} />
         <b>${this.moistLevel} %</b>
       </label>
-      <button class="go" @click=${() => this.setMoisture()}>${icon(mdiWaterPercent)}Set ${cur.name} to ${this.moistLevel} %</button>
+      <button class="go" @click=${() => this.setMoisture()}>${icon(mdiWaterPercent)}${t('Set {zone} to {level} %', { zone: cur.name, level: this.moistLevel })}</button>
       ${this.sent?.menu === 'moisture'
-        ? html`<div class="hint ok">${this.sent.text}</div>`
-        : html`<div class="hint">How wet the zone’s soil is, in Rachio’s water balance (what Flex schedules go by): 100 % is full. Rachio doesn’t report it back, so the card can’t show it.</div>`}
+        ? html`<div class="hint ok">${t('{zone}: moisture set to {level} %.', { zone: this.sent.zone, level: this.sent.level })}</div>`
+        : html`<div class="hint">${t('How wet the zone’s soil is, in Rachio’s water balance (what Flex schedules go by): 100 % is full. Rachio doesn’t report it back, so the card can’t show it.')}</div>`}
     </div>`;
   }
 
@@ -1213,28 +1217,28 @@ export class Rachio3Card extends ApplianceCard<Role, RachioConfig> {
     const dev = this.device();
     const m = this.model();
     const facts: Fact[] = [];
-    if (dev?.model) facts.push({ k: 'Model', v: m.zones ? m.label : dev.model, title: dev.model });
-    if (dev?.name) facts.push({ k: 'Name in Rachio', v: dev.name });
+    if (dev?.model) facts.push({ k: t('Model'), v: m.zones ? m.label : dev.model, title: dev.model });
+    if (dev?.name) facts.push({ k: t('Name in Rachio'), v: dev.name });
     const online = this.ent('online');
-    if (online) facts.push({ k: 'Connectivity', v: !isAvailable(online) ? 'Unavailable' : online.state === 'on' ? 'Online' : 'Offline', id: this.eid('online') });
-    if (this.ent('rain')) facts.push({ k: 'Rain sensor', v: this.has('rain') ? (this.rainWet() ? 'Wet' : 'Dry') : 'Unavailable', id: this.eid('rain') });
-    if (this.ent('standby')) facts.push({ k: 'Standby', v: this.standby() ? 'On' : 'Off', id: this.eid('standby') });
-    if (this.ent('rain_delay')) facts.push({ k: 'Rain delay', v: this.rainDelay() ? 'On' : 'Off', id: this.eid('rain_delay') });
+    if (online) facts.push({ k: t('Connectivity'), v: !isAvailable(online) ? t('Unavailable') : online.state === 'on' ? t('Online') : t('Offline'), id: this.eid('online') });
+    if (this.ent('rain')) facts.push({ k: t('Rain sensor'), v: this.has('rain') ? (this.rainWet() ? t('Wet') : tx('state', 'Dry')) : t('Unavailable'), id: this.eid('rain') });
+    if (this.ent('standby')) facts.push({ k: t('Standby'), v: this.standby() ? t('On') : t('Off'), id: this.eid('standby') });
+    if (this.ent('rain_delay')) facts.push({ k: t('Rain delay'), v: this.rainDelay() ? t('On') : t('Off'), id: this.eid('rain_delay') });
     const ids: Fact[] = [];
     const serial = dev?.identifiers?.find((i) => i[0] === 'rachio')?.[1];
-    if (serial) ids.push({ k: 'Serial number', v: serial });
+    if (serial) ids.push({ k: t('Serial number'), v: serial });
     const mac = dev?.connections?.find((c) => c[0] === 'mac')?.[1];
-    if (mac) ids.push({ k: 'MAC address', v: mac.toUpperCase() });
+    if (mac) ids.push({ k: t('MAC address'), v: mac.toUpperCase() });
     const url = dev?.configuration_url || 'https://app.rach.io';
     return html`<div class="menu">
       ${factsRow(facts, (eid) => this.moreInfo(eid), '')}
       ${ids.length ? factsRow(ids, undefined, '', true) : nothing}
       <div class="chips">
-        <a class="chip" href=${url} target="_blank" rel="noopener noreferrer">${icon(mdiOpenInNew)}Rachio app</a>
+        <a class="chip" href=${url} target="_blank" rel="noopener noreferrer">${icon(mdiOpenInNew)}${t('Rachio app')}</a>
       </div>
       <div class="hint">
-        Zones, schedules and their times are set in the Rachio app.
-        ${!this.canPause() ? ' This controller can’t pause: only a 2nd generation Rachio or later can.' : ''}
+        ${t('Zones, schedules and their times are set in the Rachio app.')}
+        ${!this.canPause() ? t('This controller can’t pause: only a 2nd generation Rachio or later can.') : ''}
       </div>
     </div>`;
   }

@@ -28,6 +28,7 @@ import {
 } from '../../shared/icons';
 import { CX, R, SHROUD, VB, airSlots, applyPose, renderDyson, type DysonFinish, type DysonView } from './render';
 import { dysonFixture } from './fixture';
+import { language, locale, msg, t, tn } from '../../i18n';
 
 type Role =
   | 'fan'
@@ -54,12 +55,12 @@ type Role =
 
 /** Dyson's own air-quality bands (PM2.5 µg/m³) and colours. */
 const BANDS: Array<[number, string, string]> = [
-  [35, 'Good', '#3fc06b'],
-  [53, 'Fair', '#f4c430'],
-  [70, 'Poor', '#f08a24'],
-  [150, 'Very poor', '#e5484d'],
-  [250, 'Extremely poor', '#b6337a'],
-  [Infinity, 'Severe', '#7a1f3d'],
+  [35, msg('Good'), '#3fc06b'],
+  [53, msg('Fair'), '#f4c430'],
+  [70, msg('Poor'), '#f08a24'],
+  [150, msg('Very poor'), '#e5484d'],
+  [250, msg('Extremely poor'), '#b6337a'],
+  [Infinity, msg('Severe'), '#7a1f3d'],
 ];
 const CATEGORY_COLORS: Record<string, string> = {
   good: '#3fc06b',
@@ -213,7 +214,7 @@ export class DysonPureCoolCard extends ApplianceCard<Role, DysonConfig> {
 
   protected readonly primaryRole = 'fan' as const;
   protected readonly viewBox = VB;
-  protected readonly defaultName = 'Dyson Pure Cool';
+  protected readonly defaultName = msg('Dyson Pure Cool');
   protected readonly roleSpecs: RoleSpecs<Role> = {
     fan: { domains: ['fan'], keys: ['dyson_fan'], anyOfDomain: true },
     pm25: { domains: ['sensor'], keys: ['pm25'], deviceClasses: ['pm25'], patterns: [/pm2_?5$/] },
@@ -255,8 +256,8 @@ export class DysonPureCoolCard extends ApplianceCard<Role, DysonConfig> {
   };
 
   private pose = new Smooth(0, 2.5);
-  /** Hourly PM2.5 from the recorder's long-term statistics, for the chart. */
-  private hist?: { at: number; key: string; bars: Bar[] };
+  /** Hourly PM2.5 from the recorder's long-term statistics, for the chart: each hour's start (ms) and mean. */
+  private hist?: { at: number; key: string; points: Array<{ at: number; value: number }> };
   private phase = 0;
   private lcdTimer?: ReturnType<typeof setInterval>;
 
@@ -362,29 +363,20 @@ export class DysonPureCoolCard extends ApplianceCard<Role, DysonConfig> {
     if (!h || !id || !hours) return;
     const key = `${id}|${hours}`;
     if (this.hist && this.hist.key === key && Date.now() - this.hist.at < 10 * 60 * 1000) return;
-    this.hist = { at: Date.now(), key, bars: this.hist?.key === key ? this.hist.bars : [] };
+    this.hist = { at: Date.now(), key, points: this.hist?.key === key ? this.hist.points : [] };
     try {
       // Hourly statistics start on the hour in UTC, which isn't the local hour in half-hour zones.
       const end = new Date(Math.floor(Date.now() / 3_600_000) * 3_600_000);
       const start = new Date(end.getTime() - hours * 3_600_000);
       const rows = (await statistics(h, [id], start, 'hour', ['mean']))[id] ?? [];
       const mean = new Map(rows.map((r) => [new Date(r.start).getTime(), r.mean]));
-      const lang = this.h?.locale?.language || undefined;
-      const fmtHour = (d: Date) => {
-        try {
-          return new Intl.DateTimeFormat(lang, { hour: 'numeric' }).format(d);
-        } catch {
-          return String(d.getHours());
-        }
-      };
-      const bars: Bar[] = [];
+      const points: Array<{ at: number; value: number }> = [];
       for (let i = 0; i < hours; i++) {
-        const t = new Date(start.getTime() + i * 3_600_000);
-        const v = mean.get(t.getTime());
-        if (typeof v !== 'number') continue;
-        bars.push({ label: t.getHours() % 6 === 0 ? fmtHour(t) : '', value: v, title: `${fmtHour(t)}: ${v.toFixed(1)} µg/m³` });
+        const at = start.getTime() + i * 3_600_000;
+        const v = mean.get(at);
+        if (typeof v === 'number') points.push({ at, value: v });
       }
-      this.hist = { at: Date.now(), key, bars };
+      this.hist = { at: Date.now(), key, points };
       this.requestUpdate();
     } catch (err) {
       console.debug('[animated-appliances] statistics unavailable', err);
@@ -420,9 +412,10 @@ export class DysonPureCoolCard extends ApplianceCard<Role, DysonConfig> {
     if (v === undefined) return undefined;
     const id = this.eid('outdoor_aqi');
     // hass-dyson passes on the feed's own category ("Good", "Poor"…); its scale isn't documented, so the name decides.
+    // A name the cards have words for is shown in the user's language; any other as the feed writes it.
     const name = this.attr<string>('outdoor_aqi', 'aqi_name');
     if (typeof name === 'string' && name.trim()) {
-      return { value: v, category: name, pollutant: pollutantText(this.st('outdoor_pollutant')), tone: categoryTone(name) };
+      return { value: v, category: t(name), pollutant: pollutantText(this.st('outdoor_pollutant')), tone: categoryTone(name) };
     }
     const owm = !!id && this.h?.entities?.[id]?.platform === 'openweathermap';
     return {
@@ -438,11 +431,13 @@ export class DysonPureCoolCard extends ApplianceCard<Role, DysonConfig> {
     const pm = this.pm25();
     if (cat && CATEGORY_COLORS[cat.toLowerCase()]) {
       const idx = Object.keys(CATEGORY_COLORS).indexOf(cat.toLowerCase());
-      return { label: cat, color: CATEGORY_COLORS[cat.toLowerCase()], level: (idx + 1) / 6 };
+      // one of Dyson's bands: in English as the integration writes it ("Very Poor"), in another language the band's name
+      const label = language() === 'en' ? cat : t(BANDS[idx][1]);
+      return { label, color: CATEGORY_COLORS[cat.toLowerCase()], level: (idx + 1) / 6 };
     }
     if (pm === undefined) return { label: '—', color: '#8a9099', level: 0 };
     const i = BANDS.findIndex(([max]) => pm <= max);
-    return { label: BANDS[i][1], color: BANDS[i][2], level: (i + 1) / BANDS.length };
+    return { label: t(BANDS[i][1]), color: BANDS[i][2], level: (i + 1) / BANDS.length };
   }
 
   private lcdScreens(): Array<{ value: string; unit: string; label: string }> {
@@ -464,23 +459,25 @@ export class DysonPureCoolCard extends ApplianceCard<Role, DysonConfig> {
 
   protected statusText(): string {
     const e = this.ent('fan');
-    if (!e || e.state === 'unavailable') return 'Offline';
-    if (!this.on()) return this.st('monitoring') === 'on' ? 'Off · monitoring air' : 'Off';
-    const parts = [this.auto() ? `Auto · speed ${this.speed()}` : `Speed ${this.speed()}`];
-    if (this.oscillating()) parts.push(`oscillating ${this.span()}°`);
-    if (this.back()) parts.push('diffused');
-    if (this.night()) parts.push('night');
+    if (!e || e.state === 'unavailable') return t('Offline');
+    if (!this.on()) return this.st('monitoring') === 'on' ? t('Off · monitoring air') : t('Off');
+    const speed = this.speed();
+    const parts = [this.auto() ? t('Auto · speed {speed}', { speed }) : t('Speed {speed}', { speed })];
+    if (this.oscillating()) parts.push(t('oscillating {angle}°', { angle: this.span() }));
+    if (this.back()) parts.push(t('diffused'));
+    if (this.night()) parts.push(t('night'));
     return parts.join(' · ');
   }
 
   protected alerts(): AlertItem[] {
     const out: AlertItem[] = [];
-    if (this.isTrue('filter_replace')) out.push({ icon: mdiAirFilter, text: 'Filter life is low. Order a replacement filter soon.' });
+    if (this.isTrue('filter_replace')) out.push({ icon: mdiAirFilter, text: t('Filter life is low. Order a replacement filter soon.') });
     const faults = Object.values(this.h?.entities ?? {}).filter(
       (r) => r.device_id === this.deviceId && /_fault_/.test(r.entity_id) && this.h?.states[r.entity_id]?.state === 'on',
     );
     for (const f of faults) {
-      out.push({ icon: ICON_WARN, text: `${this.h?.states[f.entity_id]?.attributes.friendly_name ?? 'Fault'} reported`, tone: 'error' });
+      const name = this.h?.states[f.entity_id]?.attributes.friendly_name;
+      out.push({ icon: ICON_WARN, text: name != null ? t('{name} reported', { name: String(name) }) : t('Fault reported'), tone: 'error' });
     }
     return out;
   }
@@ -497,7 +494,7 @@ export class DysonPureCoolCard extends ApplianceCard<Role, DysonConfig> {
       items.push({
         key: 'aqi',
         icon: mdiAirFilter,
-        label: 'AQI',
+        label: t('AQI'),
         value: this.fmt(inside.value),
         sub: [inside.category, inside.pollutant].filter(Boolean).join(' · '),
         tone: inside.tone,
@@ -509,7 +506,7 @@ export class DysonPureCoolCard extends ApplianceCard<Role, DysonConfig> {
       items.push({
         key: 'outdoor',
         icon: mdiWeatherWindy,
-        label: 'Outdoor AQI',
+        label: t('Outdoor AQI'),
         value: this.fmt(outside.value),
         sub: [outside.category, outside.pollutant].filter(Boolean).join(' · '),
         tone: outside.tone,
@@ -522,8 +519,8 @@ export class DysonPureCoolCard extends ApplianceCard<Role, DysonConfig> {
     add('no2', 'NO₂', mdiMoleculeCo2);
     add('co2', 'CO₂', mdiMoleculeCo2);
     add('hcho', 'HCHO', mdiMoleculeCo2, 3);
-    add('temperature', 'Temp', mdiThermometer, 1);
-    add('humidity', 'Humidity', mdiWaterPercent);
+    add('temperature', t('Temp'), mdiThermometer, 1);
+    add('humidity', t('Humidity'), mdiWaterPercent);
     return items;
   }
 
@@ -559,7 +556,7 @@ export class DysonPureCoolCard extends ApplianceCard<Role, DysonConfig> {
       <div class="big" style="font-size:clamp(1.5rem, 7cqi, 2.3rem)">
         <span class="aq-dot" style="background:${b.color};color:${b.color}"></span>${b.label}
       </div>
-      <div class="cap">Indoor air quality</div>
+      <div class="cap">${t('Indoor air quality')}</div>
       ${pm !== undefined ? html`<div class="cap2">PM2.5 · ${this.fmt(pm)} µg/m³</div>` : nothing}
     </div>`;
   }
@@ -665,8 +662,8 @@ export class DysonPureCoolCard extends ApplianceCard<Role, DysonConfig> {
     const on = this.on();
     const presets = (this.attr<string[]>('fan', 'preset_modes') ?? ['auto', 'manual']).map((p) => p.toLowerCase());
     const modeOpts: SegmentOption[] = [
-      { value: 'auto', label: 'Auto', icon: mdiAutorenew },
-      { value: 'manual', label: 'Manual', icon: mdiFan },
+      { value: 'auto', label: t('Auto'), icon: mdiAutorenew },
+      { value: 'manual', label: t('Manual'), icon: mdiFan },
     ].filter((o) => presets.includes(o.value));
     const features = this.num('fan', 'supported_features') ?? 63;
     const canOsc = (features & 2) === 2;
@@ -681,18 +678,18 @@ export class DysonPureCoolCard extends ApplianceCard<Role, DysonConfig> {
         ? html`<aa-segmented
             .options=${modeOpts}
             .value=${on ? (this.auto() ? 'auto' : 'manual') : ''}
-            label="Mode"
+            label=${t('Mode')}
             @value-changed=${(e: CustomEvent) => this.setPreset(e.detail.value)}
           ></aa-segmented>`
         : nothing}
       <div class="row">
         <div class="row-head">
-          <span>Airflow speed${this.auto() ? ' · set automatically in Auto' : ''}</span>
-          <span class="val">${on ? this.speed() : 'Off'} / 10</span>
+          <span>${this.auto() ? t('Airflow speed · set automatically in Auto') : t('Airflow speed')}</span>
+          <span class="val">${on ? this.speed() : t('Off')} / 10</span>
         </div>
         <aa-slider
           segments
-          label="Airflow speed"
+          label=${t('Airflow speed')}
           .min=${1}
           .max=${10}
           .step=${1}
@@ -702,11 +699,11 @@ export class DysonPureCoolCard extends ApplianceCard<Role, DysonConfig> {
       </div>
       ${canOsc
         ? html`<div class="row">
-            <div class="row-head"><span>Oscillation</span><span class="val">${this.oscillating() ? `${this.span()}°` : 'Off'}</span></div>
+            <div class="row-head"><span>${t('Oscillation')}</span><span class="val">${this.oscillating() ? `${this.span()}°` : t('Off')}</span></div>
             <aa-segmented
-              .options=${[{ value: 'off', label: 'Off' }, ...oscOptions.map((o) => ({ value: o, label: o }))]}
+              .options=${[{ value: 'off', label: t('Off') }, ...oscOptions.map((o) => ({ value: o, label: o }))]}
               .value=${this.oscillating() ? curOsc ?? '' : 'off'}
-              label="Oscillation"
+              label=${t('Oscillation')}
               @value-changed=${(e: CustomEvent) => this.setOsc(e.detail.value)}
             ></aa-segmented>
           </div>`
@@ -714,26 +711,26 @@ export class DysonPureCoolCard extends ApplianceCard<Role, DysonConfig> {
       <div class="chips">
         ${canDir
           ? html`<button class="chip ${this.back() ? 'on' : ''}" @click=${() => this.toggleDir()}
-              title="Front airflow cools you; diffused airflow purifies without a breeze">
-              ${icon(this.back() ? mdiArrowLeft : mdiRotate3dVariant)} Airflow
-              <span class="state">${this.back() ? 'Diffused' : 'Front'}</span>
+              title=${t('Front airflow cools you; diffused airflow purifies without a breeze')}>
+              ${icon(this.back() ? mdiArrowLeft : mdiRotate3dVariant)} ${t('Airflow')}
+              <span class="state">${this.back() ? t('Diffused') : t('Front')}</span>
             </button>`
           : nothing}
         ${this.ent('night_mode')
           ? html`<button class="chip ${night ? 'on' : ''}" @click=${() => this.toggle('night_mode', 'night', night)}>
-              ${icon(mdiWeatherNight)} Night mode <span class="state">${night ? 'On' : 'Off'}</span>
+              ${icon(mdiWeatherNight)} ${t('Night mode')} <span class="state">${night ? t('On') : t('Off')}</span>
             </button>`
           : nothing}
         ${this.ent('sleep_timer')
-          ? html`<button class="chip ${timer > 0 ? 'on' : ''}" @click=${() => this.cycleSleep(timer)} title="Tap to cycle">
-              ${icon(mdiTimerOutline)} Sleep timer
-              <span class="state">${timer > 0 ? (timer >= 60 ? `${+(timer / 60).toFixed(1)} h` : `${timer} min`) : 'Off'}</span>
+          ? html`<button class="chip ${timer > 0 ? 'on' : ''}" @click=${() => this.cycleSleep(timer)} title=${t('Tap to cycle')}>
+              ${icon(mdiTimerOutline)} ${t('Sleep timer')}
+              <span class="state">${timer > 0 ? (timer >= 60 ? t('{h} h', { h: new Intl.NumberFormat(locale(), { maximumFractionDigits: 1 }).format(timer / 60) }) : t('{m} min', { m: timer })) : t('Off')}</span>
             </button>`
           : nothing}
         ${this.ent('monitoring')
           ? html`<button class="chip ${monitoring ? 'on' : ''}" @click=${() => this.toggle('monitoring', 'mon', monitoring)}
-              title="Keep sensing air quality while the fan is off">
-              ${icon(mdiSleep)} Monitoring <span class="state">${monitoring ? 'On' : 'Off'}</span>
+              title=${t('Keep sensing air quality while the fan is off')}>
+              ${icon(mdiSleep)} ${t('Monitoring')} <span class="state">${monitoring ? t('On') : t('Off')}</span>
             </button>`
           : nothing}
       </div>
@@ -743,23 +740,36 @@ export class DysonPureCoolCard extends ApplianceCard<Role, DysonConfig> {
 
   /** Hourly PM2.5 bars for the last day, with its average. */
   private renderHistory() {
-    const bars = this.hist?.bars ?? [];
-    if (!this.historyHours() || bars.length < 3) return nothing;
+    const points = this.hist?.points ?? [];
+    if (!this.historyHours() || points.length < 3) return nothing;
     const pm = this.pm25();
+    // The hours are labelled as the card draws, not when the statistics arrive, so a change of language reaches them.
+    const lang = this.h?.locale?.language || undefined;
+    let hourFmt: Intl.DateTimeFormat | undefined;
+    try {
+      hourFmt = new Intl.DateTimeFormat(lang, { hour: 'numeric' });
+    } catch {
+      hourFmt = undefined;
+    }
+    const fmtHour = (d: Date) => (hourFmt ? hourFmt.format(d) : String(d.getHours()));
+    const bars: Bar[] = points.map(({ at, value }) => {
+      const d = new Date(at);
+      return { label: d.getHours() % 6 === 0 ? fmtHour(d) : '', value, title: `${fmtHour(d)}: ${this.fmt(value, 1)} µg/m³` };
+    });
     return html`<div class="history" @click=${() => this.moreInfo(this.eid('pm25'))}>
       <div class="section-title">
-        <span>PM2.5 · last ${this.historyHours()} h</span>
-        ${pm !== undefined ? html`<span class="aside">now ${this.fmt(pm)} µg/m³</span>` : nothing}
+        <span>${tn('PM2.5 · last {n} h', 'PM2.5 · last {n} h', this.historyHours())}</span>
+        ${pm !== undefined ? html`<span class="aside">${t('now {value} µg/m³', { value: this.fmt(pm) })}</span>` : nothing}
       </div>
-      ${barChart(bars, 'µg/m³', 1)}
+      ${barChart(bars, 'µg/m³', 1, msg('Particulate history'))}
     </div>`;
   }
 
   private renderFilters() {
     const rows = (
       [
-        ['hepa', 'HEPA'],
-        ['carbon', 'Carbon'],
+        ['hepa', t('HEPA filter')],
+        ['carbon', t('Carbon filter')],
       ] as Array<[Role, string]>
     ).filter(([r]) => this.num(r) !== undefined);
     if (!rows.length) return nothing;
@@ -767,7 +777,7 @@ export class DysonPureCoolCard extends ApplianceCard<Role, DysonConfig> {
       ${rows.map(([r, label]) => {
         const v = this.num(r) ?? 0;
         return html`<div class="filter" @click=${() => this.moreInfo(this.eid(r))}>
-          <span>${label} filter</span>
+          <span>${label}</span>
           <div class="bar"><i class=${v <= 15 ? 'low' : ''} style="width:${Math.max(2, Math.min(100, v))}%"></i></div>
           <b>${this.fmt(v)}%</b>
         </div>`;

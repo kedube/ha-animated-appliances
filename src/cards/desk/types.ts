@@ -31,6 +31,9 @@ export interface HomeAssistant {
   devices?: Record<string, HassDevice>;
   config: { unit_system: { length: string } };
   themes?: { darkMode?: boolean };
+  /** The user's language (the language the card speaks). */
+  locale?: { language?: string };
+  language?: string;
   callService(
     domain: string,
     service: string,

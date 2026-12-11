@@ -21,6 +21,7 @@ import {
 import { mdiCalendarMonth, mdiCash, mdiFlash, mdiLightningBolt, mdiSineWave } from '../../shared/icons';
 import { VB, applyMeterFrame, fitDigits, renderRevelo, type ReveloView } from './render';
 import { energyFixture } from './fixture';
+import { locale, msg, t, tn } from '../../i18n';
 
 type Role =
   | 'usage_bill'
@@ -125,7 +126,7 @@ export class ReveloMeterCard extends ApplianceCard<Role, ReveloConfig> {
 
   protected readonly primaryRole = 'usage_bill' as const;
   protected readonly viewBox = VB;
-  protected readonly defaultName = 'Electric Meter';
+  protected readonly defaultName = msg('Electric Meter');
   protected readonly roleSpecs: RoleSpecs<Role> = {
     usage_bill: { domains: ['sensor'], keys: ['energy_usage'], platforms: NG },
     cost_bill: { domains: ['sensor'], keys: ['energy_cost'], platforms: NG },
@@ -348,11 +349,12 @@ export class ReveloMeterCard extends ApplianceCard<Role, ReveloConfig> {
     const p = this.livePower();
     const today = this.todayKwh();
     const parts: string[] = [];
-    if (p !== undefined) parts.push(p < 0 ? `Exporting ${this.fmt(-p / 1000, 2)} kW` : `Using ${this.fmt(p / 1000, 2)} kW now`);
-    if (today !== undefined) parts.push(`${this.fmt(today, 1)} kWh today`);
+    if (p !== undefined) parts.push(p < 0 ? t('Exporting {kw} kW', { kw: this.fmt(-p / 1000, 2) }) : t('Using {kw} kW now', { kw: this.fmt(p / 1000, 2) }));
+    if (today !== undefined) parts.push(t('{kwh} kWh today', { kwh: this.fmt(today, 1) }));
     if (!parts.length) {
       if (this.standardMeter()) return nextReadText(this.st('next_read'));
-      return this.usage ? `Usage via ${this.usage.source}` : 'Waiting for data';
+      if (!this.usage) return t('Waiting for data');
+      return this.usage.source === 'panel' ? t('Usage via panel') : t('Usage via {source}', { source: this.usage.source });
     }
     return parts.join(' · ');
   }
@@ -367,7 +369,7 @@ export class ReveloMeterCard extends ApplianceCard<Role, ReveloConfig> {
       items.push({
         key: 'today',
         icon: mdiLightningBolt,
-        label: 'Today',
+        label: t('Today'),
         value: this.fmt(today, 1),
         unit: 'kWh',
         sub: costToday !== undefined ? this.money(costToday) : rate !== undefined ? `≈ ${this.money(today * rate)}` : undefined,
@@ -380,10 +382,10 @@ export class ReveloMeterCard extends ApplianceCard<Role, ReveloConfig> {
         items.push({
           key: 'avg',
           icon: mdiLightningBolt,
-          label: 'Average day',
+          label: t('Average day'),
           value: this.fmt(avg, 1),
           unit: 'kWh',
-          sub: rate !== undefined ? `≈ ${this.money(avg * rate)} · last bill` : 'Last bill',
+          sub: rate !== undefined ? t('≈ {cost} · last bill', { cost: this.money(avg * rate) }) : t('Last bill'),
           entity: this.eid('avg_daily'),
         });
       }
@@ -394,9 +396,13 @@ export class ReveloMeterCard extends ApplianceCard<Role, ReveloConfig> {
       items.push({
         key: 'bill',
         icon: mdiCash,
-        label: 'Current bill',
+        label: t('Current bill'),
         value: this.money(this.num('bill_amount'), 0),
-        sub: due ? `${bill.attributes.status === 'PAID' ? 'Paid' : 'Due'} ${due.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}` : undefined,
+        sub: due
+          ? bill.attributes.status === 'PAID'
+            ? t('Paid {date}', { date: due.toLocaleDateString(locale(), { month: 'short', day: 'numeric' }) })
+            : t('Due {date}', { date: due.toLocaleDateString(locale(), { month: 'short', day: 'numeric' }) })
+          : undefined,
         entity: bill.entity_id,
       });
     }
@@ -404,7 +410,7 @@ export class ReveloMeterCard extends ApplianceCard<Role, ReveloConfig> {
       items.push({
         key: 'last',
         icon: mdiCalendarMonth,
-        label: 'Last bill',
+        label: t('Last bill'),
         value: this.fmt(this.num('usage_bill')),
         unit: 'kWh',
         sub: this.ent('cost_bill') ? this.money(this.num('cost_bill')) : undefined,
@@ -412,11 +418,11 @@ export class ReveloMeterCard extends ApplianceCard<Role, ReveloConfig> {
       });
     }
     if (rate !== undefined) {
-      items.push({ key: 'rate', icon: mdiFlash, label: 'Rate', value: `${this.fmt(rate * 100, 1)}¢`, unit: '/kWh', entity: this.eid('rate') });
+      items.push({ key: 'rate', icon: mdiFlash, label: t('Rate'), value: `${this.fmt(rate * 100, 1)}¢`, unit: '/kWh', entity: this.eid('rate') });
     }
     const v = this.volts();
     if (v !== undefined && items.length < 4) {
-      items.push({ key: 'v', icon: mdiSineWave, label: 'Service', value: this.fmt(v, 0), unit: 'V', sub: this.panel?.freq ? `${this.fmt(this.val(this.panel.freq), 2)} Hz` : undefined });
+      items.push({ key: 'v', icon: mdiSineWave, label: t('Service'), value: this.fmt(v, 0), unit: 'V', sub: this.panel?.freq ? `${this.fmt(this.val(this.panel.freq), 2)} Hz` : undefined });
     }
     return items;
   }
@@ -463,10 +469,10 @@ export class ReveloMeterCard extends ApplianceCard<Role, ReveloConfig> {
     const total = (l1 ?? 0) + (l2 ?? 0);
     return html`<div class="hero right" style="top:24%;max-width:34%">
       <div class="big">${p !== undefined ? this.fmt(Math.abs(p) / 1000, 2) : '—'}<span class="u">kW</span></div>
-      <div class="cap">${p !== undefined && p < 0 ? 'Exporting now' : 'Live demand'}</div>
+      <div class="cap">${p !== undefined && p < 0 ? t('Exporting now') : t('Live demand')}</div>
       ${l1 !== undefined && l2 !== undefined && total > 0
         ? html`<div class="cap2">L1 ${this.fmt(l1 / 1000, 2)} · L2 ${this.fmt(l2 / 1000, 2)}</div>
-            <div class="legs" style="width:120px" title="Leg balance">
+            <div class="legs" style="width:120px" title=${t('Leg balance')}>
               <div class="l" style="flex-grow:${l1}"></div><div class="l l2" style="flex-grow:${l2}"></div>
             </div>`
         : nothing}
@@ -529,7 +535,7 @@ export class ReveloMeterCard extends ApplianceCard<Role, ReveloConfig> {
     const v = this.volts();
     return html`<div>
       <div class="section-title">
-        <span>Circuits now</span>
+        <span>${t('Circuits now')}</span>
         <span class="aside">${p.name}${v !== undefined ? ` · ${this.fmt(v, 0)} V` : ''}</span>
       </div>
       <div class="circuits">
@@ -554,15 +560,17 @@ export class ReveloMeterCard extends ApplianceCard<Role, ReveloConfig> {
       const isToday = d.day.toDateString() === today;
       const value = isToday && live !== undefined ? live : d.value;
       return {
-        label: d.day.toLocaleDateString(undefined, { weekday: 'narrow' }),
+        label: d.day.toLocaleDateString(locale(), { weekday: 'narrow' }),
         value,
         highlight: isToday,
         partial: isToday,
-        title: `${d.day.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}: ${value.toFixed(1)} kWh`,
+        title: t('{date}: {value} kWh', { date: d.day.toLocaleDateString(locale(), { weekday: 'short', month: 'short', day: 'numeric' }), value: value.toFixed(1) }),
       };
     });
     return html`<div>
-      <div class="section-title"><span>Last ${days} days</span><span class="aside">kWh · ${this.usage.source}</span></div>
+      <div class="section-title">
+        <span>${tn('Last {n} day', 'Last {n} days', days)}</span><span class="aside">${this.usage.source === 'panel' ? t('kWh · panel') : `kWh · ${this.usage.source}`}</span>
+      </div>
       ${barChart(bars, 'kWh')}
     </div>`;
   }

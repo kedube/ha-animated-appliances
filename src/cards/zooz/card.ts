@@ -11,6 +11,7 @@ import { stubFor } from '../../shared/stub';
 import type { SegmentOption } from '../../shared/controls';
 import { isAvailable, type HassEntity, type HomeAssistant } from '../../ha-types';
 import { mdiHeatWave, mdiPowerPlug, mdiSnowflakeMelt, mdiThermometer, mdiWater, mdiWaterOff } from '../../shared/icons';
+import { msg, t, tx } from '../../i18n';
 import { DRIP, FLOOR_SQUASH, PROBE_OUTLINE, PUDDLE, STAGE_PER_MM, VB, renderZooz, zoozStageStyles, type LedMode, type ZoozView } from './render';
 import { ZoozStage, type Quality } from './stage';
 import { glAvailable, onRestore } from './gl';
@@ -107,7 +108,7 @@ export class ZoozZac36Card extends ApplianceCard<Role, ZoozConfig> {
 
   protected readonly primaryRole = 'valve' as const;
   protected readonly viewBox = VB;
-  protected readonly defaultName = 'Zooz Titan Valve Actuator';
+  protected readonly defaultName = msg('Zooz Titan Valve Actuator');
   protected readonly roleSpecs: RoleSpecs<Role> = {
     // The valve itself: Z-Wave JS makes the Binary Switch a `switch`; a `valve` (switch_as_x or another integration) also works.
     valve: { domains: ['valve', 'switch'], deviceClasses: ['water'], patterns: [/valve|titan|water|zac36/], filter: (c) => !c.reg?.entity_category, anyOfDomain: true },
@@ -408,23 +409,24 @@ export class ZoozZac36Card extends ApplianceCard<Role, ZoozConfig> {
   }
 
   protected statusText(): string {
-    if (!this.ent('valve')) return 'Not found';
-    if (!this.online()) return 'Offline';
-    const t = this.temperature();
+    if (!this.ent('valve')) return t('Not found');
+    if (!this.online()) return t('Offline');
+    const temp = this.temperature();
     const unit = this.tempUnit();
     const target = this.targetOpen();
     const mv = this.moving();
     const parts: string[] = [];
     if (this.leakOn()) {
-      parts.push('Water leak detected');
-      parts.push(mv === 'closing' ? 'closing the valve' : target === false ? 'valve closed' : 'valve still open');
-    } else if (this.isTrue('jammed')) parts.push('Valve jammed');
-    else if (mv) parts.push(mv === 'opening' ? 'Opening…' : 'Closing…');
-    else parts.push(target === undefined ? 'Position unknown' : target ? 'Open · water on' : 'Closed · water off');
-    if (this.freezing()) parts.push(`freeze alarm${t !== undefined ? ` ${this.fmt(t, 1)} ${unit}` : ''}`);
-    else if (this.nearFreezing()) parts.push(`near freezing ${this.fmt(t, 1)} ${unit}`);
-    else if (this.overheated()) parts.push(`overheat alarm${t !== undefined ? ` ${this.fmt(t, 1)} ${unit}` : ''}`);
-    if (this.onMains() === false) parts.push('on backup battery');
+      parts.push(t('Water leak detected'));
+      parts.push(mv === 'closing' ? t('closing the valve') : target === false ? t('valve closed') : t('valve still open'));
+    } else if (this.isTrue('jammed')) parts.push(t('Valve jammed'));
+    else if (mv) parts.push(mv === 'opening' ? t('Opening…') : t('Closing…'));
+    else parts.push(target === undefined ? t('Position unknown') : target ? t('Open · water on') : t('Closed · water off'));
+    const reading = temp !== undefined ? { temp: this.fmt(temp, 1), unit } : undefined;
+    if (this.freezing()) parts.push(reading ? t('freeze alarm {temp} {unit}', reading) : t('freeze alarm'));
+    else if (this.nearFreezing()) parts.push(t('near freezing {temp} {unit}', { temp: this.fmt(temp, 1), unit }));
+    else if (this.overheated()) parts.push(reading ? t('overheat alarm {temp} {unit}', reading) : t('overheat alarm'));
+    if (this.onMains() === false) parts.push(t('on backup battery'));
     return parts.join(' · ');
   }
 
@@ -438,7 +440,7 @@ export class ZoozZac36Card extends ApplianceCard<Role, ZoozConfig> {
     try {
       const today = d.toDateString() === new Date().toDateString();
       const f = new Intl.DateTimeFormat(lang, today ? { hour: 'numeric', minute: '2-digit' } : { month: 'short', day: 'numeric' });
-      return `since ${f.format(d)}`;
+      return t('since {when}', { when: f.format(d) });
     } catch {
       return undefined;
     }
@@ -448,8 +450,18 @@ export class ZoozZac36Card extends ApplianceCard<Role, ZoozConfig> {
     if (!this.ent('valve')) return nothing;
     const target = this.targetOpen();
     const mv = this.moving();
-    const big = !this.online() ? 'Offline' : mv ? (mv === 'opening' ? 'Opening' : 'Closing') : target === undefined ? '—' : target ? 'Open' : 'Closed';
-    const cap = !this.online() || target === undefined ? 'Water valve' : mv ? 'Turning the valve' : target ? 'Water on' : 'Water off';
+    const big = !this.online()
+      ? t('Offline')
+      : mv
+        ? mv === 'opening'
+          ? t('Opening')
+          : t('Closing')
+        : target === undefined
+          ? '—'
+          : target
+            ? tx('state', 'Open')
+            : t('Closed');
+    const cap = !this.online() || target === undefined ? t('Water valve') : mv ? t('Turning the valve') : target ? t('Water on') : t('Water off');
     const since = mv || !this.online() ? undefined : this.sinceText();
     return html`<div class="hero left">
       <div class="big">${big}</div>
@@ -463,40 +475,48 @@ export class ZoozZac36Card extends ApplianceCard<Role, ZoozConfig> {
     if (!this.online()) return out;
     const target = this.targetOpen();
     const unit = this.tempUnit();
-    const t = this.temperature();
+    const temp = this.temperature();
     if (this.leakOn()) {
-      const auto = this.autoClose();
-      const text =
-        target === false
-          ? `Water leak at the probe. The valve ${this.moving() === 'closing' ? 'is closing' : 'closed'}${auto === false ? '' : ' automatically'} and stays shut until the alarm is reset at the valve.`
-          : auto === false
-            ? 'Water leak at the probe, and leak shut-off (setting 51) is disabled. Close the valve.'
-            : 'Water leak at the probe. The valve should be closing; check it if it does not.';
-      out.push({ icon: ICON_WATER_ALERT, text, tone: 'error' });
+      out.push({ icon: ICON_WATER_ALERT, text: this.leakText(target), tone: 'error' });
     } else if (target === false && this.leakCleared) {
       out.push({
         icon: ICON_INFO,
-        text: 'The probe is dry again. If the valve will not open, hold its button until it beeps twice to reset the leak alarm.',
+        text: t('The probe is dry again. If the valve will not open, hold its button until it beeps twice to reset the leak alarm.'),
         tone: 'info',
       });
     }
     if (this.isTrue('jammed')) {
-      out.push({ icon: ICON_WARN, text: 'The valve jammed: the motor stalled before reaching its stop. Check that the handle turns freely and the clamps are tight.', tone: 'error' });
+      out.push({
+        icon: ICON_WARN,
+        text: t('The valve jammed: the motor stalled before reaching its stop. Check that the handle turns freely and the clamps are tight.'),
+        tone: 'error',
+      });
     }
     if (this.freezing()) {
       out.push({
         icon: mdiSnowflakeMelt,
-        text: `Freeze alarm${t !== undefined ? `: ${this.fmt(t, 1)} ${unit} at the valve` : ''}. Insulate or heat the pipe before it bursts.`,
+        text:
+          temp !== undefined
+            ? t('Freeze alarm: {temp} {unit} at the valve. Insulate or heat the pipe before it bursts.', { temp: this.fmt(temp, 1), unit })
+            : t('Freeze alarm. Insulate or heat the pipe before it bursts.'),
         tone: 'error',
       });
     } else if (this.nearFreezing()) {
       out.push({
         icon: mdiSnowflakeMelt,
-        text: `Near freezing: ${this.fmt(t, 1)} ${unit} at the valve (warning at ${this.fmt(this.warnTemp())} ${unit}). Insulate or heat the pipe before it freezes.`,
+        text: t('Near freezing: {temp} {unit} at the valve (warning at {warn} {unit}). Insulate or heat the pipe before it freezes.', {
+          temp: this.fmt(temp, 1),
+          unit,
+          warn: this.fmt(this.warnTemp()),
+        }),
         tone: 'warn',
       });
     } else if (this.overheated()) {
-      out.push({ icon: mdiHeatWave, text: `Overheat alarm${t !== undefined ? `: ${this.fmt(t, 1)} ${unit} at the valve` : ''}.`, tone: 'warn' });
+      out.push({
+        icon: mdiHeatWave,
+        text: temp !== undefined ? t('Overheat alarm: {temp} {unit} at the valve.', { temp: this.fmt(temp, 1), unit }) : t('Overheat alarm.'),
+        tone: 'warn',
+      });
     }
     const b = this.backup();
     if (this.onMains() === false) {
@@ -504,14 +524,34 @@ export class ZoozZac36Card extends ApplianceCard<Role, ZoozConfig> {
         icon: mdiPowerPlug,
         text:
           b.state === 'none'
-            ? 'Mains power is out and no backup battery is fitted.'
-            : `Mains power is out: running on the ZAC92 backup battery${b.level !== undefined ? ` (${this.fmt(b.level)} %)` : ''}. It closes the valve if the battery runs low.`,
+            ? t('Mains power is out and no backup battery is fitted.')
+            : b.level !== undefined
+              ? t('Mains power is out: running on the ZAC92 backup battery ({pct} %). It closes the valve if the battery runs low.', { pct: this.fmt(b.level) })
+              : t('Mains power is out: running on the ZAC92 backup battery. It closes the valve if the battery runs low.'),
         tone: 'warn',
       });
     } else if (b.state === 'low') {
-      out.push({ icon: mdiPowerPlug, text: 'The backup battery is low. Recharge or replace the ZAC92.', tone: 'warn' });
+      out.push({ icon: mdiPowerPlug, text: t('The backup battery is low. Recharge or replace the ZAC92.'), tone: 'warn' });
     }
     return out;
+  }
+
+  /** The leak alarm: whether the valve has closed or is closing, and whether the Titan did it by itself (setting 51). */
+  private leakText(target: boolean | undefined): string {
+    const auto = this.autoClose();
+    if (target === false) {
+      if (this.moving() === 'closing') {
+        return auto === false
+          ? t('Water leak at the probe. The valve is closing and stays shut until the alarm is reset at the valve.')
+          : t('Water leak at the probe. The valve is closing automatically and stays shut until the alarm is reset at the valve.');
+      }
+      return auto === false
+        ? t('Water leak at the probe. The valve closed and stays shut until the alarm is reset at the valve.')
+        : t('Water leak at the probe. The valve closed automatically and stays shut until the alarm is reset at the valve.');
+    }
+    return auto === false
+      ? t('Water leak at the probe, and leak shut-off (setting 51) is disabled. Close the valve.')
+      : t('Water leak at the probe. The valve should be closing; check it if it does not.');
   }
 
   protected stats(): StatItem[] {
@@ -525,18 +565,18 @@ export class ZoozZac36Card extends ApplianceCard<Role, ZoozConfig> {
       items.push({
         key: 'temp',
         icon: mdiThermometer,
-        label: 'Temp',
+        label: t('Temp'),
         value: this.fmt(this.temperature(), 1),
         unit: this.tempUnit(),
         sub: f
-          ? 'Freeze alarm'
+          ? t('Freeze alarm')
           : near
-            ? 'Near freezing'
+            ? t('Near freezing')
             : o
-              ? 'Overheat alarm'
+              ? t('Overheat alarm')
               : warn !== undefined
-                ? `Warn at ${this.fmt(warn)}°`
-                : `Freeze at ${this.fmt(this.fromF(FREEZE_F))}°`,
+                ? t('Warn at {temp}°', { temp: this.fmt(warn) })
+                : t('Freeze at {temp}°', { temp: this.fmt(this.fromF(FREEZE_F)) }),
         tone: f ? 'error' : near || o ? 'warn' : undefined,
         entity: temp.entity_id,
       });
@@ -547,9 +587,9 @@ export class ZoozZac36Card extends ApplianceCard<Role, ZoozConfig> {
       items.push({
         key: 'leak',
         icon: ICON_WATER_ALERT,
-        label: 'Leak',
-        value: !this.has('leak') ? '—' : wet ? 'Wet' : 'Dry',
-        sub: auto === false ? 'Shut-off off' : 'Shut-off on',
+        label: t('Leak'),
+        value: !this.has('leak') ? '—' : wet ? t('Wet') : tx('state', 'Dry'),
+        sub: auto === false ? t('Shut-off off') : t('Shut-off on'),
         tone: wet ? 'error' : this.has('leak') ? 'good' : undefined,
         entity: this.eid('leak'),
       });
@@ -560,15 +600,15 @@ export class ZoozZac36Card extends ApplianceCard<Role, ZoozConfig> {
       items.push({
         key: 'power',
         icon: mdiPowerPlug,
-        label: 'Power',
-        value: mains === false ? 'Battery' : mains ? 'Mains' : '—',
+        label: tx('supply', 'Power'),
+        value: mains === false ? t('Battery') : mains ? t('Mains') : '—',
         sub:
           b.state === 'none'
-            ? 'No backup'
+            ? t('No backup')
             : b.state === 'low'
-              ? 'Backup low'
+              ? t('Backup low')
               : b.level !== undefined
-                ? `Backup ${this.fmt(b.level)} %`
+                ? t('Backup {pct} %', { pct: this.fmt(b.level) })
                 : undefined,
         tone: mains === false || b.state === 'low' ? 'warn' : undefined,
         entity: this.eid('mains') ?? this.eid('battery'),
@@ -799,8 +839,8 @@ export class ZoozZac36Card extends ApplianceCard<Role, ZoozConfig> {
     const avail = this.has('valve');
     const latched = this.alarmLatched();
     const opts: SegmentOption[] = [
-      { value: 'open', label: 'Open', icon: mdiWater, disabled: latched },
-      { value: 'closed', label: 'Close', icon: mdiWaterOff },
+      { value: 'open', label: tx('action', 'Open'), icon: mdiWater, disabled: latched },
+      { value: 'closed', label: tx('action', 'Close'), icon: mdiWaterOff },
     ];
     const led = this.ent('led');
     const ledPct = Math.round(this.ledLevel() * 100);
@@ -808,26 +848,26 @@ export class ZoozZac36Card extends ApplianceCard<Role, ZoozConfig> {
     return html`
       <div class="row">
         <div class="row-head">
-          <span>Main water</span>
-          <span class="val">${mv ? (mv === 'opening' ? 'Opening…' : 'Closing…') : target === undefined ? '—' : target ? 'On' : 'Off'}</span>
+          <span>${t('Main water')}</span>
+          <span class="val">${mv ? (mv === 'opening' ? t('Opening…') : t('Closing…')) : target === undefined ? '—' : target ? t('On') : t('Off')}</span>
         </div>
         <aa-segmented
           .options=${opts}
           .value=${target === undefined ? '' : target ? 'open' : 'closed'}
           ?disabled=${!avail}
-          label="Water valve"
+          label=${t('Water valve')}
           @value-changed=${(e: CustomEvent) => this.command(e.detail.value === 'open')}
         ></aa-segmented>
         ${latched
-          ? html`<div class="hint">Opening is blocked while the leak alarm is on. Dry the probe, then hold the Titan's button until it beeps twice.</div>`
+          ? html`<div class="hint">${t("Opening is blocked while the leak alarm is on. Dry the probe, then hold the Titan's button until it beeps twice.")}</div>`
           : nothing}
       </div>
       ${led
         ? html`<div class="row">
-            <div class="row-head"><span>Status LED</span><span class="val">${ledPct ? `${ledPct} %` : 'Off'}</span></div>
+            <div class="row-head"><span>${t('Status LED')}</span><span class="val">${ledPct ? `${ledPct} %` : t('Off')}</span></div>
             <aa-slider
               novalue
-              label="Status LED brightness"
+              label=${t('Status LED brightness')}
               unit="%"
               .min=${0}
               .max=${99}
@@ -852,7 +892,7 @@ export class ZoozZac36Card extends ApplianceCard<Role, ZoozConfig> {
     this.h.callService(domain, service, { entity_id: id }).catch((err: any) => {
       this.intent = undefined;
       this.bump();
-      const message = `${domain}.${service} failed: ${err?.message ?? err}`;
+      const message = t('{action} failed: {error}', { action: `${domain}.${service}`, error: String(err?.message ?? err) });
       this.dispatchEvent(new CustomEvent('hass-notification', { detail: { message }, bubbles: true, composed: true }));
     });
   }

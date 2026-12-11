@@ -1,5 +1,6 @@
 import { html, svg } from 'lit';
 import type { SVGTemplateResult, TemplateResult } from 'lit';
+import { t } from '../../i18n';
 import { project, type Camera, type V3 } from '../../shared/space';
 import { ERA, ONE, STAGE_CAMS, VB, eraTopY, type SpeakerKind } from './model';
 import type { Finish } from './gl';
@@ -259,6 +260,15 @@ export function renderSpeaker(v: SpeakerView, uid: string, webgl = true, at?: { 
       <g fill=${c.core}>${l.shape}</g>
     </g>`;
   const name = v.kind === 'one' ? 'Sonos One' : 'Sonos Era 300';
+  const lit = v.light !== 'off';
+  const label =
+    v.finish === 'black'
+      ? lit
+        ? t('{name}, black, status light on', { name })
+        : t('{name}, black', { name })
+      : lit
+        ? t('{name}, white, status light on', { name })
+        : t('{name}, white', { name });
   return html`<canvas class="sn-back"></canvas>
     <svg class="sn-under" viewBox=${vb} preserveAspectRatio="xMidYMid meet" aria-hidden="true">
       <defs><filter id=${id('soft')} x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="0.8" /></filter></defs>
@@ -266,7 +276,7 @@ export function renderSpeaker(v: SpeakerView, uid: string, webgl = true, at?: { 
     </svg>
     <canvas class="sn-obj"></canvas>
     <svg class="sn-top ${v.dark ? 'sn-dark' : ''}" viewBox=${vb} preserveAspectRatio="xMidYMid meet" role="img"
-      aria-label=${`${name}, ${v.finish}${v.light === 'off' ? '' : ', status light on'}`}>
+      aria-label=${label}>
       <defs><filter id=${id('bloom')} x="-150%" y="-150%" width="400%" height="400%"><feGaussianBlur stdDeviation="0.9" /></filter></defs>
       ${webgl ? ink : svg``}
       ${status ? glow(lights[0], status, `sn-status sn-${v.light}`) : svg``}
@@ -274,7 +284,7 @@ export function renderSpeaker(v: SpeakerView, uid: string, webgl = true, at?: { 
       ${upward(v, cam)}
       ${webgl
         ? svg``
-        : svg`<text x=${size[0] * 0.68} y=${size[1] / 2} text-anchor="middle" font-size="12" fill="currentColor" opacity="0.6">3D view needs WebGL</text>`}
+        : svg`<text x=${size[0] * 0.68} y=${size[1] / 2} text-anchor="middle" font-size="12" fill="currentColor" opacity="0.6">${t('3D view needs WebGL')}</text>`}
     </svg>`;
 }
 

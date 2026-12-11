@@ -23,6 +23,7 @@ import { WallConnectorStage, type Quality } from './stage';
 import { glAvailable, onRestore } from './gl';
 import { wallConnectorFixture } from './fixture';
 import { faceplateFrom } from './model';
+import { msg, t } from '../../i18n';
 
 type Role =
   | 'status'
@@ -62,16 +63,16 @@ const MODES: Record<string, Mode> = {
 
 /** The integration's own names for its Status states (its strings.json), for when Home Assistant's aren't to hand. */
 const STATE_NAMES: Record<string, string> = {
-  booting: 'Booting',
-  charging: 'Charging',
-  charging_finished: 'Charging finished',
-  charging_reduced: 'Charging (reduced)',
-  connected: 'Vehicle connected',
-  error: 'Error',
-  negotiating: 'Negotiating connection',
-  not_connected: 'Vehicle not connected',
-  ready: 'Ready to charge',
-  waiting_car: 'Waiting for car',
+  booting: msg('Booting'),
+  charging: msg('Charging'),
+  charging_finished: msg('Charging finished'),
+  charging_reduced: msg('Charging (reduced)'),
+  connected: msg('Vehicle connected'),
+  error: msg('Error'),
+  negotiating: msg('Negotiating connection'),
+  not_connected: msg('Vehicle not connected'),
+  ready: msg('Ready to charge'),
+  waiting_car: msg('Waiting for car'),
 };
 
 /** The core Tesla Wall Connector integration (local API, polled every 30 s). */
@@ -90,10 +91,43 @@ const TEMP_ROLES: TempRole[] = ['handle_temp', 'pcb_temp', 'mcu_temp'];
  * PCB cut the current in 25 % steps and the processor stops charging, and each
  * recovers once it is back under `clear`.
  */
-const HEAT: Record<TempRole, { hot: number; clear: number; name: string }> = {
-  handle_temp: { hot: 78, clear: 58, name: 'handle' },
-  pcb_temp: { hot: 100, clear: 80, name: 'PCB' },
-  mcu_temp: { hot: 85, clear: 65, name: 'MCU' },
+const HEAT: Record<TempRole, { hot: number; clear: number }> = {
+  handle_temp: { hot: 78, clear: 58 },
+  pcb_temp: { hot: 100, clear: 80 },
+  mcu_temp: { hot: 85, clear: 65 },
+};
+
+/**
+ * What the card says about each sensor: its tile's label, its reading in a list, and the alerts'
+ * sentences when its heat explains a fault or a reduced current. One sentence per sensor, as the
+ * languages it's translated into inflect "the handle" and "the PCB" differently. {temp} is the
+ * sensor's reading, {limit} where it has to cool to before the Wall Connector recovers.
+ */
+const HEAT_TEXT: Record<TempRole, { label: string; reading: string; faultHot: string; faultWarm: string; reducedHot: string; reducedWarm: string }> = {
+  handle_temp: {
+    label: msg('Handle'),
+    reading: msg('handle {temp}'),
+    faultHot: msg("The handle is at {temp}, so it's most likely 3 blinks, too hot. It starts again once the handle is below {limit}."),
+    faultWarm: msg('The handle is still warm ({temp}), so it may be 3 blinks, too hot. If so, it starts again once the handle is below {limit}.'),
+    reducedHot: msg("Charging at reduced current because it's hot: the handle is at {temp}. It holds the current down until the handle is below {limit}, then goes back to full."),
+    reducedWarm: msg('Charging at reduced current, probably from heat: the handle is at {temp}. After cutting back for heat, it waits for the handle to cool below {limit}.'),
+  },
+  pcb_temp: {
+    label: msg('PCB'),
+    reading: msg('PCB {temp}'),
+    faultHot: msg("The PCB is at {temp}, so it's most likely 3 blinks, too hot. It starts again once the PCB is below {limit}."),
+    faultWarm: msg('The PCB is still warm ({temp}), so it may be 3 blinks, too hot. If so, it starts again once the PCB is below {limit}.'),
+    reducedHot: msg("Charging at reduced current because it's hot: the PCB is at {temp}. It holds the current down until the PCB is below {limit}, then goes back to full."),
+    reducedWarm: msg('Charging at reduced current, probably from heat: the PCB is at {temp}. After cutting back for heat, it waits for the PCB to cool below {limit}.'),
+  },
+  mcu_temp: {
+    label: msg('MCU'),
+    reading: msg('MCU {temp}'),
+    faultHot: msg("The MCU is at {temp}, so it's most likely 3 blinks, too hot. It starts again once the MCU is below {limit}."),
+    faultWarm: msg('The MCU is still warm ({temp}), so it may be 3 blinks, too hot. If so, it starts again once the MCU is below {limit}.'),
+    reducedHot: msg("Charging at reduced current because it's hot: the MCU is at {temp}. It holds the current down until the MCU is below {limit}, then goes back to full."),
+    reducedWarm: msg('Charging at reduced current, probably from heat: the MCU is at {temp}. After cutting back for heat, it waits for the MCU to cool below {limit}.'),
+  },
 };
 
 type Heat = 'cool' | 'warm' | 'hot';
@@ -104,15 +138,13 @@ interface Reading {
   margin: number;
 }
 
-/** Wi-Fi signal in dBm, in words, with the icon to match. */
+/** Wi-Fi signal in dBm, in words (in the user's language: called as the card draws), with the icon to match. */
 function wifiLevel(dbm: number): { word: string; icon: string; weak: boolean } {
-  if (dbm >= -60) return { word: 'strong', icon: mdiWifiStrength4, weak: false };
-  if (dbm >= -70) return { word: 'good', icon: mdiWifiStrength3, weak: false };
-  if (dbm >= -80) return { word: 'fair', icon: mdiWifiStrength2, weak: false };
-  return { word: 'weak', icon: mdiWifiStrength1, weak: true };
+  if (dbm >= -60) return { word: t('strong'), icon: mdiWifiStrength4, weak: false };
+  if (dbm >= -70) return { word: t('good'), icon: mdiWifiStrength3, weak: false };
+  if (dbm >= -80) return { word: t('fair'), icon: mdiWifiStrength2, weak: false };
+  return { word: t('weak'), icon: mdiWifiStrength1, weak: true };
 }
-
-const cap1 = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /**
  * A device of the integration. Home Assistant 2026.8 and newer report the model
@@ -147,7 +179,7 @@ export class TeslaWallConnectorCard extends ApplianceCard<Role, WallConnectorCon
 
   protected readonly primaryRole = 'status' as const;
   protected readonly viewBox = VB;
-  protected readonly defaultName = 'Tesla Universal Wall Connector';
+  protected readonly defaultName = msg('Tesla Universal Wall Connector');
   protected readonly roleSpecs: RoleSpecs<Role> = {
     status: { domains: ['sensor'], keys: ['status'], deviceClasses: ['enum'], patterns: [/_status$/], filter: (c) => !/code/.test(c.objectId) },
     connected: { domains: ['binary_sensor'], keys: ['vehicle_connected'], deviceClasses: ['plug'], patterns: [/vehicle_connected$/] },
@@ -310,11 +342,12 @@ export class TeslaWallConnectorCard extends ApplianceCard<Role, WallConnectorCon
 
   protected statusText(): string {
     const s = this.ent('status');
-    if (!s) return 'Not found';
+    if (!s) return t('Not found');
     const m = this.mode();
-    if (m === 'offline') return 'Offline';
+    if (m === 'offline') return t('Offline');
     const formatted = this.h?.formatEntityState?.(s);
-    const name = formatted && formatted !== s.state ? formatted : (STATE_NAMES[s.state] ?? s.state);
+    const own = STATE_NAMES[s.state];
+    const name = formatted && formatted !== s.state ? formatted : own ? t(own) : s.state;
     if (m === 'charging' || m === 'reduced') {
       const kw = this.kw();
       return kw !== undefined ? `${name} · ${this.fmt(kw, 1)} kW` : name;
@@ -326,18 +359,17 @@ export class TeslaWallConnectorCard extends ApplianceCard<Role, WallConnectorCon
     const out: AlertItem[] = [];
     switch (this.mode()) {
       case 'offline':
-        out.push({ icon: mdiWifiOff, tone: 'warn', text: "Home Assistant can't reach the Wall Connector over Wi-Fi. It still charges on its own." });
+        out.push({ icon: mdiWifiOff, tone: 'warn', text: t("Home Assistant can't reach the Wall Connector over Wi-Fi. It still charges on its own.") });
         break;
       case 'fault': {
-        let text =
-          'Fault: charging has stopped. The light bar on the unit says why: solid red is an internal fault (turn the breaker off for 5 s); red blinks count the fault: 1 ground fault, 2 poor ground, 3 too hot, 6 overvoltage, 7 car overcurrent.';
+        let text = t(
+          'Fault: charging has stopped. The light bar on the unit says why: solid red is an internal fault (turn the breaker off for 5 s); red blinks count the fault: 1 ground fault, 2 poor ground, 3 too hot, 6 overvoltage, 7 car overcurrent.',
+        );
         const worst = this.readings()[0];
         if (worst && worst.heat !== 'cool') {
-          const { name } = HEAT[worst.role];
-          text +=
-            worst.heat === 'hot'
-              ? ` The ${name} is at ${this.tempText(worst.role)}, so it's most likely 3 blinks, too hot. It starts again once the ${name} is below ${this.clearText(worst.role)}.`
-              : ` The ${name} is still warm (${this.tempText(worst.role)}), so it may be 3 blinks, too hot. If so, it starts again once the ${name} is below ${this.clearText(worst.role)}.`;
+          const say = HEAT_TEXT[worst.role];
+          // Two sentences more, about the sensor nearest to where it backs off.
+          text += ` ${t(worst.heat === 'hot' ? say.faultHot : say.faultWarm, { temp: this.tempText(worst.role), limit: this.clearText(worst.role) })}`;
         }
         out.push({ icon: ICON_WARN, tone: 'error', text });
         break;
@@ -347,28 +379,25 @@ export class TeslaWallConnectorCard extends ApplianceCard<Role, WallConnectorCon
         const worst = r[0];
         let text: string;
         if (!worst) {
-          text = 'Charging at reduced current: the Wall Connector is holding the current down, for example because it or the handle is hot, or it is sharing the circuit with another Wall Connector.';
-        } else if (worst.heat === 'hot') {
-          const { name } = HEAT[worst.role];
-          text = `Charging at reduced current because it's hot: the ${name} is at ${this.tempText(worst.role)}. It holds the current down until the ${name} is below ${this.clearText(worst.role)}, then goes back to full.`;
-        } else if (worst.heat === 'warm') {
-          const { name } = HEAT[worst.role];
-          text = `Charging at reduced current, probably from heat: the ${name} is at ${this.tempText(worst.role)}. After cutting back for heat, it waits for the ${name} to cool below ${this.clearText(worst.role)}.`;
+          text = t('Charging at reduced current: the Wall Connector is holding the current down, for example because it or the handle is hot, or it is sharing the circuit with another Wall Connector.');
+        } else if (worst.heat === 'hot' || worst.heat === 'warm') {
+          const say = HEAT_TEXT[worst.role];
+          text = t(worst.heat === 'hot' ? say.reducedHot : say.reducedWarm, { temp: this.tempText(worst.role), limit: this.clearText(worst.role) });
         } else {
-          const temps = TEMP_ROLES.filter((role) => r.some((t) => t.role === role))
-            .map((role) => `${HEAT[role].name} ${this.tempText(role)}`)
+          const temps = TEMP_ROLES.filter((role) => r.some((x) => x.role === role))
+            .map((role) => t(HEAT_TEXT[role].reading, { temp: this.tempText(role) }))
             .join(', ');
-          text = `Charging at reduced current, but not from heat (${temps}). It is more likely sharing the circuit with another Wall Connector.`;
+          text = t('Charging at reduced current, but not from heat ({temps}). It is more likely sharing the circuit with another Wall Connector.', { temps });
         }
         const hot = worst?.heat === 'hot';
         out.push({ icon: hot ? ICON_WARN : ICON_INFO, tone: hot ? 'warn' : 'info', text });
         break;
       }
       case 'waiting':
-        out.push({ icon: ICON_INFO, tone: 'info', text: "Plugged in, but the car isn't asking for power, for example while it waits for a scheduled charge." });
+        out.push({ icon: ICON_INFO, tone: 'info', text: t("Plugged in, but the car isn't asking for power, for example while it waits for a scheduled charge.") });
         break;
       case 'booting':
-        out.push({ icon: ICON_INFO, tone: 'info', text: 'Starting up: every LED lights for a few seconds, then the green ones show the size of its breaker.' });
+        out.push({ icon: ICON_INFO, tone: 'info', text: t('Starting up: every LED lights for a few seconds, then the green ones show the size of its breaker.') });
         break;
     }
     return out;
@@ -385,7 +414,7 @@ export class TeslaWallConnectorCard extends ApplianceCard<Role, WallConnectorCon
     if (this.ent('power')) {
       out.push({
         key: 'power',
-        label: 'Power',
+        label: t('Power'),
         icon: mdiFlash,
         value: this.fmt(kw, kw !== undefined && kw < 10 ? 2 : 1),
         unit: 'kW',
@@ -394,14 +423,14 @@ export class TeslaWallConnectorCard extends ApplianceCard<Role, WallConnectorCon
       });
     }
     if (this.ent('session')) {
-      out.push({ key: 'session', label: 'Session', icon: mdiLightningBolt, value: this.fmt(this.kwh('session'), 1), unit: 'kWh', sub: this.plugged() ? 'since plugged in' : 'last session', entity: this.eid('session') });
+      out.push({ key: 'session', label: t('Session'), icon: mdiLightningBolt, value: this.fmt(this.kwh('session'), 1), unit: 'kWh', sub: this.plugged() ? t('since plugged in') : t('last session'), entity: this.eid('session') });
     }
     if (this.ent('lifetime')) {
       const e = this.kwh('lifetime');
       const mwh = e !== undefined && e >= 10_000;
       out.push({
         key: 'lifetime',
-        label: 'Lifetime',
+        label: t('Lifetime'),
         icon: mdiCarElectric,
         value: this.fmt(mwh ? e / 1000 : e, mwh ? 1 : 0),
         unit: mwh ? 'MWh' : 'kWh',
@@ -416,11 +445,11 @@ export class TeslaWallConnectorCard extends ApplianceCard<Role, WallConnectorCon
       const others = TEMP_ROLES.filter((role) => role !== first && this.num(role) !== undefined);
       out.push({
         key: 'temperature',
-        label: cap1(HEAT[first].name),
+        label: t(HEAT_TEXT[first].label),
         icon: mdiThermometer,
         value: this.fmt(this.num(first), 0),
         unit: this.tempUnit(first),
-        sub: others.length ? others.map((role) => `${cap1(HEAT[role].name)} ${this.fmt(this.num(role), 0)}°`).join(' · ') : undefined,
+        sub: others.length ? others.map((role) => `${t(HEAT_TEXT[role].label)} ${this.fmt(this.num(role), 0)}°`).join(' · ') : undefined,
         tone: worst?.role === first ? (worst.heat === 'hot' ? 'error' : worst.heat === 'warm' ? 'warn' : undefined) : undefined,
         entity: this.eid(first),
       });
@@ -432,7 +461,7 @@ export class TeslaWallConnectorCard extends ApplianceCard<Role, WallConnectorCon
       const byV = volts !== undefined || hz === undefined ? !!this.ent('grid_v') : false;
       out.push({
         key: 'grid',
-        label: 'Grid',
+        label: t('Grid'),
         icon: mdiSineWave,
         value: byV ? this.fmt(volts, 0) : this.fmt(hz, 2),
         unit: byV ? 'V' : 'Hz',
@@ -473,7 +502,6 @@ export class TeslaWallConnectorCard extends ApplianceCard<Role, WallConnectorCon
     const kw = this.kw();
     const amps = this.num('current');
     const session = this.kwh('session');
-    const kwhText = (v: number | undefined, what: string) => (v !== undefined ? `${this.fmt(v, 1)} kWh ${what}` : undefined);
     let big: string | ReturnType<typeof html>;
     let cls = '';
     let cap = this.statusText();
@@ -482,33 +510,33 @@ export class TeslaWallConnectorCard extends ApplianceCard<Role, WallConnectorCon
       case 'charging':
       case 'reduced':
         big = html`${this.fmt(kw, 1)}<span class="u">kW</span>`;
-        cap = m === 'reduced' ? 'Charging · reduced' : 'Charging';
+        cap = m === 'reduced' ? t('Charging · reduced') : t('Charging');
         cap2 = [amps !== undefined ? `${this.fmt(amps, 0)} A` : '', session !== undefined ? `${this.fmt(session, 1)} kWh` : ''].filter(Boolean).join(' · ') || undefined;
         break;
       case 'complete':
-        big = 'Charged';
-        cap2 = kwhText(session, 'added');
+        big = t('Charged');
+        cap2 = session !== undefined ? t('{energy} kWh added', { energy: this.fmt(session, 1) }) : undefined;
         break;
       case 'plugged':
       case 'waiting':
       case 'connecting':
-        big = 'Plugged in';
+        big = t('Plugged in');
         break;
       case 'fault':
-        big = 'Fault';
+        big = t('Fault');
         cls = 'fault';
         break;
       case 'booting':
-        big = 'Starting';
+        big = t('Starting');
         break;
       case 'offline':
-        big = 'Offline';
+        big = t('Offline');
         cls = 'dim';
-        cap = 'No reports';
+        cap = t('No reports');
         break;
       default:
-        big = 'Standby';
-        cap2 = session !== undefined ? `Last ${this.fmt(session, 1)} kWh` : undefined;
+        big = t('Standby');
+        cap2 = session !== undefined ? t('Last {energy} kWh', { energy: this.fmt(session, 1) }) : undefined;
     }
     return html`<div class="hero left">
       <div class="big ${cls}">${big}</div>

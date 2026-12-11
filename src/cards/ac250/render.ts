@@ -1,5 +1,6 @@
 import { html, svg } from 'lit';
 import type { SVGTemplateResult, TemplateResult } from 'lit';
+import { t } from '../../i18n';
 
 /** Honeywell / American Meter AC-250 diaphragm gas meter. */
 export interface GasView {
@@ -212,7 +213,7 @@ export function renderGasMeter(v: GasView, uid: string): TemplateResult {
   `;
 
   return html`<svg viewBox=${v.trace ? `0 0 ${GAS_REF.w} ${GAS_REF.h}` : `0 0 ${VB[0]} ${VB[1]}`}
-    preserveAspectRatio="xMidYMid meet" role="img" aria-label="American Meter AC-250 gas meter">
+    preserveAspectRatio="xMidYMid meet" role="img" aria-label=${t('American Meter AC-250 gas meter')}>
     <defs>
       <linearGradient id=${id('paintH')} x1="0" x2="1">
         <stop offset="0" stop-color="#4c575b" />

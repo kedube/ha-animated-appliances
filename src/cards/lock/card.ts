@@ -33,6 +33,7 @@ import {
   type Torch,
 } from './render';
 import { fixtureLock, lockFixture, type LockDemoKind } from './fixture';
+import { hassLanguage, language, setLanguage, t, tx } from '../../i18n';
 
 declare const __VERSION__: string;
 
@@ -46,21 +47,22 @@ export const LOCK_EDITOR_TAG = 'door-lock-card-editor';
 interface StateMeta {
   pose: string;
   tone: string;
-  label: string;
+  /** The state's name in the user's language, for when Home Assistant can't name it. */
+  label: () => string;
   pending?: boolean;
 }
 
 // pose drives the lock art, tone drives the colour.
 const STATES: Record<string, StateMeta> = {
-  locked: { pose: 'locked', tone: 'locked', label: 'Locked' },
-  unlocked: { pose: 'unlocked', tone: 'unlocked', label: 'Unlocked' },
-  locking: { pose: 'locking', tone: 'pending', label: 'Locking…', pending: true },
-  unlocking: { pose: 'unlocking', tone: 'pending', label: 'Unlocking…', pending: true },
-  opening: { pose: 'opening', tone: 'pending', label: 'Opening…', pending: true },
-  open: { pose: 'open', tone: 'unlocked', label: 'Open' },
-  jammed: { pose: 'jammed', tone: 'jammed', label: 'Jammed' },
-  unavailable: { pose: 'unknown', tone: 'unavailable', label: 'Unavailable' },
-  unknown: { pose: 'unknown', tone: 'unavailable', label: 'Unknown' },
+  locked: { pose: 'locked', tone: 'locked', label: () => t('Locked') },
+  unlocked: { pose: 'unlocked', tone: 'unlocked', label: () => t('Unlocked') },
+  locking: { pose: 'locking', tone: 'pending', label: () => t('Locking…'), pending: true },
+  unlocking: { pose: 'unlocking', tone: 'pending', label: () => t('Unlocking…'), pending: true },
+  opening: { pose: 'opening', tone: 'pending', label: () => t('Opening…'), pending: true },
+  open: { pose: 'open', tone: 'unlocked', label: () => tx('state', 'Open') },
+  jammed: { pose: 'jammed', tone: 'jammed', label: () => t('Jammed') },
+  unavailable: { pose: 'unknown', tone: 'unavailable', label: () => t('Unavailable') },
+  unknown: { pose: 'unknown', tone: 'unavailable', label: () => t('Unknown') },
 };
 
 // Which image to show for a state, in order of preference.
@@ -645,7 +647,10 @@ export class DoorLockCard extends HTMLElement {
   private _el?: Els;
   private _pending: { state: string; from: string; changed: string } | null = null;
   private _armed: { service: string; source: string } | null = null;
-  private _error: string | null = null;
+  /** A failed service call: Home Assistant's message, or the card says what it couldn't do. */
+  private _error: { message?: string; service: string } | null = null;
+  /** The language the card last drew in (Home Assistant's code for it). */
+  private _language?: string;
   private _displayState: string | null = null;
   private _sig: string | null = null;
   private _buildKey: string | null = null;
@@ -707,7 +712,11 @@ export class DoorLockCard extends HTMLElement {
 
   set hass(hass: HomeAssistant | undefined) {
     this._liveHass = hass;
-    if (this._demo) return;
+    if (this._demo) {
+      // The simulated lock keeps its own states, but speaks the user's language.
+      if (this._languageCode() !== this._language) this._render();
+      return;
+    }
     this._hass = hass;
     this._render();
   }
@@ -874,8 +883,15 @@ export class DoorLockCard extends HTMLElement {
 
   /* ----- rendering ----- */
 
+  /** The user's language: Home Assistant's, even in demo mode (the simulation speaks the browser's). */
+  private _languageCode(): string | undefined {
+    return hassLanguage(this._liveHass) ?? hassLanguage(this._hass);
+  }
+
   private _render(): void {
     if (!this._config || !this._hass) return;
+    this._language = this._languageCode();
+    setLanguage(this._language);
     const entity = this._entityId();
     if (entity !== this._entity) {
       this._entity = entity;
@@ -886,8 +902,8 @@ export class DoorLockCard extends HTMLElement {
     if (!stateObj) {
       this._renderWarning(
         entity
-          ? `Entity not available: ${entity}`
-          : `No lock found on this device. Set entity: lock.… instead.`,
+          ? t('Entity not available: {entity}', { entity })
+          : t('No lock found on this device. Set {entity} instead.', { entity: 'entity: lock.…' }),
       );
       return;
     }
@@ -1293,6 +1309,7 @@ export class DoorLockCard extends HTMLElement {
       this._error,
       supportsOpen,
       hass.locale?.language,
+      this._language,
     ]);
     if (sig === this._sig) return;
     this._sig = sig;
@@ -1340,8 +1357,9 @@ export class DoorLockCard extends HTMLElement {
     this._updateChanged(stateObj);
 
     // Error
-    el.error.hidden = !this._error;
-    el.errorText.textContent = this._error || '';
+    const error = this._error ? this._error.message || this._failText(this._error.service) : '';
+    el.error.hidden = !error;
+    el.errorText.textContent = error;
 
     // Confirmation hint
     const armedStage = this._armed && this._armed.source === 'stage';
@@ -1369,10 +1387,15 @@ export class DoorLockCard extends HTMLElement {
     // Accessibility + tap affordance
     const tap = this._actionConfig('tap');
     el.stage.classList.toggle('no-tap', !tap || tap.action === 'none');
-    const next = this._toggleService(stateObj.state);
+    const next = tap && tap.action === 'toggle' ? this._toggleService(stateObj.state) : null;
+    const said = { name, state: stateLabel };
     el.stage.setAttribute(
       'aria-label',
-      `${name}: ${stateLabel}.` + (tap && tap.action === 'toggle' && next ? ` Activate to ${this._serviceLabel(next).toLowerCase()}.` : ''),
+      next === 'lock'
+        ? t('{name}: {state}. Activate to lock.', said)
+        : next === 'unlock'
+          ? t('{name}: {state}. Activate to unlock.', said)
+          : t('{name}: {state}.', said),
     );
   }
 
@@ -1399,17 +1422,24 @@ export class DoorLockCard extends HTMLElement {
     } catch {
       /* fall through */
     }
-    return meta.label;
+    return meta.label();
   }
 
+  /** A button's word: Home Assistant's own, or the card's in the user's language. */
   private _serviceLabel(svc: string): string {
-    const fallback = ({ lock: 'Lock', unlock: 'Unlock', open: 'Open' } as Record<string, string>)[svc] || svc;
+    const fallback = svc === 'lock' ? tx('action', 'Lock') : svc === 'unlock' ? t('Unlock') : svc === 'open' ? tx('action', 'Open') : svc;
     return localize(this._hass, `ui.card.lock.${svc}`, fallback);
   }
 
+  /** The confirmation on an armed button (short) or over the lock. */
   private _confirmText(svc: string, short?: boolean): string {
-    const label = this._serviceLabel(svc).toLowerCase();
-    return short ? `Confirm ${label}?` : `Tap again to ${label}`;
+    if (short) return svc === 'lock' ? t('Confirm lock?') : svc === 'open' ? t('Confirm open?') : t('Confirm unlock?');
+    return svc === 'lock' ? t('Tap again to lock') : svc === 'open' ? t('Tap again to open') : t('Tap again to unlock');
+  }
+
+  /** What the card says when a call fails without a message of its own. */
+  private _failText(svc: string): string {
+    return svc === 'lock' ? t('Could not lock') : svc === 'open' ? t('Could not open') : t('Could not unlock');
   }
 
   /* ----- last changed ----- */
@@ -1418,6 +1448,8 @@ export class DoorLockCard extends HTMLElement {
     const el = this._el;
     const r = this._r;
     if (!el || !r || !this._hass) return;
+    // Also runs on a timer, between draws: in the language the card last drew in.
+    setLanguage(this._language);
     stateObj = stateObj || this._hass.states[this._entity];
     if (!stateObj || !r.showChanged) {
       el.changed.hidden = true;
@@ -1456,7 +1488,8 @@ export class DoorLockCard extends HTMLElement {
     } catch {
       rtf = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
     }
-    if (abs < 45) return lang.startsWith('en') ? 'Just now' : rtf.format(0, 'second');
+    // "Just now" in English and in the languages the cards are translated to; Intl's "now" in any other.
+    if (abs < 45) return lang.startsWith('en') || language() !== 'en' ? t('Just now') : rtf.format(0, 'second');
     const steps: Array<[number, Intl.RelativeTimeFormatUnit, number]> = [
       [60, 'second', 1],
       [3600, 'minute', 60],
@@ -1550,19 +1583,21 @@ export class DoorLockCard extends HTMLElement {
     battery.hidden = false;
     const low = r.lowBattery;
     let pct: number;
+    let level: string;
     if (info.binary) {
       pct = info.low ? 12 : 100;
-      battText.textContent = info.low ? 'Low' : 'OK';
+      level = info.low ? t('Low') : t('OK');
     } else {
       pct = Math.max(0, Math.min(100, info.level ?? 0));
-      battText.textContent = `${Math.round(pct)}%`;
+      level = `${Math.round(pct)}%`;
     }
+    battText.textContent = level;
     const isLow = info.binary ? info.low : pct <= low;
     const isWarn = !info.binary && !isLow && pct <= low * 2;
     battery.classList.toggle('low', !!isLow);
     battery.classList.toggle('warn', !!isWarn);
     if (battFill) battFill.setAttribute('width', String(Math.max(1.2, (17.2 * pct) / 100)));
-    battery.title = `Battery: ${battText.textContent}`;
+    battery.title = t('Battery: {level}', { level });
     battery.setAttribute('aria-label', battery.title);
   }
 
@@ -1646,7 +1681,7 @@ export class DoorLockCard extends HTMLElement {
     const entity = cfg.entity || this._entity;
     const confirmed = () => {
       if (!cfg.confirmation) return true;
-      const text = (typeof cfg.confirmation === 'object' && cfg.confirmation.text) || 'Are you sure?';
+      const text = (typeof cfg.confirmation === 'object' && cfg.confirmation.text) || t('Are you sure?');
       return window.confirm(text);
     };
     switch (cfg.action) {
@@ -1748,7 +1783,7 @@ export class DoorLockCard extends HTMLElement {
     Promise.resolve(hass.callService('lock', svc, data)).catch((err: any) => {
       if (this._pending) this._quiet = true;
       this._clearPending();
-      this._setError(err?.message || `Could not ${svc}`);
+      this._setError({ message: err?.message || undefined, service: svc });
     });
   }
 
@@ -1757,10 +1792,10 @@ export class DoorLockCard extends HTMLElement {
     clearTimeout(this._pendingTimer);
   }
 
-  private _setError(msg: string | null): void {
-    this._error = msg;
+  private _setError(error: { message?: string; service: string } | null): void {
+    this._error = error;
     clearTimeout(this._errorTimer);
-    if (msg) {
+    if (error) {
       this._errorTimer = setTimeout(() => this._setError(null), 6000);
     }
     this._sig = null;

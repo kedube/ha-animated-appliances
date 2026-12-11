@@ -1005,6 +1005,25 @@ Your cards keep working as they are. If both are still installed, the one that l
 
 ---
 
+## Languages
+
+The cards use the language set in your Home Assistant profile. They're translated into Home Assistant's eight most used languages: English, German (Deutsch), French (Français), Dutch (Nederlands), Spanish (Español), Simplified Chinese (简体中文), Italian (Italiano) and Polish (Polski). A regional variant uses its language's translation, so `de-CH` gets German and `es-419` Spanish. Traditional Chinese (`zh-Hant`, `zh-HK`) gets the Simplified Chinese translation, and any other language gets English. The garage door card keeps the 14 languages it brought from the MyQ integration's card.
+
+**What's translated:** everything a card writes itself: its status line, readouts, alerts, buttons, menus and details, the card editor, and the card picker's names and descriptions. The cards follow your language as soon as you change it.
+
+**What stays as it is:**
+* Text that's part of the device as drawn. The appliances are drawn as they're sold, with English labels, so a printed panel, a button legend or the device's own screen stays in English.
+* Brand, product and feature names, such as SmartDispense, Tumble Care, AMS and Gamerscore.
+* What your integrations report: cycle and program names, track and game titles, and the device's own error messages.
+
+Dates, times and numbers are written your language's way (a decimal comma in German, for example), except on an appliance's own screen, which shows them as the device does.
+
+**How the eight were picked:** Home Assistant doesn't publish which languages its users choose. Its opt-in analytics do publish installations by country ([analytics.home-assistant.io](https://analytics.home-assistant.io/): 759,003 installations in December 2026). Give each country its main language, and split Belgium, Switzerland, Canada, Luxembourg and Finland by how many people speak each of their languages. That puts English first (30%), then German (22%), French (7.3%), Dutch (6.8%), Spanish (4.4%), Simplified Chinese (3.7%), Italian (3.4%) and Polish (2.5%). Next come Portuguese (2.4%, Brazil and Portugal together, which Home Assistant translates separately), Russian (2.2%) and Swedish (2.0%).
+
+**Corrections are welcome.** The translations were made by machine and haven't been checked by native speakers yet. Each language is one file, `src/i18n/<language>.ts`, which maps the cards' English to that language. `node scripts/i18n.mjs` lists what each language is missing or has wrong, and `npm test` fails until every language has every text. To add English to a card, mark it as `src/i18n/index.ts` describes: `t('…')` where it's shown, `tn('{n} zone', '{n} zones', n)` for a count, and `msg('…')` in a table built when the file loads.
+
+---
+
 ## Reading your meters
 
 You only do this once: enter the number and the date in the card editor (**Your meter reading** / **Date of that reading**). From then on, the card adds everything used since that day.
@@ -1029,7 +1048,7 @@ npm run build
 npm run demo     # open the printed URL
 ```
 
-The demo page runs every card against a simulated Home Assistant that copies each integration's real entities. All the controls work. `npm run check` does the same in headless Chrome: it opens every card, uses every control and fails on any console error.
+The demo page runs every card against a simulated Home Assistant that copies each integration's real entities. All the controls work. Its language menu (or `?lang=de` in the address) switches the cards' language. `npm run check` does the same in headless Chrome: it opens every card, uses every control and fails on any console error.
 
 ## Development
 
@@ -1038,8 +1057,9 @@ The demo page runs every card against a simulated Home Assistant that copies eac
 | `npm run build` | Bundle `src/` into `dist/ha-animated-appliances.js` |
 | `npm run watch` | Rebuild on change |
 | `npm run typecheck` | TypeScript, strict |
-| `npm test` | Unit tests (`test/`): the standing desk's entities, keypad, scale, units and editor; the garage door's entity discovery; the GE washer and dryer's entities, states, display and history (with the demo's day); and the release-numbering rules |
+| `npm test` | Unit tests (`test/`): the standing desk's entities, keypad, scale, units and editor; the garage door's entity discovery; the GE washer and dryer's entities, states, display and history (with the demo's day); the translations, which must cover every English text in every language; and the release-numbering rules |
 | `npm run check` | Typecheck + tests + build + headless smoke test of every card |
+| `node scripts/i18n.mjs` | What each language's translation is missing, has left over or has wrong (`--catalog out.json` lists every English text with where it's used) |
 | `npm run shots -- --card=levoit --theme=dark --width=440 --out=x.png` | Screenshot one card |
 | `node scripts/trace.mjs --device=tv --ref=photo.png --out=x.png` | Lay a drawing over its reference product photo to check the outline lines up |
 
@@ -1056,7 +1076,7 @@ The workflow builds and tests the cards with the new number, commits the version
 
 `node scripts/version.mjs next minor` previews the next number without changing anything. npm only accepts three-part versions, so `package.json` stores 1.00 as `1.0.0` and 1.07 as `1.7.0`; the build, tags and releases use the two-digit form.
 
-Layout: `src/shared/` holds the card base (entity discovery, optimistic updates, animation loop, particle engine, controls), and `src/cards/<device>/` holds each device's `render.ts` (SVG drawing), `card.ts` (logic) and `fixture.ts` (simulated device). The door lock card in `src/cards/lock/` is its own element, carried over from Door Lock Card, with its own `editor.ts`; its `render.ts` renders each lock pixel by pixel into a canvas. The standing desk (`src/cards/desk/`) and the garage door (`src/cards/garage/`) are their own elements too, with their own editors, carried over from Standing Desk Card and the MyQ integration's door card. The desk is a three.js model (`scene/`) with a Lit keypad. The garage door's `scene.ts` draws the door as layered SVG images, `discovery.ts` finds the opener's entities, `camera.ts` shows the camera and talks through it, and `i18n/` holds its strings in 14 languages. The Zooz valve, the Tesla Wall Connector, the VitalWalk walking pad, the two 3D printers, the Sonos speakers, the Xbox and the Rachio are 3D models ray-marched on the GPU (`gl.ts`, sharing `src/shared/space.ts` and `src/shared/gl-scene.ts`), with a `model.ts` of their measurements. The speakers and the Xbox share their room (the sideboard, the wall and the light) through `src/shared/room-glsl.ts`, and the Wall Connector and the Rachio their garage through `src/shared/garage-glsl.ts`. The GE washer and dryer (`src/cards/ge-laundry/`) share one card: `discovery.ts` finds the integration's entities, `state.ts` works out what the machine is doing, `history.ts` reads Home Assistant's history (the runs, the door's openings, what a cycle used), `display.ts` draws its display, `finish.ts` holds GE's finishes and reads them from the model number, `motion.ts` turns the drum and `tumble.ts` moves the load in it, and `gl.ts` ray-traces each machine in four layers (the room, the drum and its load, the cabinet, the door) that `stage.ts` puts together, with `render.ts` printing the console's markings over them in perspective.
+Layout: `src/shared/` holds the card base (entity discovery, optimistic updates, animation loop, particle engine, controls), `src/i18n/` the translations, and `src/cards/<device>/` holds each device's `render.ts` (SVG drawing), `card.ts` (logic) and `fixture.ts` (simulated device). The door lock card in `src/cards/lock/` is its own element, carried over from Door Lock Card, with its own `editor.ts`; its `render.ts` renders each lock pixel by pixel into a canvas. The standing desk (`src/cards/desk/`) and the garage door (`src/cards/garage/`) are their own elements too, with their own editors, carried over from Standing Desk Card and the MyQ integration's door card. The desk is a three.js model (`scene/`) with a Lit keypad. The garage door's `scene.ts` draws the door as layered SVG images, `discovery.ts` finds the opener's entities, `camera.ts` shows the camera and talks through it, and `i18n/` holds its strings in 14 languages. The Zooz valve, the Tesla Wall Connector, the VitalWalk walking pad, the two 3D printers, the Sonos speakers, the Xbox and the Rachio are 3D models ray-marched on the GPU (`gl.ts`, sharing `src/shared/space.ts` and `src/shared/gl-scene.ts`), with a `model.ts` of their measurements. The speakers and the Xbox share their room (the sideboard, the wall and the light) through `src/shared/room-glsl.ts`, and the Wall Connector and the Rachio their garage through `src/shared/garage-glsl.ts`. The GE washer and dryer (`src/cards/ge-laundry/`) share one card: `discovery.ts` finds the integration's entities, `state.ts` works out what the machine is doing, `history.ts` reads Home Assistant's history (the runs, the door's openings, what a cycle used), `display.ts` draws its display, `finish.ts` holds GE's finishes and reads them from the model number, `motion.ts` turns the drum and `tumble.ts` moves the load in it, and `gl.ts` ray-traces each machine in four layers (the room, the drum and its load, the cabinet, the door) that `stage.ts` puts together, with `render.ts` printing the console's markings over them in perspective.
 
 ## Notes
 

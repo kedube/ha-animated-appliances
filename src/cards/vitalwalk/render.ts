@@ -1,5 +1,6 @@
 import { html, svg } from 'lit';
 import type { TemplateResult } from 'lit';
+import { t } from '../../i18n';
 import { segText, segWidth } from '../../shared/segments';
 import { DISPLAY, STAGE_CAM, VB, displayFrame, letterFrame, type Frame2 } from './model';
 
@@ -56,7 +57,7 @@ export function renderWalkingPad(v: WalkView, uid: string, webgl: boolean): Temp
     <canvas class="vw-obj"></canvas>
     <canvas class="vw-belt"></canvas>
     <svg class="vw-top ${v.dark ? 'vw-dark' : ''}" viewBox=${vb} preserveAspectRatio="xMidYMid meet" role="img"
-      aria-label="VitalWalk Apollo 11 Vibe walking pad">
+      aria-label=${t('VitalWalk Apollo 11 Vibe walking pad')}>
       <defs>
         <filter id=${id('led')} x="-30%" y="-60%" width="160%" height="220%">
           <feGaussianBlur stdDeviation="0.9" result="b" />
@@ -84,7 +85,7 @@ export function renderWalkingPad(v: WalkView, uid: string, webgl: boolean): Temp
             <text x="14" y="21.5" font-size="14.5" letter-spacing="0.6" textLength="148" lengthAdjust="spacingAndGlyphs"
               font-family="Futura, 'Century Gothic', 'Avenir Next', 'Segoe UI', Roboto, sans-serif" font-weight="400">Apollo 11 - Vibe</text>
           </g>`
-        : svg`<text x=${VB[0] / 2} y=${VB[1] / 2} text-anchor="middle" font-size="12" fill="currentColor" opacity="0.6">3D view needs WebGL</text>`}
+        : svg`<text x=${VB[0] / 2} y=${VB[1] / 2} text-anchor="middle" font-size="12" fill="currentColor" opacity="0.6">${t('3D view needs WebGL')}</text>`}
     </svg>`;
 }
 

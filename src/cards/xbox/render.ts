@@ -3,6 +3,7 @@ import type { SVGTemplateResult, TemplateResult } from 'lit';
 import { mdiMicrosoftXbox } from '../../shared/icons';
 import { project, type Camera, type V3 } from '../../shared/space';
 import { STAGE_CAM, VB, XSX } from './model';
+import { t } from '../../i18n';
 
 export { VB };
 
@@ -143,7 +144,7 @@ export function renderConsole(v: ConsoleView, uid: string, webgl = true, at?: { 
   return html`<canvas class="xb-back"></canvas>
     <canvas class="xb-obj"></canvas>
     <svg class="xb-top" viewBox=${vb} preserveAspectRatio="xMidYMid meet" role="img"
-      aria-label=${`Xbox Series X, ${v.power === 'off' ? 'off' : v.power === 'starting' ? 'starting up' : 'on'}`}>
+      aria-label=${v.power === 'off' ? t('Xbox Series X, off') : v.power === 'starting' ? t('Xbox Series X, starting up') : t('Xbox Series X, on')}>
       <defs>
         <filter id=${id('bloom')} x="-150%" y="-150%" width="400%" height="400%"><feGaussianBlur stdDeviation="1.1" /></filter>
         <filter id=${id('halo')} x="-300%" y="-300%" width="700%" height="700%"><feGaussianBlur stdDeviation="3.2" /></filter>
@@ -160,7 +161,7 @@ export function renderConsole(v: ConsoleView, uid: string, webgl = true, at?: { 
           </g>`}
       ${webgl
         ? svg``
-        : svg`<text x=${size[0] * 0.72} y=${size[1] / 2} text-anchor="middle" font-size="12" fill="currentColor" opacity="0.6">3D view needs WebGL</text>`}
+        : svg`<text x=${size[0] * 0.72} y=${size[1] / 2} text-anchor="middle" font-size="12" fill="currentColor" opacity="0.6">${t('3D view needs WebGL')}</text>`}
     </svg>`;
 }
 

@@ -2,6 +2,7 @@ import { html, svg, nothing } from 'lit';
 import type { TemplateResult } from 'lit';
 import { AMS, AMS_VB, LOGO, SCREEN, VB, amsCam, amsFrontFrame, amsSlotPoint, frontFrame, screenFrame, stageAt, type Frame2 } from './model';
 import { scaleAt, type Camera } from '../../shared/space';
+import { t } from '../../i18n';
 
 export { VB, AMS_VB };
 
@@ -165,7 +166,7 @@ export function renderPrinter(v: PrinterView, uid: string, webgl: boolean): Temp
     <canvas class="bl-obj"></canvas>
     <canvas class="bl-door"></canvas>
     <svg class="bl-top ${v.dark ? 'bl-dark' : ''}" viewBox=${vb} preserveAspectRatio="xMidYMid meet" role="img"
-      aria-label="Bambu Lab X1-Carbon 3D printer${v.ams ? ' with AMS' : ''}" font-family=${FONT}>
+      aria-label=${v.ams ? t('Bambu Lab X1-Carbon 3D printer with AMS') : t('Bambu Lab X1-Carbon 3D printer')} font-family=${FONT}>
       <defs>${glowFilter(uid, scaleAt(cam, amsSlotPoint(0)))}</defs>
       ${webgl
         ? svg`
@@ -180,7 +181,7 @@ export function renderPrinter(v: PrinterView, uid: string, webgl: boolean): Temp
           ${v.screen
             ? svg`<g class="bl-screen" transform=${matrixOf(screenFrame(cam))}>${screenUi(v.screen, uid)}</g>`
             : nothing}`
-        : svg`<text x=${W / 2} y=${H / 2} text-anchor="middle" font-size="12" fill="currentColor" opacity="0.6">3D view needs WebGL</text>`}
+        : svg`<text x=${W / 2} y=${H / 2} text-anchor="middle" font-size="12" fill="currentColor" opacity="0.6">${t('3D view needs WebGL')}</text>`}
     </svg>`;
 }
 

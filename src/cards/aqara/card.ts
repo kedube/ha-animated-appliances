@@ -10,6 +10,7 @@ import { heroStyles } from '../../shared/hero';
 import { icon } from '../../shared/controls';
 import { stubFor } from '../../shared/stub';
 import type { HassEntity, HomeAssistant } from '../../ha-types';
+import { msg, t, tn, tx } from '../../i18n';
 import { DRIP, DRIP_HEIGHT, PUDDLE, SILHOUETTE, VB, WATER, applyLed, aqaraStageStyles, floorScale, onFloor, renderAqara } from './render';
 import { aqaraZhaFixture } from './fixture';
 
@@ -70,7 +71,7 @@ export class AqaraWaterLeakCard extends ApplianceCard<Role, AqaraLeakConfig> {
 
   protected readonly primaryRole = 'leak' as const;
   protected readonly viewBox = VB;
-  protected readonly defaultName = 'Aqara Water Leak Sensor';
+  protected readonly defaultName = msg('Aqara Water Leak Sensor');
   protected readonly roleSpecs: RoleSpecs<Role> = {
     // ZHA: the primary moisture sensor (no suffix since HA 2025.3; `_moisture` or `_ias_zone` on older pairings).
     // Zigbee2MQTT: `_water_leak`. Matter / HomeKit bridges: moisture, or a contact sensor (use `invert`).
@@ -216,27 +217,34 @@ export class AqaraWaterLeakCard extends ApplianceCard<Role, AqaraLeakConfig> {
 
   // ---- formatting -------------------------------------------------------------------------------------
 
-  /** A duration as a number and a unit ("4" "min"), or undefined for under a minute. */
-  private span(ms: number): { n: string; unit: string } | undefined {
+  /**
+   * A duration as a number and a unit ("4" "min") and as text ("4 min"), or undefined for under a minute.
+   * `days` is the count when it is in days, for sentences whose words change with it.
+   */
+  private span(ms: number): { n: string; unit: string; text: string; days?: number } | undefined {
     const s = Math.max(0, Math.round(ms / 1000));
     if (s < 45) return undefined;
     const m = Math.round(s / 60);
-    if (m < 60) return { n: String(m), unit: 'min' };
+    if (m < 60) return { n: String(m), unit: t('min'), text: t('{m} min', { m }) };
     const h = Math.floor(m / 60);
-    if (h < 24) return m % 60 && h < 6 ? { n: `${h} h ${m % 60}`, unit: 'min' } : { n: String(h), unit: 'h' };
+    if (h < 24) {
+      return m % 60 && h < 6
+        ? { n: `${h} ${t('h')} ${m % 60}`, unit: t('min'), text: t('{h} h {m} min', { h, m: m % 60 }) }
+        : { n: String(h), unit: t('h'), text: t('{h} h', { h }) };
+    }
     const d = Math.floor(h / 24);
-    return { n: String(d), unit: d === 1 ? 'day' : 'days' };
+    return { n: String(d), unit: tn('day', 'days', d), text: tn('{n} day', '{n} days', d), days: d };
   }
 
   private ago(ms: number): string {
-    const x = this.span(ms);
-    return x ? `${x.n} ${x.unit}` : 'under a minute';
+    return this.span(ms)?.text ?? t('under a minute');
   }
 
-  /** "4 min ago" / "just now". */
-  private agoText(ms: number): string {
+  /** "last seen 4 min ago" / "last seen just now". */
+  private lastSeenText(ms: number): string {
     const x = this.span(ms);
-    return x ? `${x.n} ${x.unit} ago` : 'just now';
+    if (!x) return t('last seen just now');
+    return x.days !== undefined ? tn('last seen {n} day ago', 'last seen {n} days ago', x.days) : t('last seen {time} ago', { time: x.text });
   }
 
   private clockTime(t: number): string {
@@ -256,41 +264,47 @@ export class AqaraWaterLeakCard extends ApplianceCard<Role, AqaraLeakConfig> {
 
   protected statusText(): string {
     const l = this.leak();
-    const t = this.since();
+    const at = this.since();
     switch (l) {
       case 'missing':
-        return 'Not found';
+        return t('Not found');
       case 'unavailable':
-        return 'Offline · no data';
+        return t('Offline · no data');
       case 'unknown':
-        return 'Waiting for the first report';
+        return t('Waiting for the first report');
       case 'wet':
-        return t ? `Leak detected · ${this.span(Date.now() - t) ? this.ago(Date.now() - t) : 'just now'}` : 'Leak detected';
+        return at ? t('Leak detected · {time}', { time: this.span(Date.now() - at)?.text ?? t('just now') }) : t('Leak detected');
       default:
-        return t && Date.now() - t < 86_400_000 ? `Dry · since ${this.clockTime(t)}` : 'Dry';
+        return at && Date.now() - at < 86_400_000 ? t('Dry · since {time}', { time: this.clockTime(at) }) : tx('state', 'Dry');
     }
   }
 
   protected alerts(): AlertItem[] {
     const out: AlertItem[] = [];
     const l = this.leak();
-    const t = this.since();
+    const at = this.since();
     if (l === 'wet') {
+      const span = at ? this.span(Date.now() - at) : undefined;
       out.push({
         icon: mdiWaterAlert,
-        text: t
-          ? `Water at the sensor since ${this.clockTime(t)}${this.span(Date.now() - t) ? ` (${this.ago(Date.now() - t)})` : ''}. Find the source and shut off the supply if needed.`
-          : 'Water at the sensor. Find the source and shut off the supply if needed.',
+        text: at
+          ? span
+            ? t('Water at the sensor since {time} ({duration}). Find the source and shut off the supply if needed.', { time: this.clockTime(at), duration: span.text })
+            : t('Water at the sensor since {time}. Find the source and shut off the supply if needed.', { time: this.clockTime(at) })
+          : t('Water at the sensor. Find the source and shut off the supply if needed.'),
         tone: 'error',
       });
     } else if (l === 'unavailable') {
       out.push({
         icon: mdiWaterOff,
-        text: `No reports from the sensor, so a leak would go unnoticed. Zigbee marks a silent battery sensor unavailable (after ${ZHA_SILENCE_H} h in ZHA). Check the CR2032 and the distance to the nearest router.`,
+        text: t(
+          'No reports from the sensor, so a leak would go unnoticed. Zigbee marks a silent battery sensor unavailable (after {h} h in ZHA). Check the CR2032 and the distance to the nearest router.',
+          { h: ZHA_SILENCE_H },
+        ),
         tone: 'warn',
       });
     } else if (l === 'unknown') {
-      out.push({ icon: ICON_INFO, text: 'No leak state yet. It appears with the sensor’s next report.', tone: 'info' });
+      out.push({ icon: ICON_INFO, text: t('No leak state yet. It appears with the sensor’s next report.'), tone: 'info' });
     }
     if (this.batteryLow() && l !== 'unavailable') {
       const p = this.batteryPct();
@@ -298,14 +312,24 @@ export class AqaraWaterLeakCard extends ApplianceCard<Role, AqaraLeakConfig> {
       const detail = [p !== undefined ? `${this.fmt(p)} %` : '', v !== undefined ? `${this.fmt(v, 2)} V` : ''].filter(Boolean).join(' · ');
       out.push({
         icon: mdiBatteryAlertVariantOutline,
-        text: `Battery low${detail ? ` (${detail})` : ''}. Replace the CR2032 under the screw-in bottom cap.`,
+        text: detail
+          ? t('Battery low ({detail}). Replace the CR2032 under the screw-in bottom cap.', { detail })
+          : t('Battery low. Replace the CR2032 under the screw-in bottom cap.'),
         tone: 'warn',
       });
     }
     // With a real last-seen entity, flag a sensor that has missed a couple of hourly check-ins.
     const seen = this.lastSeen();
     if (l === 'dry' && seen?.exact && Date.now() - seen.at > 2.5 * CHECK_IN_MIN * 60_000) {
-      out.push({ icon: ICON_WARN, text: `Not heard from for ${this.ago(Date.now() - seen.at)}. It normally checks in about once an hour.`, tone: 'warn' });
+      const days = this.span(Date.now() - seen.at)?.days;
+      out.push({
+        icon: ICON_WARN,
+        text:
+          days !== undefined
+            ? tn('Not heard from for {n} day. It normally checks in about once an hour.', 'Not heard from for {n} days. It normally checks in about once an hour.', days)
+            : t('Not heard from for {time}. It normally checks in about once an hour.', { time: this.ago(Date.now() - seen.at) }),
+        tone: 'warn',
+      });
     }
     return out;
   }
@@ -313,13 +337,13 @@ export class AqaraWaterLeakCard extends ApplianceCard<Role, AqaraLeakConfig> {
   protected stats(): StatItem[] {
     const items: StatItem[] = [];
     const l = this.leak();
-    const t = this.since();
+    const at = this.since();
     items.push({
       key: 'water',
       icon: l === 'wet' ? mdiWaterAlert : mdiWater,
-      label: 'Water',
-      value: l === 'wet' ? 'Wet' : l === 'dry' ? 'Dry' : '—',
-      sub: l === 'wet' || l === 'dry' ? (t ? `since ${this.clockTime(t)}` : undefined) : l === 'unavailable' ? 'Unavailable' : 'No data',
+      label: t('Water'),
+      value: l === 'wet' ? t('Wet') : l === 'dry' ? tx('state', 'Dry') : '—',
+      sub: l === 'wet' || l === 'dry' ? (at ? t('since {time}', { time: this.clockTime(at) }) : undefined) : l === 'unavailable' ? t('Unavailable') : t('No data'),
       tone: l === 'wet' ? 'error' : l === 'dry' ? 'good' : undefined,
       entity: this.eid('leak'),
     });
@@ -330,10 +354,10 @@ export class AqaraWaterLeakCard extends ApplianceCard<Role, AqaraLeakConfig> {
       items.push({
         key: 'battery',
         icon: low ? mdiBatteryAlertVariantOutline : mdiBattery,
-        label: 'Battery',
+        label: t('Battery'),
         value: p !== undefined ? this.fmt(p) : v !== undefined ? this.fmt(v, 2) : '—',
         unit: p !== undefined ? '%' : v !== undefined ? 'V' : undefined,
-        sub: [p !== undefined && v !== undefined ? `${this.fmt(v, 2)} V` : '', low ? 'low' : 'CR2032'].filter(Boolean).join(' · '),
+        sub: [p !== undefined && v !== undefined ? `${this.fmt(v, 2)} V` : '', low ? t('low') : 'CR2032'].filter(Boolean).join(' · '),
         tone: low ? 'warn' : undefined,
         entity: this.eid('battery') ?? this.eid('voltage'),
       });
@@ -343,10 +367,10 @@ export class AqaraWaterLeakCard extends ApplianceCard<Role, AqaraLeakConfig> {
       items.push({
         key: 'temp',
         icon: mdiThermometer,
-        label: 'Sensor temp',
+        label: t('Sensor temp'),
         value: this.fmt(this.num('temperature')),
         unit: temp.attributes.unit_of_measurement,
-        sub: 'inside the sensor',
+        sub: t('inside the sensor'),
         entity: temp.entity_id,
       });
     }
@@ -356,7 +380,7 @@ export class AqaraWaterLeakCard extends ApplianceCard<Role, AqaraLeakConfig> {
       items.push({
         key: 'signal',
         icon: mdiSignal,
-        label: 'Signal',
+        label: t('Signal'),
         value: lqi !== undefined ? this.fmt(lqi) : rssi !== undefined ? this.fmt(rssi) : '—',
         unit: lqi !== undefined ? 'LQI' : rssi !== undefined ? 'dBm' : undefined,
         sub: lqi !== undefined ? signalWord(lqi / 255) : rssi !== undefined ? signalWord((rssi + 95) / 40) : undefined,
@@ -368,10 +392,10 @@ export class AqaraWaterLeakCard extends ApplianceCard<Role, AqaraLeakConfig> {
     items.push({
       key: 'seen',
       icon: mdiClockOutline,
-      label: 'Last seen',
-      value: seen ? (span ? span.n : 'Now') : '—',
+      label: t('Last seen'),
+      value: seen ? (span ? span.n : t('Now')) : '—',
       unit: span?.unit,
-      sub: seen ? `${span ? 'ago · ' : ''}${this.clockTime(seen.at)}` : undefined,
+      sub: seen ? (span ? t('ago · {time}', { time: this.clockTime(seen.at) }) : this.clockTime(seen.at)) : undefined,
       entity: this.eid('last_seen'),
     });
     return items;
@@ -394,20 +418,24 @@ export class AqaraWaterLeakCard extends ApplianceCard<Role, AqaraLeakConfig> {
   protected renderOverlay() {
     const l = this.leak();
     if (l === 'missing') return nothing;
-    const t = this.since();
-    const big = l === 'wet' ? 'Wet' : l === 'dry' ? 'Dry' : l === 'unavailable' ? 'Offline' : '—';
-    const cap = l === 'wet' ? 'Water at the probes' : l === 'dry' ? 'No water detected' : l === 'unavailable' ? 'No data' : 'Waiting for a report';
+    const at = this.since();
+    const big = l === 'wet' ? t('Wet') : l === 'dry' ? tx('state', 'Dry') : l === 'unavailable' ? t('Offline') : '—';
+    const cap = l === 'wet' ? t('Water at the probes') : l === 'dry' ? t('No water detected') : l === 'unavailable' ? t('No data') : t('Waiting for a report');
     const seen = this.lastSeen();
-    const span = t ? this.span(Date.now() - t) : undefined;
+    const span = at ? this.span(Date.now() - at) : undefined;
     const cap2 =
-      (l === 'wet' || l === 'dry') && t
+      (l === 'wet' || l === 'dry') && at
         ? l === 'wet'
-          ? `since ${this.clockTime(t)}${span ? ` · ${span.n} ${span.unit}` : ''}`
+          ? span
+            ? t('since {time} · {duration}', { time: this.clockTime(at), duration: span.text })
+            : t('since {time}', { time: this.clockTime(at) })
           : span
-            ? `for ${span.n} ${span.unit}`
-            : `since ${this.clockTime(t)}`
+            ? span.days !== undefined
+              ? tn('for {n} day', 'for {n} days', span.days)
+              : t('for {time}', { time: span.text })
+            : t('since {time}', { time: this.clockTime(at) })
         : seen
-          ? `last seen ${this.agoText(Date.now() - seen.at)}`
+          ? this.lastSeenText(Date.now() - seen.at)
           : '';
     return html`<div class="hero left">
       <div class="big ${l === 'wet' ? 'wet' : l === 'dry' ? '' : 'dim'}">${big}</div>
@@ -422,8 +450,8 @@ export class AqaraWaterLeakCard extends ApplianceCard<Role, AqaraLeakConfig> {
     if (!id || !this.ent('identify') || this.st('identify') === 'unavailable') return nothing;
     const blinking = this.ledFrom >= 0 && performance.now() - this.ledFrom < IDENTIFY_MS;
     return html`<div class="chips">
-      <button class="chip ${blinking ? 'on blinking' : ''}" title="Blink the sensor’s blue LED to find it" @click=${() => this.identify()}>
-        ${icon(mdiLedOn)} Identify <span class="state">${blinking ? 'Blinking' : 'Blink LED'}</span>
+      <button class="chip ${blinking ? 'on blinking' : ''}" title=${t('Blink the sensor’s blue LED to find it')} @click=${() => this.identify()}>
+        ${icon(mdiLedOn)} ${t('Identify')} <span class="state">${blinking ? t('Blinking') : t('Blink LED')}</span>
       </button>
     </div>`;
   }
@@ -582,8 +610,8 @@ export class AqaraWaterLeakCard extends ApplianceCard<Role, AqaraLeakConfig> {
 }
 
 function signalWord(x: number): string {
-  if (x >= 0.6) return 'strong';
-  if (x >= 0.35) return 'good';
-  if (x >= 0.18) return 'fair';
-  return 'weak';
+  if (x >= 0.6) return t('strong');
+  if (x >= 0.35) return t('good');
+  if (x >= 0.18) return t('fair');
+  return t('weak');
 }

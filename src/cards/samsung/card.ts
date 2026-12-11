@@ -33,6 +33,7 @@ import {
 import { VB, renderTv, tvStageStyles, type Scene, type TvSize, type TvView } from './render';
 import { findApp, inputLabel } from './apps';
 import { tvFixture } from './fixture';
+import { msg, t, tx } from '../../i18n';
 
 type Role = 'media' | 'remote' | 'picture_mode' | 'channel' | 'channel_name' | 'st_media' | 'power_sensor';
 
@@ -251,7 +252,7 @@ export class SamsungS95bCard extends ApplianceCard<Role, TvConfig> {
 
   protected readonly primaryRole = 'media' as const;
   protected readonly viewBox = VB;
-  protected readonly defaultName = 'Samsung S95B';
+  protected readonly defaultName = msg('Samsung S95B');
   protected readonly roleSpecs: RoleSpecs<Role> = {
     media: {
       domains: ['media_player'],
@@ -286,8 +287,8 @@ export class SamsungS95bCard extends ApplianceCard<Role, TvConfig> {
 
   /** Core samsungtv names devices "<name> (<model>)"; drop the model from the title. */
   protected cardTitle(): string {
-    const t = super.cardTitle();
-    return this._config?.name ? t : t.replace(/\s*\((?:[A-Z]{2}\d{2}[A-Z0-9]+)\)\s*$/, '') || t;
+    const title = super.cardTitle();
+    return this._config?.name ? title : title.replace(/\s*\((?:[A-Z]{2}\d{2}[A-Z0-9]+)\)\s*$/, '') || title;
   }
 
   protected demoFixture() {
@@ -390,11 +391,11 @@ export class SamsungS95bCard extends ApplianceCard<Role, TvConfig> {
 
   protected statusText(): string {
     const m = this.media();
-    if (!m || m.state === 'unavailable') return 'Unavailable';
-    if (!this.on()) return 'Off';
+    if (!m || m.state === 'unavailable') return t('Unavailable');
+    if (!this.on()) return t('Off');
     const s = this.scene();
-    const where = s.kind === 'app' ? s.title : s.kind === 'live' ? s.title : inputLabel(this.source()) ?? 'On';
-    const extra = m.state === 'playing' ? 'Playing' : m.state === 'paused' ? 'Paused' : undefined;
+    const where = s.kind === 'app' ? s.title : s.kind === 'live' ? s.title : inputLabel(this.source()) ?? t('On');
+    const extra = m.state === 'playing' ? t('Playing') : m.state === 'paused' ? t('Paused') : undefined;
     return [where, extra].filter(Boolean).join(' · ');
   }
 
@@ -404,14 +405,18 @@ export class SamsungS95bCard extends ApplianceCard<Role, TvConfig> {
       {
         icon: ICON_INFO,
         tone: 'info',
-        text: 'To power the TV on, add the Wake on LAN integration (the card then wakes the TV itself) or a "samsungtv.turn_on" automation. On the TV, enable Settings › General › Network › Expert Settings › Power On with Mobile.',
+        // The action is code, and the setting is the TV's own menu, as the TV shows it.
+        text: t('To power the TV on, add the Wake on LAN integration (the card then wakes the TV itself) or a "{action}" automation. On the TV, enable {setting}.', {
+          action: 'samsungtv.turn_on',
+          setting: 'Settings › General › Network › Expert Settings › Power On with Mobile',
+        }),
       },
     ];
   }
 
   protected stats(): StatItem[] {
     const p = this.num('power_sensor');
-    return p !== undefined && p > 0 ? [{ key: 'p', label: 'Power', value: this.fmt(p), unit: 'W', entity: this.eid('power_sensor') }] : [];
+    return p !== undefined && p > 0 ? [{ key: 'p', label: t('Power'), value: this.fmt(p), unit: 'W', entity: this.eid('power_sensor') }] : [];
   }
 
   // ---- stage ------------------------------------------------------------------------------
@@ -592,14 +597,14 @@ export class SamsungS95bCard extends ApplianceCard<Role, TvConfig> {
     const hasTransport = !!tp || this.canSendKeys();
     const playState = tp ? this.h?.states[tp.id]?.state : undefined;
     const playIcon = playState === 'playing' ? mdiPause : playState === 'paused' ? mdiPlay : mdiPlayPause;
-    const playTitle = playState === 'playing' ? 'Pause' : playState === 'paused' ? 'Play' : 'Play / pause';
+    const playTitle = playState === 'playing' ? t('Pause') : playState === 'paused' ? t('Play') : t('Play / pause');
     const fmtSrc = (s: string) => {
       const st = this.media();
       return (st && this.h?.formatEntityAttributeValue?.(st, 'source', s)) || inputLabel(s) || s;
     };
     return html`
       ${sources.length || apps.length
-        ? html`<div class="sources" role="listbox" aria-label="Inputs and apps">
+        ? html`<div class="sources" role="listbox" aria-label=${t('Inputs and apps')}>
             ${sources.map((s) => {
               const app = findApp(s);
               const sel = on && cur === s;
@@ -623,11 +628,11 @@ export class SamsungS95bCard extends ApplianceCard<Role, TvConfig> {
         : nothing}
       ${(f & F.VOLUME_SET) === F.VOLUME_SET && vol !== undefined
         ? html`<div class="vol">
-            <button class="round ${this.muted() ? 'on' : ''}" title="Mute" @click=${() => this.toggleMute()} ?disabled=${!on}>
+            <button class="round ${this.muted() ? 'on' : ''}" title=${t('Mute')} @click=${() => this.toggleMute()} ?disabled=${!on}>
               ${icon(this.muted() ? mdiVolumeOff : mdiVolumeHigh)}
             </button>
             <aa-slider
-              label="Volume"
+              label=${t('Volume')}
               .min=${0}
               .max=${100}
               .step=${1}
@@ -639,19 +644,19 @@ export class SamsungS95bCard extends ApplianceCard<Role, TvConfig> {
           </div>`
         : (f & F.VOLUME_STEP) === F.VOLUME_STEP
           ? html`<div class="vol steps">
-              <button class="round ${this.muted() ? 'on' : ''}" title="Mute" @click=${() => this.toggleMute()}>${icon(this.muted() ? mdiVolumeOff : mdiVolumeHigh)}</button>
-              <button class="round" title="Volume down" @click=${() => this.stepVolume(false)}>${icon(mdiVolumeMinus)}</button>
-              <button class="round" title="Volume up" @click=${() => this.stepVolume(true)}>${icon(mdiVolumePlus)}</button>
+              <button class="round ${this.muted() ? 'on' : ''}" title=${t('Mute')} @click=${() => this.toggleMute()}>${icon(this.muted() ? mdiVolumeOff : mdiVolumeHigh)}</button>
+              <button class="round" title=${t('Volume down')} @click=${() => this.stepVolume(false)}>${icon(mdiVolumeMinus)}</button>
+              <button class="round" title=${t('Volume up')} @click=${() => this.stepVolume(true)}>${icon(mdiVolumePlus)}</button>
             </div>`
           : nothing}
       ${hasTransport
-        ? html`<div class="transport" role="group" aria-label="Playback">
+        ? html`<div class="transport" role="group" aria-label=${t('Playback')}>
             ${(tf & F.PREVIOUS) === F.PREVIOUS
-              ? html`<button class="round" title="Previous" aria-label="Previous" ?disabled=${!on} @click=${() => this.transport('media_previous_track')}>${icon(mdiSkipPrevious)}</button>`
+              ? html`<button class="round" title=${t('Previous')} aria-label=${t('Previous')} ?disabled=${!on} @click=${() => this.transport('media_previous_track')}>${icon(mdiSkipPrevious)}</button>`
               : nothing}
             <button class="round" title=${playTitle} aria-label=${playTitle} ?disabled=${!on} @click=${() => this.transport('media_play_pause')}>${icon(playIcon)}</button>
             ${(tf & F.NEXT) === F.NEXT
-              ? html`<button class="round" title="Next" aria-label="Next" ?disabled=${!on} @click=${() => this.transport('media_next_track')}>${icon(mdiSkipNext)}</button>`
+              ? html`<button class="round" title=${t('Next')} aria-label=${t('Next')} ?disabled=${!on} @click=${() => this.transport('media_next_track')}>${icon(mdiSkipNext)}</button>`
               : nothing}
           </div>`
         : nothing}
@@ -660,16 +665,16 @@ export class SamsungS95bCard extends ApplianceCard<Role, TvConfig> {
           ? html`<button class="chip ${this.showRemote ? 'on' : ''}" @click=${() => {
               this.showRemote = !this.showRemote;
               this.requestUpdate();
-            }}>${icon(mdiRemote)} Remote</button>`
+            }}>${icon(mdiRemote)} ${t('Remote')}</button>`
           : nothing}
         ${pictureOpts.length
-          ? html`<select class="chip" title="Picture mode" .value=${picture ?? ''} @change=${(e: Event) => this.setPictureMode((e.target as HTMLSelectElement).value)}>
-              ${pictureOpts.map((o) => html`<option value=${o} ?selected=${o === picture}>Picture: ${o}</option>`)}
+          ? html`<select class="chip" title=${t('Picture mode')} .value=${picture ?? ''} @change=${(e: Event) => this.setPictureMode((e.target as HTMLSelectElement).value)}>
+              ${pictureOpts.map((o) => html`<option value=${o} ?selected=${o === picture}>${t('Picture: {mode}', { mode: o })}</option>`)}
             </select>`
           : nothing}
         ${soundOpts.length
-          ? html`<select class="chip" title="Sound mode" .value=${sound ?? ''} @change=${(e: Event) => this.setSoundMode((e.target as HTMLSelectElement).value)}>
-              ${soundOpts.map((o) => html`<option value=${o} ?selected=${o === sound}>Sound: ${o}</option>`)}
+          ? html`<select class="chip" title=${t('Sound mode')} .value=${sound ?? ''} @change=${(e: Event) => this.setSoundMode((e.target as HTMLSelectElement).value)}>
+              ${soundOpts.map((o) => html`<option value=${o} ?selected=${o === sound}>${t('Sound: {mode}', { mode: o })}</option>`)}
             </select>`
           : nothing}
       </div>
@@ -681,25 +686,25 @@ export class SamsungS95bCard extends ApplianceCard<Role, TvConfig> {
     const k = (key: string) => () => this.send(key);
     return html`<div class="remote">
       <div class="side">
-        <button class="round" title="Back" @click=${k('KEY_RETURN')}>${icon(mdiArrowLeft)}</button>
-        <button class="round" title="Home" @click=${k('KEY_HOME')}>${icon(mdiHome)}</button>
-        <button class="round" title="Menu" @click=${k('KEY_MENU')}>${icon(mdiMenu)}</button>
+        <button class="round" title=${t('Back')} @click=${k('KEY_RETURN')}>${icon(mdiArrowLeft)}</button>
+        <button class="round" title=${t('Home')} @click=${k('KEY_HOME')}>${icon(mdiHome)}</button>
+        <button class="round" title=${t('Menu')} @click=${k('KEY_MENU')}>${icon(mdiMenu)}</button>
       </div>
       <div class="dpad">
-        <button class="u" title="Up" @click=${k('KEY_UP')}>${icon(mdiChevronUp)}</button>
-        <button class="l" title="Left" @click=${k('KEY_LEFT')}>${icon(mdiChevronLeft)}</button>
-        <button class="ok" title="OK" @click=${k('KEY_ENTER')}>OK</button>
-        <button class="r" title="Right" @click=${k('KEY_RIGHT')}>${icon(mdiChevronRight)}</button>
-        <button class="d" title="Down" @click=${k('KEY_DOWN')}>${icon(mdiChevronDown)}</button>
+        <button class="u" title=${t('Up')} @click=${k('KEY_UP')}>${icon(mdiChevronUp)}</button>
+        <button class="l" title=${t('Left')} @click=${k('KEY_LEFT')}>${icon(mdiChevronLeft)}</button>
+        <button class="ok" title=${tx('action', 'OK')} @click=${k('KEY_ENTER')}>OK</button>
+        <button class="r" title=${t('Right')} @click=${k('KEY_RIGHT')}>${icon(mdiChevronRight)}</button>
+        <button class="d" title=${t('Down')} @click=${k('KEY_DOWN')}>${icon(mdiChevronDown)}</button>
       </div>
       <div class="side">
         <div class="rocker">
-          <button title="Channel up" @click=${k('KEY_CHUP')}>${icon(mdiChevronUp)}</button>
+          <button title=${t('Channel up')} @click=${k('KEY_CHUP')}>${icon(mdiChevronUp)}</button>
           <span>CH</span>
-          <button title="Channel down" @click=${k('KEY_CHDOWN')}>${icon(mdiChevronDown)}</button>
+          <button title=${t('Channel down')} @click=${k('KEY_CHDOWN')}>${icon(mdiChevronDown)}</button>
         </div>
-        <button class="round" title="Info" @click=${k('KEY_INFO')}>${icon(mdiInformationOutline)}</button>
-        <button class="round" title="Tools" @click=${k('KEY_TOOLS')}>${icon(mdiDotsHorizontal)}</button>
+        <button class="round" title=${t('Info')} @click=${k('KEY_INFO')}>${icon(mdiInformationOutline)}</button>
+        <button class="round" title=${t('Tools')} @click=${k('KEY_TOOLS')}>${icon(mdiDotsHorizontal)}</button>
       </div>
     </div>`;
   }

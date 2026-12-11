@@ -10,6 +10,7 @@ import { factStyles, factsRow, type Fact } from '../../shared/printer';
 import { icon } from '../../shared/controls';
 import { stubFor } from '../../shared/stub';
 import { MP, clock, livePosition, supports } from '../../shared/media';
+import { locale, t, tn, tx } from '../../i18n';
 import {
   mdiAlarm,
   mdiBullhornVariant,
@@ -85,17 +86,19 @@ const isEra300 = (d: DeviceInfo) => d.manufacturer.includes('sonos') && /^(sonos
 /** Sleep timer lengths offered (minutes). */
 const SLEEP_MINUTES = [15, 30, 45, 60, 90, 120];
 
-/** An alarm's days, from Sonos's recurrence ("WEEKDAYS", "ON_135"). */
+/** An alarm's days, from Sonos's recurrence ("WEEKDAYS", "ON_135"), in the user's language. */
 export function recurrenceText(r: string | undefined): string {
   if (!r) return '';
-  const fixed: Record<string, string> = { DAILY: 'Every day', WEEKDAYS: 'Weekdays', WEEKENDS: 'Weekends', ONCE: 'Once' };
+  const fixed: Record<string, string> = { DAILY: t('Every day'), WEEKDAYS: t('Weekdays'), WEEKENDS: t('Weekends'), ONCE: t('Once') };
   if (fixed[r]) return fixed[r];
   const m = /^ON_(\d+)$/.exec(r);
   if (!m) return r.charAt(0) + r.slice(1).toLowerCase();
-  const names = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  // the days' short names ("Sun", "Mon"…) in the user's language: 1 January 2023 was a Sunday
+  const weekday = new Intl.DateTimeFormat(locale(), { weekday: 'short', timeZone: 'UTC' });
+  const name = (d: number) => weekday.format(new Date(Date.UTC(2023, 0, 1 + d)));
   // Sonos counts Sunday as 0 (or 7); list them Monday first.
   const days = [...new Set([...m[1]].map((d) => Number(d) % 7))].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7));
-  return days.map((d) => names[d]).join(', ');
+  return days.map(name).join(', ');
 }
 
 /**
@@ -604,7 +607,7 @@ export abstract class SonosSpeakerCard extends ApplianceCard<Role, SonosConfig> 
   }
 
   protected powerLabel(on: boolean): string {
-    return on ? 'Pause' : 'Play';
+    return on ? t('Pause') : t('Play');
   }
 
   protected togglePower(): void {
@@ -617,25 +620,27 @@ export abstract class SonosSpeakerCard extends ApplianceCard<Role, SonosConfig> 
 
   protected statusText(): string {
     const e = this.p;
-    if (!e) return 'Not found';
-    if (!isAvailable(e)) return 'Offline';
+    if (!e) return t('Not found');
+    if (!isAvailable(e)) return t('Offline');
     const playing = this.playing();
-    const word = playing ? 'Playing' : e.state === 'paused' ? 'Paused' : e.state === 'idle' ? 'Idle' : (this.h?.formatEntityState?.(e) ?? e.state);
+    const word = playing ? t('Playing') : e.state === 'paused' ? t('Paused') : e.state === 'idle' ? t('Idle') : (this.h?.formatEntityState?.(e) ?? e.state);
     const others = this.group().filter((g) => g !== e.entity_id);
     const extra = others.length
-      ? `with ${others.length === 1 ? this.nameOf(others[0]) : `${others.length} rooms`}`
+      ? others.length === 1
+        ? t('with {room}', { room: this.nameOf(others[0]) })
+        : tn('with {n} room', 'with {n} rooms', others.length)
       : playing || e.state === 'paused'
         ? (e.attributes.source as string | undefined)
         : undefined;
-    return [word, extra, this.muted() ? 'Muted' : undefined].filter(Boolean).join(' · ');
+    return [word, extra, this.muted() ? t('Muted') : undefined].filter(Boolean).join(' · ');
   }
 
   protected alerts(): AlertItem[] {
     const e = this.p;
     if (!e) return [];
-    if (!isAvailable(e)) return [{ icon: ICON_WARN, text: 'Home Assistant can’t reach the speaker. Is it plugged in and on the network?' }];
+    if (!isAvailable(e)) return [{ icon: ICON_WARN, text: t('Home Assistant can’t reach the speaker. Is it plugged in and on the network?') }];
     const out: AlertItem[] = [];
-    if (this.muted()) out.push({ icon: mdiVolumeOff, text: 'Muted', tone: 'info' });
+    if (this.muted()) out.push({ icon: mdiVolumeOff, text: t('Muted'), tone: 'info' });
     return out;
   }
 
@@ -650,15 +655,15 @@ export abstract class SonosSpeakerCard extends ApplianceCard<Role, SonosConfig> 
     if (!e) return nothing;
     if (!isAvailable(e)) {
       return html`<div class="hero left">
-        <div class="big dim">Offline</div>
+        <div class="big dim">${t('Offline')}</div>
         <div class="cap">${this.cardTitle()}</div>
       </div>`;
     }
     const a = e.attributes;
     if (!this.hasMedia()) {
       return html`<div class="hero left">
-        <div class="big dim">${e.state === 'idle' ? 'Idle' : (this.h?.formatEntityState?.(e) ?? e.state)}</div>
-        <div class="cap">Nothing playing</div>
+        <div class="big dim">${e.state === 'idle' ? t('Idle') : (this.h?.formatEntityState?.(e) ?? e.state)}</div>
+        <div class="cap">${t('Nothing playing')}</div>
       </div>`;
     }
     const pic = a.entity_picture as string | undefined;
@@ -838,7 +843,7 @@ export abstract class SonosSpeakerCard extends ApplianceCard<Role, SonosConfig> 
 
   protected renderControls() {
     if (!this.online()) {
-      return html`<div class="chips">${this.menuChip('details', mdiInformationOutline, 'Details')}</div>
+      return html`<div class="chips">${this.menuChip('details', mdiInformationOutline, t('Details'))}</div>
         ${this.menu === 'details' ? this.renderDetails() : nothing}`;
     }
     return html`${this.renderSeek()}${this.renderTransport()}${this.renderVolume()}
@@ -852,7 +857,7 @@ export abstract class SonosSpeakerCard extends ApplianceCard<Role, SonosConfig> 
     const pos = Math.min(dur, this.seekDrag ?? this.position() ?? 0);
     return html`<div class="row seek">
       <aa-slider
-        label="Position"
+        label=${t('Position')}
         novalue
         .min=${0}
         .max=${Math.round(dur)}
@@ -876,22 +881,22 @@ export abstract class SonosSpeakerCard extends ApplianceCard<Role, SonosConfig> 
     const station = !this.duration() && !!this.attr('player', 'media_channel');
     return html`<div class="transport">
       ${this.can(MP.SHUFFLE_SET)
-        ? html`<button class="round flat ${shuffle ? 'on' : ''}" title=${shuffle ? 'Shuffle on' : 'Shuffle off'} aria-label="Shuffle"
+        ? html`<button class="round flat ${shuffle ? 'on' : ''}" title=${shuffle ? t('Shuffle on') : t('Shuffle off')} aria-label=${t('Shuffle')}
             aria-pressed=${shuffle ? 'true' : 'false'} ?disabled=${station} @click=${() => this.toggleShuffle()}>
             ${icon(shuffle ? mdiShuffleVariant : mdiShuffleDisabled)}
           </button>`
         : nothing}
-      <button class="round" title="Previous" aria-label="Previous" ?disabled=${!this.can(MP.PREVIOUS_TRACK) || !this.hasMedia() || station}
+      <button class="round" title=${t('Previous')} aria-label=${t('Previous')} ?disabled=${!this.can(MP.PREVIOUS_TRACK) || !this.hasMedia() || station}
         @click=${() => this.media('media_previous_track')}>${icon(mdiSkipPrevious)}</button>
-      <button class="round big" title=${playing ? 'Pause' : 'Play'} aria-label=${playing ? 'Pause' : 'Play'}
+      <button class="round big" title=${playing ? t('Pause') : t('Play')} aria-label=${playing ? t('Pause') : t('Play')}
         ?disabled=${!this.can(playing ? MP.PAUSE : MP.PLAY)} @click=${() => this.togglePower()}>
         ${icon(playing ? mdiPause : mdiPlay)}
       </button>
-      <button class="round" title="Next" aria-label="Next" ?disabled=${!this.can(MP.NEXT_TRACK) || !this.hasMedia() || station}
+      <button class="round" title=${t('Next')} aria-label=${t('Next')} ?disabled=${!this.can(MP.NEXT_TRACK) || !this.hasMedia() || station}
         @click=${() => this.media('media_next_track')}>${icon(mdiSkipNext)}</button>
       ${this.can(MP.REPEAT_SET)
-        ? html`<button class="round flat ${rep !== 'off' ? 'on' : ''}" title=${{ off: 'Repeat off', all: 'Repeat all', one: 'Repeat one' }[rep]}
-            aria-label="Repeat" ?disabled=${station} @click=${() => this.cycleRepeat()}>
+        ? html`<button class="round flat ${rep !== 'off' ? 'on' : ''}" title=${rep === 'one' ? t('Repeat one') : rep === 'all' ? t('Repeat all') : t('Repeat off')}
+            aria-label=${t('Repeat')} ?disabled=${station} @click=${() => this.cycleRepeat()}>
             ${icon(rep === 'one' ? mdiRepeatOnce : rep === 'all' ? mdiRepeat : mdiRepeatOff)}
           </button>`
         : nothing}
@@ -904,11 +909,11 @@ export abstract class SonosSpeakerCard extends ApplianceCard<Role, SonosConfig> 
     const muted = this.muted();
     const glyph = muted ? mdiVolumeOff : vol < 34 ? mdiVolumeLow : vol < 67 ? mdiVolumeMedium : mdiVolumeHigh;
     return html`<div class="vol">
-      <button class="round ${muted ? 'on' : ''}" title=${muted ? 'Unmute' : 'Mute'} aria-label=${muted ? 'Unmute' : 'Mute'}
+      <button class="round ${muted ? 'on' : ''}" title=${muted ? t('Unmute') : t('Mute')} aria-label=${muted ? t('Unmute') : t('Mute')}
         aria-pressed=${muted ? 'true' : 'false'} ?disabled=${!this.can(MP.VOLUME_MUTE)} @click=${() => this.toggleMute()}>
         ${icon(glyph)}
       </button>
-      <aa-slider label="Volume" .min=${0} .max=${100} .step=${1} .value=${vol}
+      <aa-slider label=${t('Volume')} .min=${0} .max=${100} .step=${1} .value=${vol}
         @value-changed=${(e: CustomEvent) => this.setVolume(e.detail.value)}></aa-slider>
     </div>`;
   }
@@ -929,16 +934,16 @@ export abstract class SonosSpeakerCard extends ApplianceCard<Role, SonosConfig> 
     const qn = Number(a.queue_size) || 0;
     const sound = (['bass', 'treble', 'balance', 'loudness'] as Role[]).some((r) => this.has(r));
     const settings = (['crossfade', 'status_light', 'touch_controls', 'cancel_announcement'] as Role[]).some((r) => this.has(r));
-    return html`${favs.length && this.can(MP.SELECT_SOURCE) ? this.menuChip('favorites', mdiStarOutline, 'Favorites') : nothing}
+    return html`${favs.length && this.can(MP.SELECT_SOURCE) ? this.menuChip('favorites', mdiStarOutline, t('Favorites')) : nothing}
     ${this.can(MP.GROUPING) && (this.speakers.length || grp.length > 1)
-      ? this.menuChip('group', mdiSpeakerMultiple, 'Group', grp.length > 1 ? String(grp.length) : undefined)
+      ? this.menuChip('group', mdiSpeakerMultiple, t('Group'), grp.length > 1 ? String(grp.length) : undefined)
       : nothing}
-    ${this.menuChip('queue', mdiPlaylistMusic, 'Queue', qn ? String(qn) : undefined)}
-    ${sound ? this.menuChip('sound', mdiTuneVertical, 'Sound') : nothing}
-    ${this.menuChip('sleep', mdiSleep, 'Sleep', sleeping ? this.clockAt(this.sleepUntil!) : undefined)}
-    ${alarms.length ? this.menuChip('alarms', mdiAlarm, 'Alarms', alarmsOn ? `${alarmsOn} on` : 'off') : nothing}
-    ${settings ? this.menuChip('settings', mdiCog, 'Settings') : nothing}
-    ${this.menuChip('details', mdiInformationOutline, 'Details')}`;
+    ${this.menuChip('queue', mdiPlaylistMusic, t('Queue'), qn ? String(qn) : undefined)}
+    ${sound ? this.menuChip('sound', mdiTuneVertical, t('Sound')) : nothing}
+    ${this.menuChip('sleep', mdiSleep, tx('action', 'Sleep'), sleeping ? this.clockAt(this.sleepUntil!) : undefined)}
+    ${alarms.length ? this.menuChip('alarms', mdiAlarm, t('Alarms'), alarmsOn ? tn('{n} on', '{n} on', alarmsOn) : t('off')) : nothing}
+    ${settings ? this.menuChip('settings', mdiCog, t('Settings')) : nothing}
+    ${this.menuChip('details', mdiInformationOutline, t('Details'))}`;
   }
 
   private renderMenu(): TemplateResult | typeof nothing {
@@ -979,8 +984,10 @@ export abstract class SonosSpeakerCard extends ApplianceCard<Role, SonosConfig> 
         )}
       </div>
       <div class="hint">
-        Your Sonos favorites${count !== undefined && Number.isFinite(count) ? html` (${count})` : nothing}: add them in the Sonos app.
-        ${this.speakers.length || this.group().length > 1 ? 'A favorite plays on the whole group.' : nothing}
+        ${count !== undefined && Number.isFinite(count)
+          ? t('Your Sonos favorites ({n}): add them in the Sonos app.', { n: count })
+          : t('Your Sonos favorites: add them in the Sonos app.')}
+        ${this.speakers.length || this.group().length > 1 ? t('A favorite plays on the whole group.') : nothing}
       </div>
     </div>`;
   }
@@ -998,18 +1005,18 @@ export abstract class SonosSpeakerCard extends ApplianceCard<Role, SonosConfig> 
           const off = !st || !isAvailable(st);
           return html`<button class="chip ${inGroup ? 'on' : ''}" ?disabled=${id === me || off}
             aria-pressed=${inGroup ? 'true' : 'false'} @click=${() => this.toggleGroup(id)}>
-            ${icon(mdiSpeaker)}${this.nameOf(id)}${id === lead && grp.length > 1 ? html`<span class="state">leads</span>` : nothing}
+            ${icon(mdiSpeaker)}${this.nameOf(id)}${id === lead && grp.length > 1 ? html`<span class="state">${t('leads')}</span>` : nothing}
           </button>`;
         })}
       </div>
       <div class="hint">
         ${grp.length > 1
-          ? `Playing together: ${grp.map((g) => this.nameOf(g)).join(', ')}. Tap a room to add it or let it go.`
-          : 'Tap a room to play the same music there too.'}
+          ? t('Playing together: {rooms}. Tap a room to add it or let it go.', { rooms: grp.map((g) => this.nameOf(g)).join(', ') })
+          : t('Tap a room to play the same music there too.')}
       </div>
       ${grp.length > 1
         ? html`<div class="chips">
-            <button class="chip" @click=${() => this.media('unjoin')}>${icon(mdiLinkVariantOff)}Leave the group</button>
+            <button class="chip" @click=${() => this.media('unjoin')}>${icon(mdiLinkVariantOff)}${t('Leave the group')}</button>
           </div>`
         : nothing}
     </div>`;
@@ -1022,27 +1029,28 @@ export abstract class SonosSpeakerCard extends ApplianceCard<Role, SonosConfig> 
     const items = q?.items ?? [];
     return html`<div class="menu">
       ${!items.length
-        ? html`<div class="hint">${q?.loading ? 'Loading the queue…' : q?.failed ? 'Couldn’t read the queue.' : 'The queue is empty.'}</div>`
+        ? html`<div class="hint">${q?.loading ? t('Loading the queue…') : q?.failed ? t('Couldn’t read the queue.') : t('The queue is empty.')}</div>`
         : html`<div class="queue" role="list">
-            ${items.slice(0, 200).map((t, i) => {
-              const by = [t.media_artist, t.media_album_name].filter(Boolean).join(' · ');
+            ${items.slice(0, 200).map((item, i) => {
+              const by = [item.media_artist, item.media_album_name].filter(Boolean).join(' · ');
               return html`<div class="qi ${i === cur ? 'cur' : ''}" role="listitem">
                 <span class="n">${i === cur ? icon(this.playing() ? mdiPlay : mdiPause) : i + 1}</span>
-                <button class="t" title="Play this" @click=${() => this.playFromQueue(i)}>
-                  <b>${t.media_title || 'Untitled'}</b>${by ? html`<span>${by}</span>` : nothing}
+                <button class="t" title=${t('Play this')} @click=${() => this.playFromQueue(i)}>
+                  <b>${item.media_title || t('Untitled')}</b>${by ? html`<span>${by}</span>` : nothing}
                 </button>
-                <button class="x" title="Remove from the queue" aria-label="Remove ${t.media_title ?? ''}" @click=${() => this.removeFromQueue(i)}>
+                <button class="x" title=${t('Remove from the queue')} aria-label=${item.media_title ? t('Remove {title}', { title: item.media_title }) : t('Remove')}
+                  @click=${() => this.removeFromQueue(i)}>
                   ${icon(mdiClose)}
                 </button>
               </div>`;
             })}
           </div>`}
       <div class="chips">
-        <button class="chip" @click=${() => this.loadQueue(true)}>${icon(mdiRefresh)}Refresh</button>
+        <button class="chip" @click=${() => this.loadQueue(true)}>${icon(mdiRefresh)}${t('Refresh')}</button>
         ${items.length && this.can(MP.CLEAR_PLAYLIST)
           ? html`<button class="chip ${this.armed === 'clear' ? 'confirm' : ''}"
               @click=${() => this.confirm('clear') && this.media('clear_playlist').then(() => this.loadQueue(true))}>
-              ${icon(mdiDeleteSweep)}${this.armed === 'clear' ? 'Tap again to clear' : 'Clear the queue'}
+              ${icon(mdiDeleteSweep)}${this.armed === 'clear' ? t('Tap again to clear') : t('Clear the queue')}
             </button>`
           : nothing}
       </div>
@@ -1068,8 +1076,8 @@ export abstract class SonosSpeakerCard extends ApplianceCard<Role, SonosConfig> 
     };
     const loud = this.ent('loudness');
     return html`<div class="menu">
-      ${level('bass', 'Bass')} ${level('treble', 'Treble')} ${level('balance', 'Balance')}
-      ${loud ? html`<div class="chips">${this.switchChip('loudness', mdiBullhornVariant, 'Loudness')}</div>` : nothing}
+      ${level('bass', t('Bass'))} ${level('treble', t('Treble'))} ${level('balance', t('Balance'))}
+      ${loud ? html`<div class="chips">${this.switchChip('loudness', mdiBullhornVariant, t('Loudness'))}</div>` : nothing}
     </div>`;
   }
 
@@ -1079,7 +1087,7 @@ export abstract class SonosSpeakerCard extends ApplianceCard<Role, SonosConfig> 
     const ok = isAvailable(e);
     const on = this.pending(`sw:${e.entity_id}`, e.state === 'on');
     return html`<button class="chip ${on && ok ? 'on' : ''}" ?disabled=${!ok} aria-pressed=${on ? 'true' : 'false'} @click=${() => this.toggleSwitch(role)}>
-      ${icon(glyph)}${label}<span class="state">${ok ? (on ? 'on' : 'off') : 'unavailable'}</span>
+      ${icon(glyph)}${label}<span class="state">${ok ? (on ? t('on') : t('off')) : t('unavailable')}</span>
     </button>`;
   }
 
@@ -1097,14 +1105,16 @@ export abstract class SonosSpeakerCard extends ApplianceCard<Role, SonosConfig> 
     return html`<div class="menu">
       <div class="chips">
         ${SLEEP_MINUTES.map(
-          (m) => html`<button class="chip" @click=${() => this.setSleep(m)}>${m < 60 ? `${m} min` : `${m / 60} h`}</button>`,
+          (m) => html`<button class="chip" @click=${() => this.setSleep(m)}>${m < 60 ? t('{m} min', { m }) : t('{h} h', { h: m / 60 })}</button>`,
         )}
-        <button class="chip" @click=${() => this.setSleep(undefined)}>${icon(mdiCancel)}Off</button>
+        <button class="chip" @click=${() => this.setSleep(undefined)}>${icon(mdiCancel)}${t('Off')}</button>
       </div>
       <div class="hint ${left > 0 ? 'ok' : ''}">
         ${left > 0
-          ? `Stops playing at ${this.clockAt(this.sleepUntil!)}${this.group().length > 1 ? ', with the whole group' : ''}.`
-          : 'Stop playing after a while. Home Assistant can’t read a sleep timer back, so only one set here shows.'}
+          ? this.group().length > 1
+            ? t('Stops playing at {time}, with the whole group.', { time: this.clockAt(this.sleepUntil!) })
+            : t('Stops playing at {time}.', { time: this.clockAt(this.sleepUntil!) })
+          : t('Stop playing after a while. Home Assistant can’t read a sleep timer back, so only one set here shows.')}
       </div>
     </div>`;
   }
@@ -1119,49 +1129,54 @@ export abstract class SonosSpeakerCard extends ApplianceCard<Role, SonosConfig> 
         const time = String(a.time ?? '').slice(0, 5);
         const vol = Math.round(Number(a.volume ?? 0) * 100);
         const days = recurrenceText(a.recurrence as string | undefined);
-        const today = on && a.scheduled_today ? ' · today' : '';
+        const today = on && a.scheduled_today ? ` · ${t('today')}` : '';
+        const linked = a.include_linked_zones ? ` · ${t('with its group')}` : '';
         return html`<div class="alarm ${on ? '' : 'off'}">
           <div class="top">
-            <button class="when" title="Open the alarm" @click=${() => this.moreInfo(e.entity_id)}>
-              <b>${time}</b><span>${days}${today}${a.include_linked_zones ? ' · with its group' : ''}</span>
+            <button class="when" title=${t('Open the alarm')} @click=${() => this.moreInfo(e.entity_id)}>
+              <b>${time}</b><span>${days}${today}${linked}</span>
             </button>
             <button class="chip ${on && ok ? 'on' : ''}" ?disabled=${!ok} aria-pressed=${on ? 'true' : 'false'}
-              @click=${() => this.toggleSwitch(e.entity_id)}>${icon(mdiAlarm)}${on ? 'On' : 'Off'}</button>
+              @click=${() => this.toggleSwitch(e.entity_id)}>${icon(mdiAlarm)}${on ? t('On') : t('Off')}</button>
           </div>
           <div class="set">
-            <input type="time" aria-label="Alarm time" .value=${time} ?disabled=${!ok}
+            <input type="time" aria-label=${t('Alarm time')} .value=${time} ?disabled=${!ok}
               @change=${(ev: Event) => {
                 const v = (ev.target as HTMLInputElement).value;
                 if (/^\d\d:\d\d$/.test(v)) this.updateAlarm(e, { time: `${v}:00` });
               }} />
-            <aa-slider label="Alarm volume" .min=${0} .max=${100} .step=${1} .value=${vol} ?disabled=${!ok}
+            <aa-slider label=${t('Alarm volume')} .min=${0} .max=${100} .step=${1} .value=${vol} ?disabled=${!ok}
               @value-changed=${(ev: CustomEvent) => this.updateAlarm(e, { volume: ev.detail.value / 100 })}></aa-slider>
           </div>
         </div>`;
       })}
-      <div class="hint">Alarms that play on ${this.cardTitle()}. Make new ones in the Sonos app.</div>
+      <div class="hint">${t('Alarms that play on {name}. Make new ones in the Sonos app.', { name: this.cardTitle() })}</div>
     </div>`;
   }
 
   private renderSettings(): TemplateResult {
     const missing = (['status_light', 'touch_controls', 'cancel_announcement'] as Role[]).filter((r) => !this.has(r));
-    const labels: Record<string, string> = { status_light: 'Status light', touch_controls: 'Touch controls', cancel_announcement: 'Cancel announcement' };
+    const labels: Record<string, string> = { status_light: t('Status light'), touch_controls: t('Touch controls'), cancel_announcement: t('Cancel announcement') };
     const cancel = this.ent('cancel_announcement');
     return html`<div class="menu">
       <div class="chips">
-        ${this.switchChip('crossfade', mdiSwapHorizontal, 'Crossfade')}
-        ${this.switchChip('status_light', mdiLedOn, 'Status light')}
-        ${this.switchChip('touch_controls', mdiGestureTap, 'Touch controls')}
+        ${this.switchChip('crossfade', mdiSwapHorizontal, t('Crossfade'))}
+        ${this.switchChip('status_light', mdiLedOn, t('Status light'))}
+        ${this.switchChip('touch_controls', mdiGestureTap, t('Touch controls'))}
         ${cancel
           ? html`<button class="chip" ?disabled=${!isAvailable(cancel)} @click=${() => this.call('button', 'press', { entity_id: cancel.entity_id })}>
-              ${icon(mdiMicrophoneOff)}Cancel announcement
+              ${icon(mdiMicrophoneOff)}${t('Cancel announcement')}
             </button>`
           : nothing}
       </div>
       ${missing.length
         ? html`<div class="hint">
-            ${missing.map((r) => labels[r]).join(', ')}: Home Assistant leaves ${missing.length > 1 ? 'these' : 'this'} off until you enable
-            ${missing.length > 1 ? 'them' : 'it'} in the speaker’s device page.
+            ${tn(
+              '{names}: Home Assistant leaves this off until you enable it in the speaker’s device page.',
+              '{names}: Home Assistant leaves these off until you enable them in the speaker’s device page.',
+              missing.length,
+              { names: missing.map((r) => labels[r]).join(', ') },
+            )}
           </div>`
         : nothing}
     </div>`;
@@ -1171,31 +1186,31 @@ export abstract class SonosSpeakerCard extends ApplianceCard<Role, SonosConfig> 
     const h = this.h;
     const dev = h && this.deviceId ? h.devices?.[this.deviceId] : undefined;
     const facts: Fact[] = [];
-    if (dev?.model) facts.push({ k: 'Model', v: `Sonos ${dev.model}${dev.model_id ? ` (${dev.model_id})` : ''}` });
-    if (dev?.sw_version) facts.push({ k: 'Software', v: dev.sw_version });
+    if (dev?.model) facts.push({ k: t('Model'), v: `Sonos ${dev.model}${dev.model_id ? ` (${dev.model_id})` : ''}` });
+    if (dev?.sw_version) facts.push({ k: t('Software'), v: dev.sw_version });
     let ip: string | undefined;
     try {
       ip = dev?.configuration_url ? new URL(dev.configuration_url).hostname : undefined;
     } catch {
       ip = undefined;
     }
-    if (ip) facts.push({ k: 'IP address', v: ip });
+    if (ip) facts.push({ k: t('IP address'), v: ip });
     const mac = dev?.connections?.find((c) => c[0] === 'mac')?.[1];
-    if (mac) facts.push({ k: 'MAC address', v: mac.toUpperCase() });
+    if (mac) facts.push({ k: t('MAC address'), v: mac.toUpperCase() });
     const mic = this.ent('microphone');
-    if (mic) facts.push({ k: 'Microphone', v: !isAvailable(mic) ? 'Unavailable' : mic.state === 'on' ? 'On' : 'Off', id: mic.entity_id });
+    if (mic) facts.push({ k: t('Microphone'), v: !isAvailable(mic) ? t('Unavailable') : mic.state === 'on' ? t('On') : t('Off'), id: mic.entity_id });
     const sensor = this.favoritesSensor ? h?.states[this.favoritesSensor] : undefined;
-    if (sensor && isAvailable(sensor)) facts.push({ k: 'Sonos favorites', v: `${sensor.state} ${sensor.attributes.unit_of_measurement ?? ''}`.trim(), id: sensor.entity_id });
+    if (sensor && isAvailable(sensor)) facts.push({ k: t('Sonos favorites'), v: `${sensor.state} ${sensor.attributes.unit_of_measurement ?? ''}`.trim(), id: sensor.entity_id });
     const a = this.p?.attributes ?? {};
-    if (a.source) facts.push({ k: 'Source', v: String(a.source) });
+    if (a.source) facts.push({ k: t('Source'), v: String(a.source) });
     const id = dev?.identifiers?.find((i) => i[0] === 'sonos')?.[1];
     const open = (eid: string) => this.moreInfo(eid);
     return html`<div class="menu">
       ${factsRow(facts, open, '')}
-      ${id ? factsRow([{ k: 'Sonos ID', v: id }], undefined, '', true) : nothing}
+      ${id ? factsRow([{ k: t('Sonos ID'), v: id }], undefined, '', true) : nothing}
       ${dev?.configuration_url
         ? html`<div class="chips">
-            <a class="chip" href=${dev.configuration_url} target="_blank" rel="noreferrer">${icon(mdiOpenInNew)}The speaker’s own page</a>
+            <a class="chip" href=${dev.configuration_url} target="_blank" rel="noreferrer">${icon(mdiOpenInNew)}${t('The speaker’s own page')}</a>
           </div>`
         : nothing}
     </div>`;
@@ -1204,8 +1219,8 @@ export abstract class SonosSpeakerCard extends ApplianceCard<Role, SonosConfig> 
 
 /** Balance as Sonos shows it: centred, or leaning left or right. */
 function balanceText(v: number): string {
-  if (!v) return 'Centre';
-  return `${Math.abs(v)} ${v < 0 ? 'left' : 'right'}`;
+  if (!v) return t('Centre');
+  return v < 0 ? t('{balance} left', { balance: Math.abs(v) }) : t('{balance} right', { balance: Math.abs(v) });
 }
 
 export class SonosOneCard extends SonosSpeakerCard {
