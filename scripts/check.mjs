@@ -63,9 +63,15 @@ async function run(theme) {
 
   const report = await page.evaluate(async () => {
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    /**
+     * Look until test() holds, every 50 ms, as many times as `ms` allows. Counted in looks rather than by the
+     * clock: on CI, where every WebGL card is drawn in software, the page stalls for seconds at a time, and one
+     * stall used up a whole wait before what it waited for (a simulated round trip) had a chance to happen. Never
+     * more than four times `ms` by the clock, so a real failure still ends.
+     */
     const until = async (test, ms) => {
-      const end = Date.now() + ms;
-      while (Date.now() < end) {
+      const latest = Date.now() + ms * 4;
+      for (let looks = Math.ceil(ms / 50); looks > 0 && Date.now() < latest; looks--) {
         if (test()) return true;
         await sleep(50);
       }
@@ -165,8 +171,31 @@ async function run(theme) {
      * The garage door card (carried over from the MyQ card): the door picture loads, Open moves
      * the door (Stop halts a door that can stop, partway), Close brings it back, the light switch
      * works and lights the picture, the camera shows a picture, and Details lists the door's entities.
+     *
+     * The demo's clock follows the wall clock, and a door moves with it: on CI a stall of the page let the door open
+     * all the way before Stop landed, or a door stopped high up could not close within the wait. So the clock is held
+     * while a card is checked, and moved on a quarter second at a time when the check waits for the door to travel.
      */
     async function checkGarage(card, res) {
+      hass.frozen = true;
+      try {
+        await checkGarageHeld(card, res);
+      } finally {
+        hass.frozen = false;
+      }
+    }
+
+    /** Wait for a door to travel: the demo's clock moved on a quarter second for each look, up to `seconds`. */
+    const travel = async (test, seconds) => {
+      for (let t = 0; t < seconds; t += 0.25) {
+        if (test()) return true;
+        hass.step(0.25);
+        await sleep(20);
+      }
+      return test();
+    };
+
+    async function checkGarageHeld(card, res) {
       const root = card.shadowRoot;
       res.found = !root.querySelector('.card-message');
       const layers = () => [...root.querySelectorAll('.scene img')].filter((img) => !img.hidden);
@@ -188,9 +217,14 @@ async function run(theme) {
         res.clicked++;
         return true;
       };
-      if (state() !== 'closed' && !(await until(() => state() === 'closed', 15000))) {
-        res.problem = `the door was ${state()}, not closed`;
-        return;
+      if (state() !== 'closed') {
+        // Left open by a failed check of another card on the same door (the full and compact ratgdo cards share one):
+        // close it, so that failure isn't this card's too.
+        if (state() !== 'closing') await hass.callService('cover', 'close_cover', { entity_id: cover });
+        if (!(await travel(() => state() === 'closed', 20))) {
+          res.problem = `the door was ${state()}, not closed`;
+          return;
+        }
       }
       if (!(await press('open'))) {
         res.problem = 'no Open button';
@@ -202,7 +236,10 @@ async function run(theme) {
       }
       const stoppable = (hass.states[cover].attributes.supported_features & 8) !== 0;
       if (stoppable) {
-        await until(() => Number(hass.states[cover].attributes.current_position) >= 15, 5000);
+        if (!(await travel(() => Number(hass.states[cover].attributes.current_position) >= 15, 5))) {
+          res.problem = 'Open did not move the door past 15 %';
+          return;
+        }
         if (!(await press('stop'))) {
           res.problem = 'a moving door that can stop showed no Stop';
           return;
@@ -227,7 +264,8 @@ async function run(theme) {
         res.problem = 'Close did not move the door';
         return;
       }
-      if (stoppable && !(await until(() => state() === 'closed', 10000))) {
+      // a full travel is 12 s on the demo's clock
+      if (stoppable && !(await travel(() => state() === 'closed', 15))) {
         res.problem = 'the door never closed';
         return;
       }

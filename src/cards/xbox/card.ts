@@ -3,7 +3,7 @@ import type { PropertyValues, TemplateResult } from 'lit';
 import type { EntityRegistryDisplayEntry, HassEntity, HomeAssistant } from '../../ha-types';
 import { isAvailable } from '../../ha-types';
 import { ApplianceCard, ICON_INFO, ICON_WARN, type AlertItem, type BaseConfig, type StatItem } from '../../shared/base-card';
-import { deviceCandidates, findDevices, type Candidate, type RoleSpecs } from '../../shared/discovery';
+import { deviceCandidates, type Candidate } from '../../shared/discovery';
 import { cardStyles } from '../../shared/styles';
 import { heroStyles } from '../../shared/hero';
 import { clockText, entityDate, factStyles, factsRow, type Fact } from '../../shared/printer';
@@ -48,21 +48,9 @@ import { ConsoleStage } from './stage';
 import { glAvailable, onRestore } from './gl';
 import { STAGE_CAM, XSX } from './model';
 import { msg, t, tn, tx } from '../../i18n';
+import { XBOX_PLATFORMS, defaultConsole, findXbox, isConsole, isOnlineSensor, isSeriesX, xboxRoleSpecs, type XboxRole } from './discovery';
 
-type Role =
-  | 'player'
-  | 'remote'
-  | 'online'
-  | 'in_game'
-  | 'status'
-  | 'gamerscore'
-  | 'now_playing'
-  | 'last_online'
-  | 'following'
-  | 'followers'
-  | 'friends'
-  | 'in_party'
-  | 'join_restrictions';
+type Role = XboxRole;
 
 export interface XboxConfig extends BaseConfig {
   /** The Xbox network account (its device) whose gamer the card shows: the account Home Assistant signed in with, if not set. */
@@ -104,19 +92,6 @@ interface Friend {
   online?: string;
   status?: string;
 }
-
-const PLATFORMS = ['xbox'];
-
-/** The consoles the integration knows (its devices' models). */
-export const XBOX_CONSOLE_MODELS = ['Xbox Series X', 'Xbox Series S', 'Xbox One X', 'Xbox One S', 'Xbox One S All-Digital', 'Xbox One'];
-/** The model the integration gives a gamer's device: the account it signed in with, and each friend added to it. */
-export const XBOX_ACCOUNT_MODEL = 'Xbox Network';
-
-type DeviceInfo = Parameters<Parameters<typeof findDevices>[2]>[0];
-const isAccount = (d: DeviceInfo) => d.model === XBOX_ACCOUNT_MODEL.toLowerCase();
-/** Every Xbox device but a gamer is a console (its model is missing when the integration doesn't know the console). */
-const isConsole = (d: DeviceInfo) => !isAccount(d);
-const isSeriesX = (d: DeviceInfo) => d.model === 'xbox series x';
 
 /** The pictures the integration gives a gamer (image entities, by translation key): theirs, then the game's. Their labels are t()'d where shown. */
 const PICTURES: Array<{ key: string; label: string; title: boolean }> = [
@@ -690,25 +665,7 @@ export class XboxSeriesXCard extends ApplianceCard<Role, XboxConfig> {
   protected readonly primaryRole = 'player' as const;
   protected readonly viewBox = VB;
   protected readonly defaultName = msg('Xbox Series X');
-  protected readonly roleSpecs: RoleSpecs<Role> = (() => {
-    const console = (c: Candidate) => !this.deviceId || c.reg?.device_id === this.deviceId;
-    const gamer = (c: Candidate) => !!this.accountId && c.reg?.device_id === this.accountId;
-    return {
-      player: { domains: ['media_player'], keys: ['xbox'], anyOfDomain: true, filter: console },
-      remote: { domains: ['remote'], anyOfDomain: true, filter: console },
-      online: { domains: ['binary_sensor'], keys: ['online'], filter: gamer },
-      in_game: { domains: ['binary_sensor'], keys: ['in_game'], patterns: [/_in_game$/], filter: gamer },
-      status: { domains: ['sensor'], keys: ['status'], patterns: [/_status$/], filter: gamer },
-      gamerscore: { domains: ['sensor'], keys: ['gamer_score'], patterns: [/_gamerscore$/], filter: gamer },
-      now_playing: { domains: ['sensor'], keys: ['now_playing'], patterns: [/_now_playing$/], filter: gamer },
-      last_online: { domains: ['sensor'], keys: ['last_online'], patterns: [/_last_online$/], filter: gamer },
-      following: { domains: ['sensor'], keys: ['following'], patterns: [/_following$/], filter: gamer },
-      followers: { domains: ['sensor'], keys: ['follower'], patterns: [/_followers?$/], filter: gamer },
-      friends: { domains: ['sensor'], keys: ['friends'], patterns: [/_friends$/], filter: gamer },
-      in_party: { domains: ['sensor'], keys: ['in_party'], patterns: [/_in_party$/], filter: gamer },
-      join_restrictions: { domains: ['sensor'], keys: ['join_restrictions'], patterns: [/_join_restrictions$/], filter: gamer },
-    };
-  })();
+  protected readonly roleSpecs = xboxRoleSpecs(() => ({ console: this.deviceId, account: this.accountId }));
 
   /** The gamer's device (an Xbox network account). */
   private accountId?: string;
@@ -740,34 +697,21 @@ export class XboxSeriesXCard extends ApplianceCard<Role, XboxConfig> {
   }
 
   protected defaultDevice(h: HomeAssistant): string | undefined {
-    return findDevices(h, PLATFORMS, isSeriesX)[0] ?? findDevices(h, PLATFORMS, isConsole)[0];
+    return defaultConsole(h);
   }
 
   /**
-   * The gamer's entities live on a device of their own (an Xbox network
-   * account), not on the console's: find it, and the friends beside it. The
-   * account Home Assistant signed in with belongs to the config entry itself;
-   * a friend belongs to one of its subentries.
+   * The gamer's entities live on a device of their own (an Xbox network account), not on the console's: find it, and
+   * the friends beside it. Bound to an account instead of a console, the card finds the console here, as the base card
+   * didn't look for one: its entities are added too.
    */
   protected extraCandidates(h: HomeAssistant): Candidate[] {
-    const devices = h.devices ?? {};
-    // Bound to an account rather than a console (its device in YAML, or the demo's first device): there's no
-    // console, and that account is the gamer unless `account` names another.
-    const isAccountDevice = (id: string) => (devices[id]?.model ?? '').toLowerCase() === XBOX_ACCOUNT_MODEL.toLowerCase();
-    const bound = this.deviceId && isAccountDevice(this.deviceId) ? this.deviceId : undefined;
-    if (bound) this.deviceId = undefined;
-    const via = bound ?? this.deviceId;
-    const entries = new Set(via ? (devices[via]?.config_entries ?? []) : []);
-    const accounts = findDevices(h, PLATFORMS, isAccount).filter(
-      (id) => !entries.size || (devices[id]?.config_entries ?? []).some((e) => entries.has(e)),
-    );
-    const owner = (id: string) =>
-      Object.entries(devices[id]?.config_entries_subentries ?? {}).some(([e, subs]) => (!entries.size || entries.has(e)) && subs.includes(null));
-    const want = this._config?.account;
-    this.accountId = want && devices[want] ? want : (bound ?? accounts.find(owner) ?? accounts[0]);
-    const name = (id: string) => (devices[id]?.name_by_user || devices[id]?.name || '').toLowerCase();
-    this.friendIds = accounts.filter((id) => id !== this.accountId && !owner(id)).sort((a, b) => name(a).localeCompare(name(b)));
-    return this.accountId ? deviceCandidates(h, this.accountId) : [];
+    const found = findXbox(h, this.deviceId, this._config?.account);
+    const added = found.console !== this.deviceId ? found.console : undefined;
+    this.deviceId = found.console;
+    this.accountId = found.account;
+    this.friendIds = found.friends;
+    return [...(added ? deviceCandidates(h, added) : []), ...(found.account ? deviceCandidates(h, found.account) : [])];
   }
 
   protected afterResolve(h: HomeAssistant): void {
@@ -795,7 +739,7 @@ export class XboxSeriesXCard extends ApplianceCard<Role, XboxConfig> {
       const bin = ents.filter((r) => r.entity_id.startsWith('binary_sensor.'));
       const sen = ents.filter((r) => r.entity_id.startsWith('sensor.'));
       // Online is the one named after the gamer (In game and Game Pass are the others).
-      const online = bin.find((r) => r.translation_key === 'online') ?? bin.find((r) => !r.translation_key && !/_(in_game|game_pass)$/.test(r.entity_id));
+      const online = bin.find((r) => r.translation_key === 'online') ?? bin.find((r) => !r.translation_key && isOnlineSensor(r.entity_id));
       const status = sen.find((r) => r.translation_key === 'status') ?? sen.find((r) => /_status$/.test(r.entity_id));
       return { device: dev, online: online?.entity_id, status: status?.entity_id };
     });
@@ -1597,7 +1541,7 @@ export class XboxSeriesXCard extends ApplianceCard<Role, XboxConfig> {
   }
 
   static getStubConfig(hass: HomeAssistant | undefined) {
-    const stub = stubFor(hass, PLATFORMS, isSeriesX);
-    return stub.device ? stub : stubFor(hass, PLATFORMS, isConsole);
+    const stub = stubFor(hass, XBOX_PLATFORMS, isSeriesX);
+    return stub.device ? stub : stubFor(hass, XBOX_PLATFORMS, isConsole);
   }
 }
