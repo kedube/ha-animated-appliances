@@ -1296,6 +1296,8 @@ const it: Table = {
   'Turning off…': 'Spegnimento…',
   'In game': 'In gioco',
   'Home Assistant can’t reach the console. Is it on the network, with remote features on (Settings › Devices & connections › Remote features)?': 'Home Assistant non raggiunge la console. È in rete, con le funzionalità remote attive (Impostazioni › Dispositivi e connessioni › Funzionalità remote)?',
+  'No console': 'Nessuna console',
+  'The Xbox integration has found no console for this account. On the Xbox, turn on remote features (Settings › Devices & connections › Remote features).': 'L’integrazione Xbox non ha trovato nessuna console per questo account. Sulla Xbox, attiva le funzionalità remote (Impostazioni › Dispositivi e connessioni › Funzionalità remote).',
   '{name} is nearly full: {free} {unit} free of {total} {unit}.': '{name}: quasi pieno, {free} {unit} liberi su {total} {unit}.',
   'Free space': 'Spazio libero',
   'of {total} {unit}': 'su {total} {unit}',

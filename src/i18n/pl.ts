@@ -1296,6 +1296,8 @@ const pl: Table = {
   'Turning off…': 'Wyłączanie…',
   'In game': 'W\u00a0grze',
   'Home Assistant can’t reach the console. Is it on the network, with remote features on (Settings › Devices & connections › Remote features)?': 'Home Assistant nie może połączyć się z\u00a0konsolą. Czy jest w\u00a0sieci i\u00a0ma włączone funkcje zdalne (Ustawienia › Urządzenia i\u00a0połączenia › Funkcje zdalne)?',
+  'No console': 'Brak konsoli',
+  'The Xbox integration has found no console for this account. On the Xbox, turn on remote features (Settings › Devices & connections › Remote features).': 'Integracja Xbox nie znalazła żadnej konsoli dla tego konta. Na Xboksie włącz funkcje zdalne (Ustawienia › Urządzenia i\u00a0połączenia › Funkcje zdalne).',
   '{name} is nearly full: {free} {unit} free of {total} {unit}.': '{name}: prawie brak miejsca – wolne {free} {unit} z\u00a0{total} {unit}.',
   'Free space': 'Wolne miejsce',
   'of {total} {unit}': 'z\u00a0{total} {unit}',

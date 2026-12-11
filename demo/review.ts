@@ -2133,6 +2133,21 @@ const DEVICES: Device[] = [
         },
       },
       {
+        name: 'No console',
+        note: 'The integration has the account but no console (its remote features off): No console, the gamer’s presence and Gamerscore, their account, and where to turn remote features on.',
+        facts: ['no console device', 'Xbox Network device'],
+        config: { show_stats: true, show_controls: true },
+        fixture: () => {
+          const fx = xboxFixture();
+          // the account takes the console's place as the fixture's device (the demo binds the first one)
+          const [account, ...friends] = fx.extraDevices ?? [];
+          fx.device = account;
+          fx.extraDevices = friends;
+          fx.entities = fx.entities.filter((e) => e.reg?.device_id);
+          return fx;
+        },
+      },
+      {
         name: 'Offline',
         note: 'Unavailable: the logo dark and the controls off.',
         facts: ['state: unavailable'],

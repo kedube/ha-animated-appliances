@@ -1296,6 +1296,8 @@ const zhHans: Table = {
   'Turning off…': '正在关闭…',
   'In game': '游戏中',
   'Home Assistant can’t reach the console. Is it on the network, with remote features on (Settings › Devices & connections › Remote features)?': 'Home Assistant 无法连接到主机。请确认它已联网，并已开启远程功能（设置 › 设备和连接 › 远程功能）。',
+  'No console': '没有主机',
+  'The Xbox integration has found no console for this account. On the Xbox, turn on remote features (Settings › Devices & connections › Remote features).': 'Xbox 集成没有找到此账户的主机。请在 Xbox 上开启远程功能（设置 › 设备和连接 › 远程功能）。',
   '{name} is nearly full: {free} {unit} free of {total} {unit}.': '{name} 即将用满：共 {total} {unit}，剩余 {free} {unit}。',
   'Free space': '可用空间',
   'of {total} {unit}': '共 {total} {unit}',

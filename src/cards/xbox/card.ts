@@ -2,7 +2,7 @@ import { css, html, nothing, unsafeCSS } from 'lit';
 import type { PropertyValues, TemplateResult } from 'lit';
 import type { EntityRegistryDisplayEntry, HassEntity, HomeAssistant } from '../../ha-types';
 import { isAvailable } from '../../ha-types';
-import { ApplianceCard, ICON_WARN, type AlertItem, type BaseConfig, type StatItem } from '../../shared/base-card';
+import { ApplianceCard, ICON_INFO, ICON_WARN, type AlertItem, type BaseConfig, type StatItem } from '../../shared/base-card';
 import { deviceCandidates, findDevices, type Candidate, type RoleSpecs } from '../../shared/discovery';
 import { cardStyles } from '../../shared/styles';
 import { heroStyles } from '../../shared/hero';
@@ -751,14 +751,20 @@ export class XboxSeriesXCard extends ApplianceCard<Role, XboxConfig> {
    */
   protected extraCandidates(h: HomeAssistant): Candidate[] {
     const devices = h.devices ?? {};
-    const entries = new Set(this.deviceId ? (devices[this.deviceId]?.config_entries ?? []) : []);
+    // Bound to an account rather than a console (its device in YAML, or the demo's first device): there's no
+    // console, and that account is the gamer unless `account` names another.
+    const isAccountDevice = (id: string) => (devices[id]?.model ?? '').toLowerCase() === XBOX_ACCOUNT_MODEL.toLowerCase();
+    const bound = this.deviceId && isAccountDevice(this.deviceId) ? this.deviceId : undefined;
+    if (bound) this.deviceId = undefined;
+    const via = bound ?? this.deviceId;
+    const entries = new Set(via ? (devices[via]?.config_entries ?? []) : []);
     const accounts = findDevices(h, PLATFORMS, isAccount).filter(
       (id) => !entries.size || (devices[id]?.config_entries ?? []).some((e) => entries.has(e)),
     );
     const owner = (id: string) =>
       Object.entries(devices[id]?.config_entries_subentries ?? {}).some(([e, subs]) => (!entries.size || entries.has(e)) && subs.includes(null));
     const want = this._config?.account;
-    this.accountId = want && devices[want] ? want : (accounts.find(owner) ?? accounts[0]);
+    this.accountId = want && devices[want] ? want : (bound ?? accounts.find(owner) ?? accounts[0]);
     const name = (id: string) => (devices[id]?.name_by_user || devices[id]?.name || '').toLowerCase();
     this.friendIds = accounts.filter((id) => id !== this.accountId && !owner(id)).sort((a, b) => name(a).localeCompare(name(b)));
     return this.accountId ? deviceCandidates(h, this.accountId) : [];
@@ -795,6 +801,11 @@ export class XboxSeriesXCard extends ApplianceCard<Role, XboxConfig> {
     });
   }
 
+  /** The console, or without one the account: the gamer's presence and Gamerscore show all the same. */
+  protected isFound(): boolean {
+    return super.isFound() || this.accountOnly();
+  }
+
   protected extraWatched(): string[] {
     return [
       ...this.drives.flatMap((d) => [d.total, ...(d.free ? [d.free] : [])]),
@@ -822,6 +833,11 @@ export class XboxSeriesXCard extends ApplianceCard<Role, XboxConfig> {
   private online(): boolean {
     const e = this.p;
     return !!e && isAvailable(e);
+  }
+
+  /** The integration has the account but no console (it finds one only with the console's remote features on). */
+  private accountOnly(): boolean {
+    return !this.p && !!this.ent('online');
   }
 
   private can(feature: number): boolean {
@@ -942,7 +958,7 @@ export class XboxSeriesXCard extends ApplianceCard<Role, XboxConfig> {
 
   protected statusText(): string {
     const e = this.p;
-    if (!e) return t('Not found');
+    if (!e) return this.accountOnly() ? t('No console') : t('Not found');
     if (!isAvailable(e)) return t('Offline');
     const p = this.power();
     if (p === 'starting') return t('Turning on…');
@@ -956,7 +972,17 @@ export class XboxSeriesXCard extends ApplianceCard<Role, XboxConfig> {
 
   protected alerts(): AlertItem[] {
     const e = this.p;
-    if (!e) return [];
+    if (!e) {
+      if (!this.accountOnly()) return [];
+      return [
+        {
+          icon: ICON_INFO,
+          tone: 'info',
+          // the path through the console's menus, as in the alert below (the console shows it in its owner's language)
+          text: t('The Xbox integration has found no console for this account. On the Xbox, turn on remote features (Settings › Devices & connections › Remote features).'),
+        },
+      ];
+    }
     if (!isAvailable(e)) {
       return [
         {
@@ -1011,7 +1037,18 @@ export class XboxSeriesXCard extends ApplianceCard<Role, XboxConfig> {
 
   protected renderOverlay() {
     const e = this.p;
-    if (!e) return nothing;
+    if (!e) {
+      if (!this.accountOnly()) return nothing;
+      // no console: the gamer, and where they are on Xbox network
+      const status = this.ent('status');
+      const where = status && isAvailable(status) ? status.state : undefined;
+      const tag = this.gamertag();
+      return html`<div class="hero left">
+        <div class="big dim">${t('No console')}</div>
+        ${where ? html`<div class="cap2" title=${where}>${where}</div>` : nothing}
+        ${tag ? html`<div class="cap" title=${tag}>${tag}</div>` : nothing}
+      </div>`;
+    }
     if (!isAvailable(e)) {
       return html`<div class="hero left">
         <div class="big dim">${t('Offline')}</div>
@@ -1223,7 +1260,8 @@ export class XboxSeriesXCard extends ApplianceCard<Role, XboxConfig> {
 
   protected renderControls() {
     if (!this.online()) {
-      return html`<div class="chips">${this.accountChip()}${this.menuChip('details', mdiInformationOutline, t('Details'))}</div>
+      // without a console, its details have nothing to show: the account alone
+      return html`<div class="chips">${this.accountChip()}${this.p ? this.menuChip('details', mdiInformationOutline, t('Details')) : nothing}</div>
         ${this.renderMenu()}`;
     }
     const on = this.running();
@@ -1308,7 +1346,7 @@ export class XboxSeriesXCard extends ApplianceCard<Role, XboxConfig> {
       case 'storage':
         return this.renderStorage();
       case 'details':
-        return this.renderDetails();
+        return this.p ? this.renderDetails() : nothing;
       default:
         return nothing;
     }

@@ -1296,6 +1296,8 @@ const nl: Table = {
   'Turning off…': 'Uitschakelen…',
   'In game': 'In game',
   'Home Assistant can’t reach the console. Is it on the network, with remote features on (Settings › Devices & connections › Remote features)?': 'Home Assistant kan de console niet bereiken. Is hij verbonden met het netwerk en staan de externe functies aan (Instellingen › Apparaten en verbindingen › Externe functies)?',
+  'No console': 'Geen console',
+  'The Xbox integration has found no console for this account. On the Xbox, turn on remote features (Settings › Devices & connections › Remote features).': 'De Xbox-integratie heeft geen console voor dit account gevonden. Zet op de Xbox de externe functies aan (Instellingen › Apparaten en verbindingen › Externe functies).',
   '{name} is nearly full: {free} {unit} free of {total} {unit}.': '{name} is bijna vol: {free} {unit} vrij van {total} {unit}.',
   'Free space': 'Vrije ruimte',
   'of {total} {unit}': 'van {total} {unit}',
