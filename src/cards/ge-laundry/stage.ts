@@ -1,4 +1,5 @@
 import { project } from '../../shared/space';
+import { FINISHES, type Finish } from './finish';
 import { drawScene, glAvailable, type DrumState, type Layer } from './gl';
 import { DOOR, STAGE_CAMS, VB, type Kind } from './model';
 import { drive, drumDisc, type Drive } from './motion';
@@ -39,6 +40,7 @@ export class LaundryStage {
   private loaded = false;
   private state?: LaundryState;
   private dark = false;
+  private finish: Finish = FINISHES.white;
   /** The door's angle now and where it's going (degrees). */
   private door = 0;
   private doorTo = 0;
@@ -71,12 +73,14 @@ export class LaundryStage {
   }
 
   /**
-   * What to show. `animate` false: no frames will come, so put everything
-   * where it ends up (the door open or shut, the load lying still).
+   * What to show, in which finish. `animate` false: no frames will come, so
+   * put everything where it ends up (the door open or shut, the load lying
+   * still).
    */
-  update(s: LaundryState, dark: boolean, now: number, animate: boolean): void {
-    if (dark !== this.dark) this.reset();
+  update(s: LaundryState, dark: boolean, now: number, animate: boolean, finish: Finish = FINISHES.white): void {
+    if (dark !== this.dark || finish !== this.finish) this.reset();
     this.dark = dark;
+    this.finish = finish;
     const prev = this.state;
     this.state = s;
     if (s.loaded !== this.loaded || !prev) {
@@ -198,7 +202,7 @@ export class LaundryStage {
     const cam = STAGE_CAMS[this.kind];
     const full = { x: 0, y: 0, w: W, h: H };
     const stage = { x: 0, y: 0, w: VB[0], h: VB[1] };
-    const st = { dark: this.dark, door: this.door };
+    const st = { dark: this.dark, door: this.door, finish: this.finish };
     const draw = (layer: Layer, c: HTMLCanvasElement, region: Region, density: number, dest: Region, drum?: DrumState) => {
       const g = ctx2d(c);
       if (!g) return false;

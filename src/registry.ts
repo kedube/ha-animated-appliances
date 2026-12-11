@@ -25,6 +25,7 @@ import { StandingDeskKeypad } from './cards/desk/keypad-element';
 import { CARD_TYPE as GARAGE_TYPE, GarageDoorCard } from './cards/garage/card';
 import { GarageDoorCardEditor } from './cards/garage/editor';
 import { DRYER_TYPE, GeDryerCard, GeWasherCard, WASHER_TYPE } from './cards/ge-laundry/card';
+import { FINISHES, FINISH_IDS } from './cards/ge-laundry/finish';
 
 export interface CardDef {
   type: string;
@@ -38,6 +39,19 @@ export interface CardDef {
   /** Older names the card also answers to, left out of the card picker. */
   aliases?: string[];
 }
+
+/** The GE washer's and dryer's finish: from the model number, or one of GE's. */
+const GE_FINISH = {
+  name: 'finish',
+  selector: {
+    select: {
+      mode: 'dropdown',
+      options: [{ value: 'auto', label: 'From the model number' }, ...FINISH_IDS.map((id) => ({ value: id, label: FINISHES[id].name }))],
+    },
+  },
+};
+const GE_FINISH_HELP =
+  'Read from the model number when left empty: its last two letters, WW White, SN Satin Nickel, RS Sapphire Blue, DG Diamond Gray, DS Carbon Graphite, GN Jade Green.';
 
 export const CARDS: CardDef[] = [
   {
@@ -882,7 +896,7 @@ export const CARDS: CardDef[] = [
     ctor: GeWasherCard,
     name: 'GE Front Load Washer',
     description:
-      'A ray-traced GE GFW650 front-load smart washer (GE Home / SmartHQ integration) seen from the front: the clothes tumbling in the window as it fills, washes, rinses and spins, suds and water, the door locked, open or the load left inside, Tumble Care, its display and lights as the washer shows them, time left, cycle and options, SmartDispense, remote start, Sabbath mode and everything the integration reports.',
+      'A ray-traced GE GFW650 front-load smart washer (GE Home / SmartHQ integration) in its finish, seen from the front: the clothes tumbling in the window as it fills, washes, rinses and spins, suds and water, the door locked, open or the load left inside, Tumble Care, its display and lights as the washer shows them, time left, cycle and options, SmartDispense, remote start, Sabbath mode and everything the integration reports.',
     editor: {
       integrations: ['ge_home'],
       roles: [
@@ -914,9 +928,9 @@ export const CARDS: CardDef[] = [
         { name: 'hot_water', label: 'Hot water', domain: ['sensor'] },
         { name: 'cold_water', label: 'Cold water', domain: ['sensor'] },
       ],
-      extra: [{ name: 'remind_after', selector: { number: { min: 0, max: 720, step: 5, mode: 'box', unit_of_measurement: 'min' } } }],
-      labels: { device: 'Washer', remind_after: 'Remind after' },
-      helpers: { remind_after: 'How long a finished load can sit before the card warns (30 min unless you say).' },
+      extra: [{ name: 'remind_after', selector: { number: { min: 0, max: 720, step: 5, mode: 'box', unit_of_measurement: 'min' } } }, GE_FINISH],
+      labels: { device: 'Washer', remind_after: 'Remind after', finish: 'Finish' },
+      helpers: { remind_after: 'How long a finished load can sit before the card warns (30 min unless you say).', finish: GE_FINISH_HELP },
     },
   },
   {
@@ -924,7 +938,7 @@ export const CARDS: CardDef[] = [
     ctor: GeDryerCard,
     name: 'GE Front Load Dryer',
     description:
-      'A ray-traced GE GFD65 front-load smart gas dryer (GE Home / SmartHQ integration) seen from the front: the clothes tumbling as they dry, steam, cool down, Wrinkle Care, the door open or the load left inside, its display and lights as the dryer shows them, time left, cycle, dryness and heat, a blocked vent, remote start, Sabbath mode and everything the integration reports.',
+      'A ray-traced GE GFD65 front-load smart gas dryer (GE Home / SmartHQ integration) in its finish, seen from the front: the clothes tumbling as they dry, steam, cool down, Wrinkle Care, the door open or the load left inside, its display and lights as the dryer shows them, time left, cycle, dryness and heat, a blocked vent, remote start, Sabbath mode and everything the integration reports.',
     editor: {
       integrations: ['ge_home'],
       roles: [
@@ -954,9 +968,9 @@ export const CARDS: CardDef[] = [
         { name: 'energy', label: 'Energy', domain: ['sensor'] },
         { name: 'gas', label: 'Gas', domain: ['sensor'] },
       ],
-      extra: [{ name: 'remind_after', selector: { number: { min: 0, max: 720, step: 5, mode: 'box', unit_of_measurement: 'min' } } }],
-      labels: { device: 'Dryer', remind_after: 'Remind after' },
-      helpers: { remind_after: 'How long a finished load can sit before the card warns (30 min unless you say).' },
+      extra: [{ name: 'remind_after', selector: { number: { min: 0, max: 720, step: 5, mode: 'box', unit_of_measurement: 'min' } } }, GE_FINISH],
+      labels: { device: 'Dryer', remind_after: 'Remind after', finish: 'Finish' },
+      helpers: { remind_after: 'How long a finished load can sit before the card warns (30 min unless you say).', finish: GE_FINISH_HELP },
     },
   },
 ];

@@ -1,5 +1,5 @@
 import { DOOR, WELL, type Kind } from './model';
-import { MAX_GARMENTS, type DrumState } from './gl';
+import { LIFTER, MAX_GARMENTS, type DrumState } from './gl';
 
 /**
  * The load in the drum, moving as a front loader moves it: each garment a
@@ -92,7 +92,7 @@ export class Tumbler {
   private readonly zFront: number;
   private readonly zOpen: number;
   private readonly zBack: number;
-  private readonly lifterH: number;
+  private readonly lifter: { h: number; w: number };
   private readonly packed = new Float32Array(MAX_GARMENTS * 16);
 
   constructor(
@@ -103,8 +103,9 @@ export class Tumbler {
     this.R = W.r;
     this.zBack = W.backZ;
     this.zOpen = W.frontZ - 30;
-    this.zFront = Math.min(W.frontZ - 30, DOOR[kind].bowlZ - 8);
-    this.lifterH = kind === 'washer' ? 58 : 66;
+    this.zFront = Math.min(W.frontZ - 30, DOOR[kind].bowlZ - DOOR[kind].bowlTilt - 8);
+    // the lifters along the wall: the washer's, and the dryer's baffles (gl.ts)
+    this.lifter = LIFTER[kind];
     const n = Math.min(MAX_GARMENTS, count);
     for (let i = 0; i < n; i++) {
       const [shape, hex] = LOAD[i % LOAD.length];
@@ -180,7 +181,10 @@ export class Tumbler {
       g.p[1] += g.v[1] * h;
       g.p[2] += g.v[2] * h;
       const r = Math.hypot(g.p[0], g.p[1]);
-      const lim = R - g.rc;
+      // over a lifter the wall stands in: a garment lies on it, draped over it, rather than through it
+      const across = Math.abs(r * Math.sin(lifterAt(Math.atan2(g.p[1], g.p[0]))));
+      const reach = this.lifter.w + g.rc * 0.5;
+      const lim = R - g.rc - (across < reach ? this.lifter.h * (1 - (across / reach) ** 2) : 0);
       g.air += h;
       if (r > lim) {
         // against the wall: back onto it, the outward speed lost, carried round by friction and the lifters
@@ -213,8 +217,6 @@ export class Tumbler {
         g.w[0] = (rand(g.seed + this.angle) - 0.5) * 7;
         g.w[1] = (rand(g.seed * 1.7 + this.angle) - 0.5) * 7;
       }
-      // the lifters' edges stop a garment sliding back past them
-      void this.lifterH;
       // front and back
       const rz = g.rc * 0.55;
       if (g.p[2] < this.zBack + rz) {

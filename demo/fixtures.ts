@@ -35,6 +35,10 @@ const sonos = sonosFixture({ main: 'one', simulate: true });
 // Two garage door cards share the ratgdo: the full card and a compact one move together.
 const ratgdo = ratgdoFixture();
 
+// The GE washer and dryer, and the same two again in two of GE's coloured finishes (a real machine's is read from its model number).
+const washer = washerFixture();
+const dryer = dryerFixture();
+
 const isoDaysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
 
 export const DEMO_FIXTURES: DemoEntry[] = [
@@ -81,6 +85,8 @@ export const DEMO_FIXTURES: DemoEntry[] = [
     config: { confirm: true, appearance: { style: 'carriage', color: 'walnut', windows: 'arched', trim: 'charcoal' } },
   },
   { type: 'garage-door-card', fixture: ratgdo, config: { compact: true, appearance: { width: 'double', windows: 'grid' } } },
-  { type: 'ge-gfw650-washer-card', fixture: washerFixture() },
-  { type: 'ge-gfd65-dryer-card', fixture: dryerFixture() },
+  { type: 'ge-gfw650-washer-card', fixture: washer },
+  { type: 'ge-gfd65-dryer-card', fixture: dryer },
+  { type: 'ge-gfw650-washer-card', fixture: washer, config: { finish: 'sapphire_blue' } },
+  { type: 'ge-gfd65-dryer-card', fixture: dryer, config: { finish: 'carbon_graphite' } },
 ];

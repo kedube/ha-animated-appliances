@@ -22,6 +22,8 @@ export interface LaundryView {
   display: DisplayView;
   /** The cycle the knob points at (index into KNOB_CYCLES). */
   knob: number;
+  /** The console's print: dark on the white machine, white on the coloured ones (finish.ts). */
+  print?: 'dark' | 'light';
   /** The power pad lit (the machine's awake); the start pad lit, or blinking (paused). */
   power: boolean;
   start: 'off' | 'on' | 'blink';
@@ -84,8 +86,16 @@ const pathOf = (cam: Camera, pts: V3[]) =>
 
 const FONT = "'Helvetica Neue', Helvetica, Arial, sans-serif";
 
-/** The print's colours: GE's near-black, the lines' gray, GE's blue; dimmer at night as the console is. */
-function inks(dark: boolean) {
+/**
+ * The print's colours: on the white machine GE's near-black, the lines' gray
+ * and GE's blue; on the coloured ones white, the lines a little grayer
+ * (GE's pictures), the blue lighter. Dimmer at night, as the console is.
+ */
+function inks(dark: boolean, print: 'dark' | 'light' = 'dark') {
+  if (print === 'light')
+    return dark
+      ? { text: '#a9acb0', sub: '#94979b', line: '#7f8287', blue: '#3a6c9c', badge: '#8f9296', white: '#1b1c1e' }
+      : { text: '#eceef0', sub: '#d3d6d9', line: '#c4c7cb', blue: '#4f97de', badge: '#d0d3d6', white: '#2b2d31' };
   return dark
     ? { text: '#1b1c1e', sub: '#2a2b2e', line: '#55585d', blue: '#2f5f92', badge: '#4d5054', white: '#c6c9cd' }
     : { text: '#232427', sub: '#55575b', line: '#8e9196', blue: '#3c86d0', badge: '#7c8086', white: '#f4f6f8' };
@@ -96,7 +106,7 @@ function inks(dark: boolean) {
 function cycles(v: LaundryView, cam: Camera): SVGTemplateResult {
   const kind = v.kind;
   const K = CONSOLE.knob;
-  const ink = inks(v.dark);
+  const ink = inks(v.dark, v.print);
   const list = KNOB_CYCLES[kind];
   const k = unitsPerMm(cam, consolePoint(kind, K.x, K.y));
   // where a line at height y (seen) meets the skirt (an ellipse, seen: the face leans back)
@@ -159,7 +169,7 @@ function pointer(v: LaundryView, cam: Camera): SVGTemplateResult {
 
 function badges(v: LaundryView, cam: Camera, id: (n: string) => string): SVGTemplateResult {
   const kind = v.kind;
-  const ink = inks(v.dark);
+  const ink = inks(v.dark, v.print);
   const B = PRINT.badges[kind];
   const at = (p: [number, number]) => onFace(cam, kind, p[0], p[1]);
   const steam = svg`<g transform=${at(B.steam)}>

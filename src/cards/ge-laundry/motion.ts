@@ -1,4 +1,4 @@
-import { DOOR, WELL } from './model';
+import { WELL, drumAxis } from './model';
 import type { LaundryState } from './state';
 
 /**
@@ -130,7 +130,7 @@ export function drive(s: LaundryState, nowMs: number): Drive {
 
 /** The drum's middle, and how far round it the lip is: the region of the stage the drum layer covers. */
 export function drumDisc(kind: 'washer' | 'dryer'): { x: number; y: number; r: number; z: number } {
-  const d = DOOR[kind];
+  const [x, y] = drumAxis(kind);
   const w = WELL[kind];
-  return { x: d.x, y: d.y, r: w.lipR + 12, z: w.frontZ + 2 };
+  return { x, y, r: w.lipR + 12, z: w.frontZ + 2 };
 }

@@ -138,15 +138,24 @@ export function consolePoint(kind: Kind, x: number, y: number, out = 0): V3 {
 }
 
 /**
- * The door: a chrome ring (the dryer's inside a dark rim), a domed clear cover
+ * The door: a chrome ring (the dryer's inside a dark rim), a domed glass cover
  * over the rest, under it a black band and (the washer's) the UltraFresh vent
- * ring, its slots round the top, and inside, the smoked glass bowl reaching
- * back into the drum to `bowlZ` (its flat end `bowlR` across, its mouth
- * `bowlMouthR`). From behind, a dark gray shell. Hinged on the washer's left
+ * ring, its slots round the top, and inside, the glass bowl: a tube `bowlR` by
+ * `bowlRy` about a middle `bowlY` above the door's, from its mouth at
+ * `bowlMouthZ` back into the drum to `bowlZ` at that middle, its end tilted so
+ * that it's `bowlTilt` shallower at the top and deeper at the bottom (the
+ * washer's clear, about as wide as the window; the dryer's a smoked cup,
+ * smaller and set high, flaring at its mouth out to the window's lip). From
+ * behind, a dark gray liner, its latch on the free edge (the CAD, matched to
+ * GE's pictures of the doors open and shut). Hinged on the washer's left
  * and the dryer's right, about a vertical axis at (hingeX, hingeZ); it opens
- * to `open` degrees (GE's pictures of them open: 98–100°). The radii are
- * measured on GE's front pictures (each band's edges at the top, bottom and
- * sides agree within 1 mm about one centre); the depths are the CAD's.
+ * to `open` degrees. The hinge is hidden, so its axis and the angles are
+ * fitted to GE's pictures of the doors open (the chrome ring's outline, row
+ * by row, through the cameras fitted to those pictures: within 4 mm rms on
+ * the washer and 5 on the dryer); on both it lies about 35 mm in front of
+ * the ring's face. The radii are measured on GE's front pictures (each band's edges at
+ * the top, bottom and sides agree within 1 mm about one centre); the depths
+ * are the CAD's.
  */
 export interface DoorSpec {
   x: number;
@@ -172,12 +181,31 @@ export interface DoorSpec {
   ventArc: number;
   slots: number;
   /** The glass bowl. */
-  bowlMouthR: number;
   bowlMouthZ: number;
   bowlR: number;
+  bowlRy: number;
+  bowlY: number;
   bowlZ: number;
+  bowlTilt: number;
   /** The shell behind: back to here. */
   shellZ: number;
+  /**
+   * The liner (the shell seen from behind, with the door open): its middle stands back to `shellZ` out to
+   * `plugR`, then it steps to `stepZ` out to `stepR`, then to the ring's back at the edge (the CAD).
+   */
+  plugR: number;
+  stepR: number;
+  stepZ: number;
+  /** The opening through it, round the bowl: a circle `linerR` about `linerY` above the door's middle. */
+  linerR: number;
+  linerY: number;
+  /**
+   * The dryer's glass lip: its cup flares forward from the mouth to a circle `lipR` about `lipY`, at `lipZ`,
+   * where the dark face round the window takes over (0 on the washer, whose tube is as wide as its window).
+   */
+  lipR: number;
+  lipY: number;
+  lipZ: number;
   hingeX: number;
   hingeZ: number;
   /** +1: hinged on the left, swinging out to the left; −1 on the right. */
@@ -201,15 +229,25 @@ export const DOOR: Record<Kind, DoorSpec> = {
     ventOuter: 291,
     ventArc: 93,
     slots: 180,
-    bowlMouthR: 263,
     bowlMouthZ: 52.1,
-    bowlR: 240,
-    bowlZ: -12.7,
+    bowlR: 272,
+    bowlRy: 272,
+    bowlY: 0,
+    bowlZ: -10,
+    bowlTilt: 10,
     shellZ: 52,
-    hingeX: -318,
-    hingeZ: 66,
+    plugR: 300,
+    stepR: 313,
+    stepZ: 63.3,
+    linerR: 258,
+    linerY: 0,
+    lipR: 0,
+    lipY: 0,
+    lipZ: 0,
+    hingeX: -313,
+    hingeZ: 144,
     side: 1,
-    open: 100,
+    open: 93.5,
   },
   dryer: {
     x: -0.9,
@@ -226,15 +264,25 @@ export const DOOR: Record<Kind, DoorSpec> = {
     ventOuter: 0,
     ventArc: 0,
     slots: 0,
-    bowlMouthR: 261.6,
     bowlMouthZ: 22.9,
-    bowlR: 236,
-    bowlZ: -36,
+    bowlR: 203,
+    bowlRy: 185,
+    bowlY: 44,
+    bowlZ: -4,
+    bowlTilt: 6,
     shellZ: 22.8,
-    hingeX: 318,
-    hingeZ: 37,
+    plugR: 299,
+    stepR: 310,
+    stepZ: 33,
+    linerR: 241,
+    linerY: 11,
+    lipR: 226,
+    lipY: 8,
+    lipZ: 43,
+    hingeX: 289,
+    hingeZ: 115,
     side: -1,
-    open: 100,
+    open: 99.3,
   },
 };
 
@@ -246,7 +294,10 @@ export const DOOR: Record<Kind, DoorSpec> = {
  * the drum: `lipR` its opening, `r` its radius from `frontZ` back to `backZ`.
  * Measured from GE's pictures of the doors open (the gasket's inner edge
  * 16.1 in across on the washer, the seal 18.1 in on the dryer) and its drum
- * sizes (the washer's 4.8 cu ft, the dryer's 7.8).
+ * sizes (the washer's 4.8 cu ft, the dryer's 7.8). The dryer's opening isn't
+ * round, so its well narrows from the round funnel to DRYER_OPENING's shape
+ * on the floor, and the opening and the drum sit `up` above the door's
+ * middle; its `lipR` is still the circle the drum's light comes in through.
  */
 export interface WellSpec {
   wellR: number;
@@ -254,27 +305,45 @@ export interface WellSpec {
   gasketW: number;
   wellZ: number;
   lipR: number;
+  up: number;
   r: number;
   frontZ: number;
   backZ: number;
 }
 
 export const WELL: Record<Kind, WellSpec> = {
-  washer: { wellR: 335, gasketR: 232, gasketW: 27, wellZ: -22, lipR: 205, r: 292, frontZ: -70, backZ: -440 },
-  dryer: { wellR: 335, gasketR: 238, gasketW: 10, wellZ: -40, lipR: 230, r: 330, frontZ: -60, backZ: -620 },
+  washer: { wellR: 335, gasketR: 232, gasketW: 27, wellZ: -22, lipR: 205, up: 0, r: 292, frontZ: -70, backZ: -440 },
+  dryer: { wellR: 335, gasketR: 238, gasketW: 10, wellZ: -40, lipR: 230, up: 30, r: 330, frontZ: -60, backZ: -620 },
 };
 
 /**
+ * The dryer's opening, from GE's picture of the door open (mm from the door's
+ * middle, on the well's floor). It isn't round: the white well ends on a
+ * circle 245.3 mm round centred 31 mm above the middle, cut off below by an
+ * arc 372 mm round that dips 178.8 mm under it, where the lint filter sits,
+ * the two corners only a little rounded (`round`, the blend's width).
+ * Inside that edge runs the gray lip, `lip` wide, the felt seal on its inner
+ * edge; the opening is what's inside the lip, cut off flat at `flat`, and
+ * between that and the lip at the bottom is the lint filter's grille with its
+ * label.
+ */
+export const DRYER_OPENING = {
+  well: { cy: 31, r: 245.3, foot: -178.8, footR: 372, round: 16 },
+  lip: 18,
+  flat: -147,
+  label: { w: 124, h: 11, y: -154 },
+} as const;
+
+/**
  * The washer's latch panel right of the opening and its vent slot above it;
- * the dryer's strike panel on the left, its door switch above and the lint
- * filter's slot below. From the pictures of the doors open.
+ * the dryer's strike panel on the left and its door switch above. From the
+ * pictures of the doors open.
  */
 export const WELL_PARTS = {
   latch: { x0: 238, x1: 276, y0: 410, y1: 660, r: 18 },
   vent: { r0: 250, r1: 288, arc: 36 },
   strike: { x0: -318, x1: -262, y0: 402, y1: 668, r: 26 },
   plunger: { w: 26, h: 16 },
-  lint: { w: 230, y: 312 },
   /** The washer's access door, bottom right, and the warranty badge (GE's front picture). */
   access: { x0: 37.9, x1: 168.9, y0: 7.6, y1: 93.3 },
   badge: { x0: 268.3, x1: 308.8, y0: 796.4, y1: 838.8 },
@@ -316,10 +385,10 @@ export const LAUNDRY_REFS: Record<string, { kind: Kind; w: number; h: number; ca
   dryer: { kind: 'dryer', w: 1200, h: 1250, cam: makeCamera({ target: [0, 505, 60], azimuth: 0, elevation: 0.23, distance: 9290, scale: 1.2776, at: [599.94, 606.84] }) },
 };
 
-/** The drum's middle (its axis runs along z here). */
+/** The drum's middle (its axis runs along z here): the door's, or on the dryer a little above it. */
 export function drumAxis(kind: Kind): [number, number] {
   const d = DOOR[kind];
-  return [d.x, d.y];
+  return [d.x, d.y + WELL[kind].up];
 }
 
 // ---- the knob's cycles -------------------------------------------------------------------------------

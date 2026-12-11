@@ -29,6 +29,7 @@ import {
 } from '../../shared/icons';
 import { displayView, type DisplayOptions } from './display';
 import { DRYER_TYPE, LAUNDRY_ROLES, WASHER_TYPE, findLaundry, type Role } from './discovery';
+import { resolveFinish, type Finish, type FinishId } from './finish';
 import { dryerFixture, washerFixture } from './fixture';
 import { glAvailable, onRestore } from './gl';
 import { changes, recall, used, usedText, valueAt, type Change, type Recorded, type Resource, type Run, type Total } from './history';
@@ -42,6 +43,8 @@ export { DRYER_TYPE, LAUNDRY_ROLES, WASHER_TYPE, findLaundry, type Role };
 export interface LaundryConfig extends BaseConfig {
   /** Minutes a finished load can sit before the card warns (30 if not set). */
   remind_after?: number;
+  /** GE's finish (white, satin_nickel, sapphire_blue…); read from the model number when not set. */
+  finish?: FinishId | 'auto';
 }
 
 type Menu = 'details';
@@ -268,6 +271,12 @@ export abstract class GeLaundryCard extends ApplianceCard<Role, LaundryConfig> {
     return h && this.deviceId ? h.devices?.[this.deviceId] : undefined;
   }
 
+  /** The finish: the card's option, else the one the model number names (GFW650SPNSN: Satin Nickel), else white. */
+  private finish(): Finish {
+    const d = this.device();
+    return resolveFinish(this._config?.finish, d?.model, d?.model_id);
+  }
+
   /** A known state (not unavailable, unknown or ---). */
   private val(role: Role): string | undefined {
     const s = this.has(role) ? this.st(role) : undefined;
@@ -475,12 +484,14 @@ export abstract class GeLaundryCard extends ApplianceCard<Role, LaundryConfig> {
 
   private view(s: LaundryState, now: number): LaundryView {
     const display = displayView(s, this.options(), now);
-    const name = this.kind === 'washer' ? 'GE front-load washer' : 'GE gas dryer';
+    const fin = this.finish();
+    const name = `${this.kind === 'washer' ? 'GE front-load washer' : 'GE gas dryer'}${fin.id === 'white' ? '' : ` in ${fin.name}`}`;
     const what = this.headline(s);
     return {
       kind: this.kind,
       dark: this.dark,
       display,
+      print: fin.print,
       knob: s.knob ?? 0,
       power: display.awake,
       start: s.phase === 'running' || s.phase === 'delay' ? 'on' : s.phase === 'paused' ? 'blink' : 'off',
@@ -865,7 +876,7 @@ export abstract class GeLaundryCard extends ApplianceCard<Role, LaundryConfig> {
         this.ro.observe(cv);
       }
     }
-    this.stage?.update(s, this.dark, now, this.animationsEnabled && this._visible);
+    this.stage?.update(s, this.dark, now, this.animationsEnabled && this._visible, this.finish());
     super.updated(changed);
     this.stage?.paint(now);
     // minutes counting, a load waiting
@@ -995,6 +1006,7 @@ export abstract class GeLaundryCard extends ApplianceCard<Role, LaundryConfig> {
     const dev = this.device();
     const ids: Fact[] = [];
     if (dev?.model) ids.push({ k: 'Model', v: String(dev.model).trim() });
+    ids.push({ k: 'Finish', v: this.finish().name });
     if (dev?.serial_number) ids.push({ k: 'Serial number', v: dev.serial_number });
     if (dev?.sw_version) ids.push({ k: 'Software', v: dev.sw_version });
     const open = (id: string) => this.moreInfo(id);

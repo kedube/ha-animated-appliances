@@ -42,6 +42,7 @@ import { Tumbler } from '../src/cards/ge-laundry/tumble';
 import { laundryStageStyles, renderLaundry } from '../src/cards/ge-laundry/render';
 import { displayView } from '../src/cards/ge-laundry/display';
 import { interpret } from '../src/cards/ge-laundry/state';
+import { resolveFinish } from '../src/cards/ge-laundry/finish';
 import { project } from '../src/shared/space';
 
 const params = new URLSearchParams(location.search);
@@ -304,7 +305,11 @@ table.rachio = () => {
 // reference in LAUNDRY_REFS (or `stage`, the card's own view); state.cam (with state.w/state.h) is a
 // free camera. state.door (degrees open), state.load (garments, 0 for none), state.water (mm above
 // the axis), state.suds, state.wet, state.steam, state.lamp (0–1), state.spin (seconds of tumbling
-// before the picture), state.dark; state.layers ('backdrop,drum,body,door' by default) picks layers.
+// before the picture), state.angle (degrees the drum has turned, to place its lifters), state.dark;
+// state.layers ('backdrop,drum,body,door' by default) picks layers.
+// state.finish paints it in one of GE's finishes (finish.ts: an id, GE's name or its code); state.paint
+// ([r, g, b], linear), state.gloss and state.drawer (the drawer front's [r, g, b]) override the finish's,
+// to match it to GE's pictures.
 // state.print lays the console's print, the knob's pointer and the display over it (the card's SVG),
 // for state.machine, state.cycle and state.left (minutes), to check them against GE's pictures.
 const geKind: GeKind | undefined = device === 'ge-washer' ? 'washer' : device === 'ge-dryer' ? 'dryer' : undefined;
@@ -491,7 +496,11 @@ if (geKind) {
     lamp: Number(state.lamp ?? 0),
     time: Number(state.time ?? 0),
   });
-  const st: GeState = { dark: !!state.dark, door: Number(state.door ?? 0), drum: Number(state.load ?? 9) > 0 ? drum : undefined };
+  // the drum turned to state.angle (degrees: 90 puts a lifter at the top), to set it as in GE's pictures
+  if (state.angle !== undefined) drum.angle = (Number(state.angle) * Math.PI) / 180;
+  const base = resolveFinish(state.finish);
+  const finish = { ...base, paint: state.paint ?? base.paint, gloss: state.gloss ?? base.gloss, drawer: state.drawer ?? base.drawer };
+  const st: GeState = { dark: !!state.dark, door: Number(state.door ?? 0), drum: Number(state.load ?? 9) > 0 || state.angle !== undefined ? drum : undefined, finish };
   const t0 = performance.now();
   const full = { x: 0, y: 0, w: cv.width, h: cv.height };
   const stage = k === 'stage';
@@ -515,7 +524,7 @@ if (geKind) {
     over.style.cssText = 'position:absolute;inset:0';
     host.appendChild(over);
     const size: [number, number] = stage ? [GEVB[0], GEVB[1]] : [cv.width, cv.height];
-    const view = { kind: geKind, dark: !!state.dark, display, knob: ls.knob ?? 0, power: display.awake, start: 'off' as const, label: '' };
+    const view = { kind: geKind, dark: !!state.dark, display, print: finish.print, knob: ls.knob ?? 0, power: display.awake, start: 'off' as const, label: '' };
     render(renderLaundry(view, 'tr', true, { cam, size }), over);
   }
   document.body.dataset.ms = String(Math.round(performance.now() - t0));

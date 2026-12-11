@@ -1,24 +1,33 @@
 import { CAMERA_GLSL, GlScene, type Region } from '../../shared/gl-scene';
 import { f, type Camera } from '../../shared/space';
 import { NOISE_GLSL, SDF_GLSL } from '../../shared/room-glsl';
-import { CAB, CONSOLE, DOOR, FLOOR_Y, WALL_Z, WELL, WELL_PARTS, type Kind } from './model';
+import { FINISHES, type Finish } from './finish';
+import { CAB, CONSOLE, DOOR, DRYER_OPENING, FLOOR_Y, WALL_Z, WELL, WELL_PARTS, type Kind } from './model';
 
 /**
  * The scene, ray-marched on the GPU: a GE front-load washer or dryer standing
  * in a laundry room, drawn as layers the stage stacks (stage.ts):
  *
  *  - backdrop: the wall and the tiled floor, with the cabinet's shadow;
- *  - body: the cabinet, its console and the door well round the opening:
+ *  - body: the cabinet, its console and the door well round the opening
+ *    (on the dryer a gray lip, the lint filter's grille across its foot):
  *    everything that never moves. Through the opening it's clear, for the
  *    drum below to show;
- *  - drum: what's inside, drawn every frame while it turns: the stainless
- *    drum with its lifters (the washer's three) or baffles (the dryer's
- *    three, twisted), the clothes (each a folded sheet of cloth or a bundled
- *    garment, where tumble.ts puts it), and in the washer the water, its
+ *  - drum: what's inside, drawn every frame while it turns: the washer's
+ *    stainless drum, its three lifters carried in across the back as broad
+ *    arms to a domed hub; the dryer's drum with its three slate gray baffles,
+ *    and behind them the still back with its rib, the air inlet's grille and
+ *    a fitting; the clothes (each a folded sheet of cloth or a bundled
+ *    garment, where tumble.ts puts it); and in the washer the water, its
  *    surface and the suds;
  *  - door: the door, closed or swung open on its hinge, its chrome ring and
  *    shell opaque, its glass (the domed cover and the bowl behind it) only
  *    as opaque as its reflections and tint, so the drum shows through it.
+ *    From behind, open: the dark liner, stepped back to where the bowl
+ *    stands out of it (the washer's clear tube, the dryer's smoked cup,
+ *    flared at its mouth), the latch (the washer's hook on a steel plate,
+ *    the dryer's catch between two tabs), the seams, screws and vent slots;
+ *    the glass reflects the machine's front, as it would standing open.
  *
  * What's printed or lit on the console and the door (the cycle names, the
  * knob's pointer, the display, the logos) is drawn over the picture
@@ -27,6 +36,44 @@ import { CAB, CONSOLE, DOOR, FLOOR_Y, WALL_Z, WELL, WELL_PARTS, type Kind } from
 
 /** Garments the drum can hold at once (each takes four uniforms). */
 export const MAX_GARMENTS = 12;
+
+/**
+ * The lifters along the drum's wall (mm): how far they stand in from it, and their half-width where they meet
+ * it. GE's baffles in the dryer stand 88 mm; the card's are drawn 160 mm, so that seen square on they show past
+ * the opening's lip, which hides GE's.
+ */
+export const LIFTER: Record<Kind, { h: number; w: number }> = {
+  washer: { h: 58, w: 62 },
+  dryer: { h: 160, w: 60 },
+};
+
+/**
+ * The centre line of the rib down the dryer's back (mm from the door's middle): from the top (a) down to a
+ * bend (b), on down to its rounded end (c), the bend rounded to a radius of `bend` (GE's picture of the door
+ * open, rectified onto the back).
+ */
+const RIB = { a: [-58, 300], b: [-91.3, 205], c: [1.9, -145], bend: 100 } as const;
+
+/** The rib's centre line as GLSL constants: its ends, where the bend's arc leaves each straight, the arc's centre and radius. */
+function ribGlsl(): string {
+  type V2 = readonly [number, number];
+  const [[ax, ay], [bx, by], [cx, cy]] = [RIB.a, RIB.b, RIB.c];
+  const unit = (x: number, y: number): V2 => [x / Math.hypot(x, y), y / Math.hypot(x, y)];
+  const [ux, uy] = unit(bx - cx, by - cy); // up the lower straight
+  const [vx, vy] = unit(ax - bx, ay - by); // up the upper one
+  const t = RIB.bend * Math.tan(Math.acos(ux * vx + uy * vy) / 2);
+  const t1: V2 = [bx - ux * t, by - uy * t];
+  const t2: V2 = [bx + vx * t, by + vy * t];
+  // the arc's centre, inside the turn (going up, it turns right)
+  const o: V2 = [t1[0] + uy * RIB.bend, t1[1] - ux * RIB.bend];
+  const v2 = (p: V2) => `vec2(${f(p[0])}, ${f(p[1])})`;
+  return `const vec2 RIB_A = ${v2(RIB.a)};
+const vec2 RIB_C = ${v2(RIB.c)};
+const vec2 RIB_T1 = ${v2(t1)};
+const vec2 RIB_T2 = ${v2(t2)};
+const vec2 RIB_O = ${v2(o)};
+const float RIB_R = ${f(RIB.bend)};`;
+}
 
 function frag(kind: Kind): string {
   const W = kind === 'washer';
@@ -39,6 +86,7 @@ function frag(kind: Kind): string {
   const LG = C.logo;
   const DR = C.drawer;
   const WP = WELL_PARTS;
+  const DO = DRYER_OPENING;
   const shift = W ? 0 : CAB.dryerShift;
   // The door well's rim, where the funnel meets the front panel.
   const rimZ = 88 + shift;
@@ -52,6 +100,11 @@ ${CAMERA_GLSL}
 uniform float uDark;
 uniform float uLayer;
 uniform float uDoor;
+// the finish (finish.ts): the paint's colour (linear), how much of the room it reflects, and the washer's
+// drawer front (its own colour, w 1, or the console's, w 0)
+uniform vec3 uPaint;
+uniform float uGloss;
+uniform vec4 uDrawer;
 uniform float uAng;
 uniform vec4 uWater;
 uniform vec4 uMisc;
@@ -78,9 +131,13 @@ uniform vec4 uC[${MAX_GARMENTS}];
 #define M_RIM 14.0
 #define M_LOGO 15.0
 #define M_SKIRT 16.0
+#define M_DRAWER 17.0
+#define M_LIP 18.0
 #define M_GLASS 20.0
+#define M_STEEL 21.0
 #define M_DRUM 30.0
 #define M_BACK 31.0
+#define M_BAFFLE 32.0
 #define M_CLOTH 40.0
 
 ${NOISE_GLSL}
@@ -211,6 +268,8 @@ const float WELLR = ${f(WL.wellR)};
 const float GASKR = ${f(WL.gasketR)};
 const float WELLZ = ${f(WL.wellZ)};
 const float LIPR = ${f(WL.lipR)};
+// the drum's axis: the door's middle, or on the dryer a little above it, as its opening is (model.ts WELL)
+const vec2 DRUM_C = vec2(${f(D.x)}, ${f(D.y + WL.up)});
 const float DRUMR = ${f(WL.r)};
 const float DFZ = ${f(WL.frontZ)};
 const float DBZ = ${f(WL.backZ)};
@@ -246,7 +305,26 @@ vec3 consoleLocal(vec3 p, vec2 at) {
 float wellRadius(float z) {
   return GASKR + (WELLR - GASKR) * (z - WELLZ) / (RIMZ - WELLZ);
 }
-
+${
+  W
+    ? ''
+    : `// The dryer's opening (model.ts DRYER_OPENING): the white well's edge, two circles crossed, the lower one
+// (its foot) where the lint filter sits; the gray lip inside it; the opening cut off flat over the filter.
+const vec2 WELL_C = vec2(0.0, ${f(DO.well.cy)});
+const float WELL_E = ${f(DO.well.r)};
+const vec2 FOOT_C = vec2(0.0, ${f(DO.well.foot + DO.well.footR)});
+const float FOOT_R = ${f(DO.well.footR)};
+const float LIP_W = ${f(DO.lip)};
+/** How far q (from the door's middle) is outside the white well's edge. */
+float wellEdge(vec2 q) {
+  return smax(length(q - WELL_C) - WELL_E, length(q - FOOT_C) - FOOT_R, ${f(DO.well.round)});
+}
+/** How far q is outside the opening. */
+float openEdge(vec2 q) {
+  return smax(wellEdge(q) + LIP_W, ${f(DO.flat)} - q.y, 12.0);
+}
+`
+}
 /** The cabinet and everything fixed to it; .y the material. */
 vec2 mapBody(vec3 p) {
   // the box behind the front: sides, lid and back
@@ -275,12 +353,23 @@ vec2 mapBody(vec3 p) {
   // the door well: a funnel into the front, its rim rounded, and the opening through to the drum
   vec2 dq = p.xy - DXY;
   float rho = length(dq);
-  float hollow = max((rho - wellRadius(p.z)) * 0.85, WELLZ - p.z);
+${
+  W
+    ? `  float wr = rho - wellRadius(p.z);
+  float hollow = max(wr * 0.85, WELLZ - p.z);
+  float hole = rho - LIPR;`
+    : `  // the dryer's narrows from its round rim to the white well's edge, which isn't round: the gray lip and the
+  // lint filter's grille lie flat inside it, and the opening is cut through them
+  // (from the edge on the floor to the round funnel at the rim, and past the rim the funnel as it was)
+  float wr = rho - wellRadius(p.z) + (1.0 - clamp((p.z - WELLZ) / (RIMZ - WELLZ), 0.0, 1.0)) * (wellEdge(dq) - rho + GASKR);
+  float hollow = max(wr * 0.62, WELLZ - p.z);
+  float hole = openEdge(dq);`
+}
   res.x = smax(res.x, -hollow, 7.0);
-  float hole = rho - LIPR;
   res.x = max(res.x, -max(hole, p.z - WELLZ - 2.0));
-  if (res.x < 0.5 && rho < wellRadius(p.z) + 6.0 && p.y < YW) res.y = M_WELL;
-  if (rho < LIPR + 3.0 && p.z < WELLZ + 3.0) res.y = M_THROAT;
+  if (res.x < 0.5 && wr < 6.0 && p.y < YW) res.y = M_WELL;
+${W ? '' : `  if (res.y == M_WELL && p.z < WELLZ + 1.0 && wellEdge(dq) < 0.5) res.y = M_LIP;
+`}  if (hole < 3.0 && p.z < WELLZ + 3.0) res.y = M_THROAT;
 ${
   W
     ? `  // the blue gasket: a fat ring round the opening, its boot running back to the drum
@@ -303,8 +392,9 @@ ${
   vec2 aq = p.xy - vec2(${f((WP.access.x0 + WP.access.x1) / 2)}, ${f((WP.access.y0 + WP.access.y1) / 2)});
   float acc = abs(sdRect(aq, vec2(${f((WP.access.x1 - WP.access.x0) / 2)}, ${f((WP.access.y1 - WP.access.y0) / 2)}), 6.0));
   res.x = max(res.x, 0.8 - length(vec2(acc, p.z - frontZ(p.xy))));`
-    : `  // the gray felt seal round the opening
-  res = opU(res, vec2(length(vec2(rho - ${f(WL.gasketR - 3)}, p.z - WELLZ - 1.5)) - 4.5, M_GASKET));
+    : `  // the gray felt seal round the opening, and the label on the lint filter's grille
+  res = opU(res, vec2(length(vec2(hole + 0.5, p.z - WELLZ - 1.0)) - 2.0, M_GASKET));
+  res = opU(res, vec2(max(sdRect(dq - vec2(0.0, ${f(DO.label.y)}), vec2(${f(DO.label.w / 2)}, ${f(DO.label.h / 2)}), 3.0), p.z - WELLZ - 1.2), M_LIP));
   // the strike panel left of the opening, raised off the well
   vec2 sq = p.xy - vec2(${f((WP.strike.x0 + WP.strike.x1) / 2)}, ${f((WP.strike.y0 + WP.strike.y1) / 2)});
   float strike = max(sdRect(sq, vec2(${f((WP.strike.x1 - WP.strike.x0) / 2)}, ${f((WP.strike.y1 - WP.strike.y0) / 2)}), ${f(WP.strike.r)}), p.z - ${f(rimZ - 10)});
@@ -358,11 +448,16 @@ vec2 mapConsole(vec3 p) {
   return res;
 }
 
-${W ? `/** The drawer's outline and the finger pull along its top, cut into the console (its face's own curve followed). */
+${W ? `const vec2 DRAWER_HB = vec2(${f((DR.x1 - DR.x0) / 2)}, ${f((DR.y1 - DR.y0) / 2 / Math.cos(Math.atan(C.tan)))});
+/** The drawer's front as seen on the console's face: negative inside its outline. */
+float drawerFront(vec3 p) {
+  return sdRect(consoleLocal(p, vec2(${f((DR.x0 + DR.x1) / 2)}, ${f((DR.y0 + DR.y1) / 2)})).xy, DRAWER_HB, 9.0);
+}
+/** The drawer's outline and the finger pull along its top, cut into the console (its face's own curve followed). */
 float drawerCut(vec3 p) {
   vec3 dw = consoleLocal(p, vec2(${f((DR.x0 + DR.x1) / 2)}, ${f((DR.y0 + DR.y1) / 2)}));
   float fz = (p.z - consoleZ(p.xy)) * CCOS;
-  vec2 hb = vec2(${f((DR.x1 - DR.x0) / 2)}, ${f((DR.y1 - DR.y0) / 2 / Math.cos(Math.atan(C.tan)))});
+  vec2 hb = DRAWER_HB;
   float outline = 1.1 - length(vec2(abs(sdRect(dw.xy, hb, 9.0)), fz));
   // the pull: a long scoop under the top edge, deepest in the middle
   float sc = length(vec2(dw.y - hb.y + 7.0, fz - 7.5)) - 10.0;
@@ -373,7 +468,7 @@ float drawerCut(vec3 p) {
 vec2 mapFixed(vec3 p) {
   vec2 res = mapBody(p);
   if (p.y > YW - 10.0) {
-${W ? '    res.x = max(res.x, drawerCut(p));\n' : ''}    res = opU(res, mapConsole(p));
+${W ? '    res.x = max(res.x, drawerCut(p));\n    if (res.y == M_CONSOLE && drawerFront(p) < 0.0) res.y = M_DRAWER;\n' : ''}    res = opU(res, mapConsole(p));
   }
   return res;
 }
@@ -389,11 +484,25 @@ const float DOME_RIMZ = ${f(D.domeRimZ)};
 const float DOME_Z = ${f(D.domeZ)};
 /** The dome's sphere: its radius, from its sag. */
 const float DOME_S = ${f((D.domeR * D.domeR + (D.domeZ - D.domeRimZ) ** 2) / (2 * (D.domeZ - D.domeRimZ)))};
-const float BOWL_MR = ${f(D.bowlMouthR)};
 const float BOWL_MZ = ${f(D.bowlMouthZ)};
-const float BOWL_R = ${f(D.bowlR)};
+const vec2 BOWL_E = vec2(${f(D.bowlR)}, ${f(D.bowlRy)});
+const float BOWL_Y = ${f(D.bowlY)};
 const float BOWL_Z = ${f(D.bowlZ)};
+const float BOWL_T = ${f(D.bowlTilt)};
 const float SHELL_Z = ${f(D.shellZ)};
+const float PLUG_R = ${f(D.plugR)};
+const float STEP_R = ${f(D.stepR)};
+const float STEP_Z = ${f(D.stepZ)};
+// the opening through the liner, round the bowl (the CAD): on the washer behind the vent ring; on the dryer set a
+// little high, round its cup
+const float LINER_R = ${f(D.linerR)};
+const float LINER_Y = ${f(D.linerY)};
+// the dryer's glass lip, where the cup's flare meets the dark face (the CAD)
+const float LIP_R = ${f(D.lipR)};
+const float LIP_Y = ${f(D.lipY)};
+const float LIP_Z = ${f(D.lipZ)};
+// the cover's glass lies in front of this, the bowl's behind
+const float GLASS_Z = ${W ? 'BOWL_MZ' : 'LIP_Z'} + 4.0;
 const float VENT_R = ${f(D.ventR)};
 const float VENT_O = ${f(D.ventOuter)};
 const vec2 HINGE = vec2(${f(D.hingeX)}, ${f(D.hingeZ)});
@@ -421,20 +530,53 @@ vec2 mapDoorSolid(vec3 q) {
   float rho = length(q.xy);
   // the chrome ring: a rounded band round the edge (the washer's edge; the dryer's inside its dark rim)
   vec2 res = vec2(sdRect(vec2(rho - RING_R + RING_W * 0.5, q.z - (RING_Z + RING_BZ) * 0.5), vec2(RING_W * 0.5, (RING_Z - RING_BZ) * 0.5), ${f(Math.min(D.ringW * 0.5, 6) - 0.05)}), M_CHROME);
-  // the shell behind: dark gray, from the bowl's mouth out under the ring
-  res = opU(res, vec2(sdRect(vec2(rho - (BOWL_MR + RIM_R) * 0.5 + 2.0, q.z - (SHELL_Z + RING_BZ + 6.0) * 0.5), vec2((RIM_R - BOWL_MR) * 0.5 - 4.0, (RING_BZ + 6.0 - SHELL_Z) * 0.5), 6.0), M_DARK));
+  // the liner behind, dark gray, from round the bowl out under the ring: its middle stands furthest back, then it
+  // steps twice to the ring's back at the edge (the CAD)
+  float lt = RING_BZ + 6.0;
+  float lb = RING_BZ ${W ? '- 0.5' : '+ 0.5'};
+  float lr = ${W ? 'RIM_R - 1.0' : 'RING_R'};
 ${
   W
-    ? `  // under the cover: a black band (its rim a chrome bead), and inside it the vent ring
+    ? `  float liner = sdRect(vec2(rho - (LINER_R + lr) * 0.5, q.z - (lb + lt) * 0.5), vec2((lr - LINER_R) * 0.5, (lt - lb) * 0.5), 3.0);
+  liner = min(liner, sdRect(vec2(rho - (LINER_R + STEP_R) * 0.5, q.z - (STEP_Z + lt) * 0.5), vec2((STEP_R - LINER_R) * 0.5, (lt - STEP_Z) * 0.5), 3.0));
+  float plug = sdRect(vec2(rho - (LINER_R + PLUG_R) * 0.5, q.z - (SHELL_Z + lt) * 0.5), vec2((PLUG_R - LINER_R) * 0.5, (lt - SHELL_Z) * 0.5), 3.0);
+  // the washer's middle filled up under the vent ring, so that nothing shows between them from behind
+  plug = min(plug, max(sdRect(vec2(rho - (LINER_R + PLUG_R) * 0.5, q.z - 80.0), vec2((PLUG_R - LINER_R) * 0.5, 30.0), 3.0), q.z - domeZ(rho) + 10.5));
+`
+    : `  float open = LINER_R - length(q.xy - vec2(0.0, LINER_Y));
+  float liner = max(sdRect(vec2(rho - lr * 0.5, q.z - (lb + lt) * 0.5), vec2(lr * 0.5 + 1.0, (lt - lb) * 0.5), 3.0), open);
+  liner = min(liner, max(sdRect(vec2(rho - STEP_R * 0.5, q.z - (STEP_Z + lt) * 0.5), vec2(STEP_R * 0.5 + 1.0, (lt - STEP_Z) * 0.5), 3.0), open));
+  float plug = max(sdRect(vec2(rho - PLUG_R * 0.5, q.z - (SHELL_Z + lt) * 0.5), vec2(PLUG_R * 0.5 + 1.0, (lt - SHELL_Z) * 0.5), 3.0), open);
+`
+}
+${
+  W
+    ? `  // the latch, on the free edge (GE's picture of the door open): a notch in the liner's middle, and on the notch's
+  // wall facing the edge a steel plate, two screws in it, from which the hook stands back, its tip chamfered
+  plug = max(plug, -sdRect(q.xy - vec2(305.0, -13.0), vec2(26.0, 39.0), 4.0));
+  res = opU(res, vec2(min(liner, plug), M_DARK));
+  float plate = sdBox(q - vec3(280.0, -14.5, 57.5), vec3(1.0, 24.7, 4.7)) - 0.8;
+  float hook = sdBox(q - vec3(281.0, -14.0, 40.0), vec3(1.6, 6.0, 12.0)) - 0.4;
+  hook = max(hook, (10.0 - (q.z - 28.0) - (q.y + 20.0)) * 0.7071);
+  float screws = length(vec3(q.x - 281.0, abs(q.y + 14.5) - 15.5, q.z - 57.5)) - 2.6;
+  res = opU(res, vec2(min(min(plate, hook), screws), M_STEEL));
+  // under the cover: a black band (its rim a chrome bead), and inside it the vent ring
   float vz = domeZ(rho) - 7.0;
   res = opU(res, vec2(sdRect(vec2(rho - (VENT_O + DOME_R) * 0.5, q.z - vz - 1.0), vec2((DOME_R - VENT_O) * 0.5, 3.0), 1.5), M_BLACK));
   res = opU(res, vec2(sdRect(vec2(rho - (VENT_R + VENT_O) * 0.5, q.z - vz), vec2((VENT_O - VENT_R) * 0.5, 3.0), 1.5), M_VENT));
   // the hinge: an arm off the left of the ring
   res = opU(res, vec2(sdBox(q - vec3(-298.0, 0.0, 34.0), vec3(12.0, 80.0, 16.0)) - 3.0, M_DARK));`
-    : `  // the dark rim round the chrome ring, the door's edge
+    : `  res = opU(res, vec2(min(liner, plug), M_DARK));
+  // the catch, on the free edge (GE's picture of the door open): two tabs standing back off the liner's step, and
+  // between them a small steel catch
+  res = opU(res, vec2(sdBox(vec3(q.x + 303.0, abs(q.y + 14.5) - 45.5, q.z - 26.0), vec3(6.0, 13.0, 7.0)) - 1.0, M_DARK));
+  res = opU(res, vec2(sdBox(q - vec3(-301.0, -12.0, 27.0), vec3(3.5, 5.5, 5.5)) - 0.6, M_STEEL));
+  // the dark rim round the chrome ring, the door's edge
   res = opU(res, vec2(sdRect(vec2(rho - (RING_R + RIM_R) * 0.5, q.z - (RING_Z - 5.0 + RING_BZ) * 0.5), vec2((RIM_R - RING_R) * 0.5, (RING_Z - 5.0 - RING_BZ) * 0.5), 5.0), M_RIM));
-  // the dark face inside the ring, round the bowl's mouth
-  res = opU(res, vec2(sdRect(vec2(rho - (BOWL_MR + DOME_R) * 0.5, q.z - (BOWL_MZ + DOME_RIMZ) * 0.5), vec2((DOME_R - BOWL_MR) * 0.5 + 1.0, (DOME_RIMZ - BOWL_MZ) * 0.5), 2.0), M_DARK));
+  // the dark face inside the ring, under the cover, from the glass's lip out (the CAD; flush, as GE's picture of
+  // the door shut shows it)
+  float face = sdRect(vec2(rho - DOME_R * 0.5, q.z - (LIP_Z + DOME_RIMZ) * 0.5), vec2(DOME_R * 0.5 + 1.0, (DOME_RIMZ - LIP_Z) * 0.5), 2.0);
+  res = opU(res, vec2(max(face, LIP_R - length(q.xy - vec2(0.0, LIP_Y))), M_DARK));
   // the hinge: an arm off the right of the ring
   res = opU(res, vec2(sdBox(q - vec3(290.0, 0.0, 30.0), vec3(10.0, 80.0, 14.0)) - 3.0, M_DARK));`
 }
@@ -445,9 +587,29 @@ ${
 float mapDoorGlass(vec3 q) {
   float rho = length(q.xy);
   float dome = max(abs(length(q - vec3(0.0, 0.0, DOME_Z - DOME_S)) - DOME_S + 1.5) - 1.5, rho - DOME_R);
-  float bowl = sdRect(vec2(rho, q.z - (BOWL_MZ + BOWL_Z) * 0.5), vec2((BOWL_MR + BOWL_R) * 0.5, (BOWL_MZ - BOWL_Z) * 0.5), 34.0);
-  bowl = max(abs(bowl) - 2.5, q.z - BOWL_MZ);
-  return min(dome, bowl);
+  // the bowl: a tube (across its wall, er; elliptical, a scaled circle), its end a plane tilted deeper at the
+  // bottom, the corner between them rounded
+  vec2 ep = vec2(q.x, q.y - BOWL_Y);
+  float er = (length(ep / BOWL_E) - 1.0) * min(BOWL_E.x, BOWL_E.y);
+  vec2 w = vec2(er, BOWL_Z + BOWL_T * ep.y / BOWL_E.y - q.z) + 22.0;
+  float bowl = min(max(w.x, w.y), 0.0) + length(max(w, 0.0)) - 22.0;
+  bowl = max(abs(bowl) - 2.5, q.z - BOWL_MZ${W ? ' - 2.5' : ''});
+${
+  W
+    ? ''
+    : `  // the dryer's cup flares from its mouth forward to the lip, under the dark face (the CAD): in each half plane
+  // about the mouth's middle, straight from the mouth's edge to the lip's
+  float mr = length(ep);
+  vec2 u = ep / max(mr, 1e-3);
+  vec2 lc = vec2(0.0, LIP_Y - BOWL_Y);
+  float ul = dot(u, lc);
+  float r0 = 1.0 / length(u / BOWL_E);
+  float r1 = ul + sqrt(ul * ul - dot(lc, lc) + (LIP_R + 3.0) * (LIP_R + 3.0));
+  vec2 pa = vec2(mr - r0, q.z - BOWL_MZ);
+  vec2 ba = vec2(r1 - r0, LIP_Z - BOWL_MZ);
+  bowl = min(bowl, (length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0)) - 2.5) * 0.9);
+`
+}  return min(dome, bowl);
 }
 
 // ---- marching -------------------------------------------------------------------------------------------
@@ -473,7 +635,7 @@ vec2 marchFixed(vec3 ro, vec3 rd, float pix) {
   for (int i = 0; i < 220; i++) {
     vec3 p = ro + rd * t;
     // gone into the drum: its own layer draws what's there
-    if (p.z < DFZ - 2.0 && length(p.xy - DXY) < LIPR - 1.0) return vec2(-1.0, 0.0);
+    if (p.z < DFZ - 2.0 && ${W ? 'length(p.xy - DXY) - LIPR' : 'openEdge(p.xy - DXY)'} < -1.0) return vec2(-1.0, 0.0);
     h = mapFixed(p);
     float eps = max(0.02, pix * t);
     if (abs(h.x) < eps) return vec2(t, h.y);
@@ -520,27 +682,48 @@ float calcAO(vec3 p, vec3 n) {
   return clamp(1.0 - 0.022 * occ, 0.0, 1.0);
 }
 
-/** Light on a surface point: diffuse, the key's highlight and the room's reflection. */
-vec3 lit(vec3 p, vec3 n, vec3 rd, vec3 alb, float rough, float metal, float ao, float sh) {
+/** Light on a surface point: diffuse, the key's highlight and the room's reflection (both scaled by gloss). */
+vec3 lit(vec3 p, vec3 n, vec3 rd, vec3 alb, float rough, float metal, float ao, float sh, float gloss) {
   vec3 F0 = mix(vec3(0.04), alb, metal);
   vec3 col = (1.0 - metal) * alb / 3.14159 * irradiance(n, ao, sh);
-  col += keySpec(n, -rd, rough, F0) * keyCol() * sh;
+  col += keySpec(n, -rd, rough, F0) * keyCol() * sh * gloss;
   float nv = max(dot(n, -rd), 1e-3);
   vec3 Fr = F0 + (1.0 - F0) * pow(1.0 - nv, 5.0) * (1.0 - rough);
-  col += Fr * envRad(reflect(rd, n), rough) * mix(0.55, 1.0, ao) * (metal > 0.5 ? 1.0 : 0.6);
+  col += Fr * envRad(reflect(rd, n), rough) * mix(0.55, 1.0, ao) * (metal > 0.5 ? 1.0 : 0.6) * gloss;
   return col;
+}
+
+/** The console's and the door well's colours against the panel's (the white machine's: 0.88 and 0.84 to the panel's 0.86). */
+const vec3 CONSOLE_TINT = vec3(0.88, 0.885, 0.89) / vec3(0.86, 0.865, 0.87);
+const vec3 WELL_TINT = vec3(0.84, 0.845, 0.85) / vec3(0.86, 0.865, 0.87);
+
+/**
+ * How much of the room's light gets in behind the door (into the drum, onto the well): with the door shut only
+ * what comes through its glass, ${W ? 'about a third' : 'about a quarter'}; open, all of it. GE's pictures of the doors shut show the drum
+ * darker still; this much keeps the load in view.
+ */
+float behindDoor() {
+  return mix(${W ? '0.379' : '0.277'}, 1.0, smoothstep(0.0, 0.5, uDoor));
 }
 
 vec3 shadeFixed(vec3 p, vec3 n, vec3 rd, float m) {
   setKey(p);
   float ao = calcAO(p, n);
   float sh = gKeyAtt > 0.001 ? softShadow(p + n * 1.0, gKeyDir, uDark > 0.5 ? 10.0 : 7.0) : 0.0;
-  vec3 alb = vec3(0.86, 0.865, 0.87);
+  // the paint (the finish): the front panel, the sides and the top
+  vec3 alb = uPaint;
   float rough = 0.28;
   float metal = 0.0;
-  if (m == M_CONSOLE) {
-    alb = vec3(0.88, 0.885, 0.89);
+  if (m == M_CONSOLE || m == M_DRAWER) {
+    // the console: on the white machine a shade whiter than the panel, and less glossy
+    alb = uPaint * CONSOLE_TINT;
     rough = 0.34;
+    // the washer's drawer: on the coloured machines a glossy smoked plastic, darker than the paint
+    if (m == M_DRAWER && uDrawer.w > 0.5) {
+      alb = uDrawer.rgb;
+      rough = 0.2;
+      metal = 0.0;
+    }
   } else if (m == M_CHROME) {
     alb = vec3(0.9, 0.91, 0.93);
     rough = 0.1;
@@ -568,14 +751,15 @@ vec3 shadeFixed(vec3 p, vec3 n, vec3 rd, float m) {
     rough = 0.25;
     metal = 0.8;
   } else if (m == M_GASKET) {
-${W ? '    alb = vec3(0.16, 0.36, 0.66);\n    rough = 0.55;' : '    alb = vec3(0.34, 0.35, 0.36);\n    rough = 0.8;'}
+${W ? '    alb = vec3(0.16, 0.36, 0.66);\n    rough = 0.55;' : '    alb = vec3(0.16, 0.162, 0.165);\n    rough = 0.8;'}
   } else if (m == M_PANEL && p.y > YW) {
     // the display's bezel: satin silver
     alb = vec3(0.72, 0.725, 0.73);
     rough = 0.3;
     metal = 0.6;
   } else if (m == M_WELL || m == M_PANEL) {
-    alb = vec3(0.84, 0.845, 0.85);
+    // the door well and the panels in it: the paint, a shade darker and rougher (on the white machine, white plastic)
+    alb = uPaint * WELL_TINT;
     rough = 0.42;
   } else if (m == M_SLOT) {
     // the vent's slats
@@ -584,48 +768,192 @@ ${W ? '    alb = vec3(0.16, 0.36, 0.66);\n    rough = 0.55;' : '    alb = vec3(0
     float slat = smoothstep(0.35, 0.65, abs(fract(a * 52.0) - 0.5) * 2.0);
     alb = mix(vec3(0.02), vec3(0.09, 0.09, 0.095), slat);
     rough = 0.6;
-  } else if (m == M_THROAT) {
+${
+  W
+    ? ''
+    : `  } else if (m == M_LIP) {
+    // the gray lip round the opening, shadowed in the crease along the white well's edge; at the bottom, inside
+    // the lip, the lint filter's grille, ribbed along it, with its label in the middle (GE's picture of the door open)
+    vec2 lq = p.xy - DXY;
+    float we = wellEdge(lq);
+    alb = vec3(0.38, 0.384, 0.39) * mix(1.0, 0.6, smoothstep(-5.0, -1.0, we));
+    rough = 0.55;
+    if (we + LIP_W < 0.5) {
+      float rib = abs(fract((length(lq - FOOT_C) - FOOT_R) / 2.8) - 0.5) * 2.0;
+      alb = vec3(0.26, 0.262, 0.266) * mix(0.75, 1.1, smoothstep(0.3, 0.7, rib));
+      if (p.z > WELLZ + 0.6) alb = vec3(0.3, 0.302, 0.306);
+      rough = 0.6;
+    }
+`
+}  } else if (m == M_THROAT) {
 ${W ? '    alb = vec3(0.12, 0.3, 0.58);\n    rough = 0.6;' : '    alb = vec3(0.33, 0.335, 0.34);\n    rough = 0.5;\n    metal = 0.6;'}
   } else if (m == M_BADGE) {
     alb = vec3(0.7, 0.71, 0.73);
     rough = 0.3;
     metal = 0.7;
   }
+  // how much of the room the painted parts reflect (the finish's; everything else, all of it)
+  float gloss = m == M_PAINT || m == M_CONSOLE || m == M_DRAWER || m == M_WELL || (m == M_PANEL && p.y < YW) ? uGloss : 1.0;
   // inside the opening the room's light gives out
   vec2 dq = p.xy - DXY;
-  if (length(dq) < GASKR + 20.0 && p.z < WELLZ + 20.0) ao *= 0.35 + 0.65 * smoothstep(DFZ, WELLZ + 10.0, p.z);
-  return lit(p, n, rd, alb, rough, metal, ao, sh);
+  if (${W ? 'length(dq) - GASKR' : 'wellEdge(dq)'} < 20.0 && p.z < WELLZ + 20.0) ao *= 0.35 + 0.65 * smoothstep(DFZ, WELLZ + 10.0, p.z);
+  // behind the shut door (the well, ${W ? 'the gasket' : 'the lip, the lint filter'}) only what light comes in through its glass: as dark as GE's
+  // pictures show it, darker than the drum is drawn (behindDoor's, twice over)
+  float bd = behindDoor();
+  return lit(p, n, rd, alb, rough, metal, ao, sh, gloss) * mix(bd * bd, 1.0, smoothstep(RIM_R - 40.0, RIM_R - 5.0, length(dq)));
 }
 
 // ---- the drum and the clothes -------------------------------------------------------------------------
-const float LIFT_H = ${f(W ? 58 : 66)};
-const float LIFT_W = ${f(W ? 62 : 46)};
+${
+  W
+    ? `// The lifters, a third of a turn apart along the wall, and on the back the three broad arms that carry
+// them in to the hub, a dome in the middle (GE's picture of the door open, rectified onto the back). Between
+// the arms the back curves up toward the wall in rounded pockets, a ring of holes in two rows round them.
+const float LIFT_H = ${f(LIFTER.washer.h)};
+const float LIFT_W = ${f(LIFTER.washer.w)};
+const float ARM_H = 34.0;
+const float HUB_R = 70.0;
+const float HUB_H = 50.0;
+// how much of the room's light, bounced round the drum, lights its inside evenly (the dull steel, a little)
+const float DRUM_FILL = 0.06;`
+    : `// The baffles, a third of a turn apart: hollow slate gray plastic, straight along the drum, a rounded
+// trapezoid in section whose top waves gently side to side, the ends sloped (GE's pictures of the part). GE's
+// stand 88 mm, about 100 mm wide at the wall and 36 at the top; these are drawn taller (LIFTER), about 115 mm
+// wide at the wall and 38 at the top, so they show past the lip.
+const float BAF_H = ${f(LIFTER.dryer.h)};
+const float BAF_B = ${f(LIFTER.dryer.w)};
+const float BAF_T = 19.0;
+const float BAF_Z0 = ${f(WL.backZ + 15)};
+const float BAF_Z1 = ${f(WL.frontZ - 60)};
+// The back stands still while the drum turns (GE's picture of the door open, rectified onto it): a panel on
+// the left stands a little proud, its rounded edge an arc; a dark rib runs down the panel's right side from
+// the top, bending once in a broad curve, to a rounded end below the middle; the air inlet's perforated
+// grille is up to the right, tilted 16 degrees; and a small ringed fitting sits right of the middle.
+const vec2 ARC_C = vec2(3.3, 85.4);
+const float ARC_R = 247.8;
+${ribGlsl()}
+const float RIB_H = 16.0;
+const vec2 FIT_C = vec2(27.0, -10.5);
+const vec2 GRILLE_C = vec2(134.75, 115.45);
+const vec2 GRILLE_HB = vec2(86.25, 124.55);
+// how much of the room's light, bounced round the drum, lights its inside evenly (the light gray, much)
+const float DRUM_FILL = 0.3;`
+}
 
-/** The drum's wall, back and lifters, in its turning frame (x, y about the axis; z as the world's). */
-vec2 mapDrumShell(vec3 q) {
+/** Distance from p to the segment ab. */
+float sdSeg(vec2 p, vec2 a, vec2 b) {
+  vec2 pa = p - a;
+  vec2 ba = b - a;
+  return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0));
+}
+/** A trapezoid, half-widths r1 at its foot and r2 at its top, half-height he (signed distance). */
+float sdTrapezoid(vec2 p, float r1, float r2, float he) {
+  vec2 k1 = vec2(r2, he);
+  vec2 k2 = vec2(r2 - r1, 2.0 * he);
+  p.x = abs(p.x);
+  vec2 ca = vec2(p.x - min(p.x, p.y < 0.0 ? r1 : r2), abs(p.y) - he);
+  vec2 cb = p - k1 + k2 * clamp(dot(k1 - p, k2) / dot(k2, k2), 0.0, 1.0);
+  float s = cb.x < 0.0 && ca.y < 0.0 ? -1.0 : 1.0;
+  return s * sqrt(min(dot(ca, ca), dot(cb, cb)));
+}
+${
+  W
+    ? `
+/** How much the back's arms stand out: all of it until the drum turns fast enough to smear them. */
+float armK() {
+  return 1.0 - smoothstep(0.15, 1.2, uMisc.w);
+}
+
+/** How far the back rises at radius r, curving up round its rim toward the wall. */
+float backRise(float r) {
+  float k = smoothstep(170.0, DRUMR, r);
+  return 40.0 * k * k;
+}
+
+/** The drum's wall, back and lifters: q in its turning frame (x, y about the axis; z as the world's). */
+vec2 mapDrumShell(vec3 q, vec3 d0) {
   float r = length(q.xy);
   // the wall, narrowing in a short cone to the lip at the front
   float k = 1.0 - smoothstep(DFZ - 55.0, DFZ, q.z);
-  float wallR = mix(LIPR + 6.0, DRUMR, k);
-  vec2 res = vec2((wallR - r) * 0.6, M_DRUM);
-  res = opU(res, vec2(q.z - DBZ, M_BACK));
-  // the lifters, every third of a turn${W ? '' : ', twisted along the drum'}
-  float a = atan(q.y, q.x)${W ? '' : ' - 1.15 * (q.z - DFZ) / (DBZ - DFZ)'};
-  float a2 = mod(a + 1.0472, 2.0944) - 1.0472;
-  vec2 lp = vec2(r * cos(a2) - DRUMR, r * sin(a2));
-  float k0 = length(lp / vec2(LIFT_H, LIFT_W));
-  float k1 = length(lp / vec2(LIFT_H * LIFT_H, LIFT_W * LIFT_W));
-  float lift = k0 * (k0 - 1.0) / max(k1, 1e-4);
-  lift = max(lift${W ? '' : ' * 0.7'}, max(q.z - DFZ + 52.0, DBZ + 2.0 - q.z));
-  res = opU(res, vec2(lift, M_DRUM));
-${
-  W
-    ? `  // the back's boss in the middle (its sunburst of pressed rays is in the shading)
-  res = opU(res, vec2(length(q - vec3(0.0, 0.0, DBZ - 30.0)) - 58.0, M_BACK));`
-    : `  // the stationary back: the air inlet's perforated panel stands a little proud, and the middle's fitting
-  res = opU(res, vec2(length(vec2(length(q.xy) - 16.0, q.z - DBZ - 6.0)) - 5.0, M_BACK));`
+  float wall = (mix(LIPR + 6.0, DRUMR, k) - r) * 0.6;
+  // the nearest lifter's spoke: along it and across it
+  float a2 = mod(atan(q.y, q.x) + 1.0472, 2.0944) - 1.0472;
+  vec2 lp = r * vec2(cos(a2), sin(a2));
+  // the back, curving up round its rim toward the wall
+  float back = (q.z - DBZ - backRise(r)) * 0.75;
+  // the arms: flat-topped ridges with steep sides, a little wider outward, blended into the back
+  float ah = max(ARM_H * armK(), 2.0);
+  float arm = sdTrapezoid(vec2(lp.y, q.z - DBZ - ah * 0.5 + 5.0), 46.0 + 0.03 * lp.x, 17.0 + 0.08 * lp.x, ah * 0.5 + 5.0) - 7.0;
+  back = smin(back, arm, 16.0);
+  // the hub
+  back = smin(back, length(q - vec3(0.0, 0.0, DBZ - HUB_R + HUB_H)) - HUB_R, 16.0);
+  vec2 res = wall < back ? vec2(wall, M_DRUM) : vec2(back, M_BACK);
+  // the lifters along the wall
+  vec2 lq = vec2(lp.x - DRUMR, lp.y);
+  float l0 = length(lq / vec2(LIFT_H, LIFT_W));
+  float l1 = length(lq / vec2(LIFT_H * LIFT_H, LIFT_W * LIFT_W));
+  float lift = max(l0 * (l0 - 1.0) / max(l1, 1e-4), max(q.z - DFZ + 52.0, DBZ + 2.0 - q.z));
+  return opU(res, vec2(lift, M_DRUM));
+}`
+    : `
+
+/** A baffle, h above the wall, s across it, z along the drum. */
+float baffle(float h, float s, float z) {
+  // the top waves side to side, a whole wave along its length
+  s -= 7.0 * sin((z - (BAF_Z0 + BAF_Z1) * 0.5) * 6.28318 / (BAF_Z1 - BAF_Z0)) * clamp(h / BAF_H, 0.0, 1.0);
+  // its foot sunk a little into the wall, its edges rounded
+  float d = sdTrapezoid(vec2(s, h - (BAF_H - 10.0) * 0.5), BAF_B - 6.0, BAF_T - 6.0, (BAF_H + 10.0) * 0.5 - 6.0) - 6.0;
+  // the ends slope back from the wall at 65 degrees
+  return max(d, (max(z - BAF_Z1, BAF_Z0 - z) + 0.4663 * h) * 0.9063);
 }
-  return res;
+
+/** How far round the panel's arc p is, from its centre (radians, 0 to the right, counterclockwise). */
+float arcAngle(vec2 p) {
+  return mod(atan(p.y - ARC_C.y, p.x - ARC_C.x), 6.28318);
+}
+
+/** Distance from b to the rib's centre line: its two straights and, where b lies square off it, the bend's arc. */
+float ribD(vec2 b) {
+  float d = min(sdSeg(b, RIB_A, RIB_T2), sdSeg(b, RIB_T1, RIB_C));
+  if (dot(b - RIB_T1, RIB_T1 - RIB_C) > 0.0 && dot(b - RIB_T2, RIB_A - RIB_T2) < 0.0) d = min(d, abs(length(b - RIB_O) - RIB_R));
+  return d;
+}
+
+/** The rib's half-width at height y: broad above the middle, narrowing below it. */
+float ribW(float y) {
+  return mix(25.5, 34.0, smoothstep(-50.0, 90.0, y));
+}
+
+/** Along the panel's arc, a radians round it: 1 on its rounded edge (from the top left down round to the rib's end), else 0. */
+float arcEdge(float a) {
+  return smoothstep(1.6, 1.9, a) * (1.0 - smoothstep(4.45, 4.7, a));
+}
+
+/** How much lower the back is at p (a radians round the arc, ed out from it): outside the arc, fading out beyond the rib's end. */
+float backDrop(float a, float ed) {
+  return smoothstep(-3.0, 4.0, ed) * smoothstep(1.6, 1.9, a) * (1.0 - smoothstep(4.55, 5.1, a));
+}
+
+/** The drum's wall and baffles (q in its turning frame: x, y about the axis; z as the world's), and the still back (d0). */
+vec2 mapDrumShell(vec3 q, vec3 d0) {
+  float r = length(q.xy);
+  // the wall, narrowing in a short cone to the lip at the front
+  float k = 1.0 - smoothstep(DFZ - 55.0, DFZ, q.z);
+  vec2 res = vec2((mix(LIPR + 6.0, DRUMR, k) - r) * 0.6, M_DRUM);
+  // the baffles
+  float a2 = mod(atan(q.y, q.x) + 1.0472, 2.0944) - 1.0472;
+  res = opU(res, vec2(baffle(DRUMR - r * cos(a2), r * sin(a2), q.z), M_BAFFLE));
+  // the back (measured from the door's middle): the panel's edge a rounded bead along the arc, the back beyond it a little lower
+  vec2 b = d0.xy + DRUM_C - DXY;
+  float aa = arcAngle(b);
+  float ed = length(b - ARC_C) - ARC_R;
+  float back = (d0.z - DBZ + 7.0 * backDrop(aa, ed) - 3.0 * exp(-ed * ed / 9.0) * arcEdge(aa)) * 0.7;
+  // the rib, flat-topped, its shoulders rounded
+  float rib = sdRect(vec2(ribD(b), d0.z - DBZ), vec2(ribW(b.y), RIB_H), 14.0);
+  // the fitting
+  float fit = length(vec2(length(b - FIT_C) - 8.5, d0.z - DBZ)) - 3.0;
+  return opU(res, vec2(min(back, min(rib, fit)), M_BACK));
+}`
 }
 
 /** A garment (centre and bound g, orientation gq, radii and crumple gr, seed s) at point x (the drum's still frame): a sheet of cloth folded on itself, or a bundle. */
@@ -672,9 +1000,9 @@ float ringThickness(vec3 q, float blur) {
 
 /** Everything in the drum; .y the material, garments as M_CLOTH + i. */
 vec2 mapDrum(vec3 p) {
-  vec3 d0 = vec3(p.xy - DXY, p.z);
+  vec3 d0 = vec3(p.xy - DRUM_C, p.z);
   vec3 q = vec3(rot(-uAng) * d0.xy, d0.z);
-  vec2 res = mapDrumShell(q);
+  vec2 res = mapDrumShell(q, d0);
   if (uMisc.w > 0.35) {
     // spinning: the clothes in a ring round the wall, turning with the drum
     float r = length(q.xy);
@@ -714,20 +1042,24 @@ vec3 ringColour(vec3 q, float blur) {
   return c / wsum;
 }
 
+/** The room's light coming in through the opening (dimmer through the closed door: behindDoor). */
+vec3 drumRoom() {
+  return (uDark > 0.5 ? vec3(0.34, 0.3, 0.25) : vec3(0.9, 0.9, 0.9)) * behindDoor();
+}
+
 /** The light inside the drum: the room's through the door, and the drum light at the top of the opening. */
 vec3 drumLight(vec3 p, vec3 n, vec3 rd, vec3 alb, float rough, float metal, float ao) {
-  vec3 o = vec3(DXY, DFZ + 30.0);
+  vec3 o = vec3(DRUM_C, DFZ + 30.0);
   vec3 toO = o - p;
   float dist = length(toO);
   vec3 l = toO / dist;
-  // the opening as a disc of the room's light (dimmer through the closed door's tinted glass)
-  float open = smoothstep(0.0, 0.5, uDoor);
-  vec3 room = (uDark > 0.5 ? vec3(0.34, 0.3, 0.25) : vec3(0.9, 0.9, 0.9)) * mix(${W ? '0.75' : '0.5'}, 1.0, open);
+  // the opening as a disc of the room's light
+  vec3 room = drumRoom();
   float ff = LIPR * LIPR / (LIPR * LIPR + dist * dist);
   vec3 F0 = mix(vec3(0.04), alb, metal);
   vec3 col = (1.0 - metal) * alb * room * ff * (0.25 + 0.75 * max(dot(n, l), 0.0)) * ao;
   // the drum light: up in the opening's top, shining down and back
-  vec3 lamp = vec3(DXY + vec2(0.0, LIPR - 20.0), DFZ + 10.0);
+  vec3 lamp = vec3(DRUM_C + vec2(0.0, LIPR - 20.0), DFZ + 10.0);
   vec3 lv = lamp - p;
   float ld = length(lv);
   lv /= ld;
@@ -750,7 +1082,7 @@ vec3 drumLight(vec3 p, vec3 n, vec3 rd, vec3 alb, float rough, float metal, floa
 }
 
 vec3 shadeDrum(vec3 p, vec3 n, vec3 rd, float m) {
-  vec3 d0 = vec3(p.xy - DXY, p.z);
+  vec3 d0 = vec3(p.xy - DRUM_C, p.z);
   vec3 q = vec3(rot(-uAng) * d0.xy, d0.z);
   float ao = 1.0;
   for (int i = 1; i <= 2; i++) {
@@ -758,6 +1090,7 @@ vec3 shadeDrum(vec3 p, vec3 n, vec3 rd, float m) {
     ao -= (hh - mapDrum(p + n * hh).x) / hh * 0.28;
   }
   ao = clamp(ao, 0.15, 1.0);
+  float occ = ao;
   // deeper in, less of the opening's light reaches
   ao *= 0.55 + 0.45 * smoothstep(DBZ, DFZ, p.z);
   if (m >= M_CLOTH) {
@@ -785,54 +1118,74 @@ vec3 shadeDrum(vec3 p, vec3 n, vec3 rd, float m) {
     col += uMisc.x * 0.08 * pow(max(dot(reflect(rd, n), normalize(vec3(0.0, 0.3, 1.0))), 0.0), 18.0);
     return col;
   }
-  // stainless steel: brushed, perforated in rows${W ? '' : ', the back a gray panel with the air inlet'}
-  vec3 alb = vec3(0.6, 0.61, 0.63);
-  float rough = 0.32;
-  float metal = 0.85;
-  if (m == M_DRUM) {
-    float a = atan(q.y, q.x);
-    float r = length(q.xy);
-    if (r > DRUMR - 6.0) {
-      vec2 hp = vec2(a * DRUMR / 15.0, q.z / 15.0);
-      vec2 cell = fract(hp) - 0.5;
-      float hole = smoothstep(2.6, 1.6, length(cell) * 15.0);
-      // the holes come in patches between the lifters
-      float a2 = mod(a + 1.0472, 2.0944) - 1.0472;
-      hole *= smoothstep(0.42, 0.6, abs(a2));
-      alb *= 1.0 - 0.85 * hole;
-    }
-  } else {
-    float r = length(d0.xy);
 ${
   W
-    ? `    alb = vec3(0.58, 0.59, 0.61);
-    rough = 0.28;
-    // GE's drum back: rays pressed in a sunburst round the boss, each a crease whose two faces take the
-    // light differently (they blur to an even gray as the drum spins)
-    float ra = atan(q.y, q.x);
-    float u = fract(ra * 36.0 / 6.28318) - 0.5;
-    float tilt = sign(u) * smoothstep(0.02, 0.2, abs(u)) * 0.38;
-    tilt *= smoothstep(62.0, 120.0, r) * (1.0 - smoothstep(DRUMR - 50.0, DRUMR - 10.0, r));
-    tilt *= 1.0 - smoothstep(0.04, 0.16, uMisc.w);
-    vec2 tq = rot(uAng) * vec2(-sin(ra), cos(ra));
-    n = normalize(n + vec3(tq * tilt, 0.0));`
-    : `    alb = vec3(0.5, 0.505, 0.51);
-    rough = 0.45;
-    metal = 0.5;
-    // the air inlet: a perforated rounded square up to the right, stationary
-    vec2 ip = rot(0.26) * (d0.xy - vec2(120.0, 150.0));
-    float panel = sdRect(ip, vec2(105.0, 120.0), 22.0);
-    if (panel < 0.0) {
-      vec2 hc = fract(vec2(ip.x / 13.0 + 0.5 * step(0.5, fract(ip.y / 26.0)), ip.y / 13.0)) - 0.5;
-      float hole = smoothstep(0.36, 0.28, length(hc));
-      alb = mix(vec3(0.42, 0.425, 0.43), vec3(0.03), hole);
-    } else if (panel < 5.0) {
-      alb = vec3(0.12);
-    }
-    if (r < 24.0) alb = vec3(0.25);`
-}
+    ? `  // stainless steel, brushed: the wall perforated in patches between the lifters, the back in a ring of
+  // two rows round its rim, in the pockets between the arms
+  vec3 alb = vec3(0.4, 0.405, 0.415);
+  float rough = 0.32;
+  float metal = 0.85;
+  float a = atan(q.y, q.x);
+  float a2 = mod(a + 1.0472, 2.0944) - 1.0472;
+  float r = length(q.xy);
+  if (m == M_BACK && q.z - DBZ - backRise(r) < 3.0) {
+    // the pockets darken a little into their corners at the arms' feet
+    float k = mix(0.75, 1.0, smoothstep(0.0, 60.0, r * abs(sin(a2)) - 53.0 - 0.03 * r * abs(cos(a2))));
+    ao *= k;
+    occ *= k;
   }
-  return drumLight(p, n, rd, alb, rough, metal, ao);
+  if (m == M_DRUM) {
+    if (r > DRUMR - 6.0) {
+      vec2 cell = fract(vec2(a * DRUMR / 15.0, q.z / 15.0)) - 0.5;
+      float hole = smoothstep(2.6, 1.6, length(cell) * 15.0) * smoothstep(0.42, 0.6, abs(a2));
+      alb *= 1.0 - 0.85 * hole;
+    }
+  } else if (r > 210.0 && r < 238.0) {
+    float rr = r < 224.0 ? 218.0 : 230.0;
+    float pitch = 6.28318 / floor(6.28318 * rr / 15.0 + 0.5);
+    float u = (fract(a / pitch + (rr > 224.0 ? 0.5 : 0.0)) - 0.5) * pitch * rr;
+    float hole = smoothstep(3.4, 2.4, length(vec2(u, r - rr))) * smoothstep(0.4, 0.5, abs(a2)) * armK();
+    alb *= 1.0 - 0.9 * hole;
+  }`
+    : `  if (m == M_BAFFLE) {
+    // slate gray plastic (GE's pictures of the part), a soft sheen
+    return drumLight(p, n, rd, vec3(0.15, 0.153, 0.16), 0.45, 0.0, ao) + vec3(0.15, 0.153, 0.16) * drumRoom() * DRUM_FILL * occ;
+  }
+  // the drum aluminized steel, matte and unperforated; the still back a light gray
+  vec3 alb = vec3(0.55, 0.555, 0.56);
+  float rough = 0.5;
+  float metal = 0.55;
+  if (m == M_BACK) {
+    vec2 b = d0.xy + DRUM_C - DXY;
+    alb = vec3(0.62, 0.625, 0.63);
+    rough = 0.45;
+    metal = 0.3;
+    // beyond the panel's arc the back lies in its shade; the panel's rolled edge catches the light
+    float aa = arcAngle(b);
+    float ed = length(b - ARC_C) - ARC_R;
+    alb *= (1.0 - 0.35 * backDrop(aa, ed)) * (1.0 + 0.45 * exp(-ed * ed / 6.0) * arcEdge(aa));
+    // the rib, dark
+    if (ribD(b) < ribW(b.y) + 1.0 && d0.z > DBZ + 1.0) alb = vec3(0.16, 0.162, 0.165);
+    // the grille: a perforated plate seen through an opening with rounded corners, its holes in staggered
+    // columns (7.9 mm apart, 9.9 mm down each)
+    vec2 g = rot(-0.27925) * b;
+    float frame = sdRect(g - GRILLE_C, GRILLE_HB, 20.0);
+    if (frame < 0.0) {
+      float col = floor((g.x - 7.84) / 7.93 + 0.5);
+      float w0 = 0.46 + mod(col, 2.0) * 4.955;
+      vec2 hc = vec2(7.84 + col * 7.93, w0 + floor((g.y - w0) / 9.91 + 0.5) * 9.91);
+      float hole = smoothstep(4.3, 3.5, length(g - hc)) * step(sdRect(hc - GRILLE_C, GRILLE_HB - 14.8, 5.2), 0.5);
+      alb = mix(vec3(0.55, 0.555, 0.56), vec3(0.02), hole);
+      // the dark gap round the opening's edge
+      alb *= 1.0 - 0.85 * smoothstep(-3.2, -1.8, frame);
+    }
+    // the fitting's dark ring
+    float fr = length(b - FIT_C);
+    if (fr > 6.0 && fr < 11.5) alb = vec3(0.06);
+  }`
+}
+  // and the light the opening lets in, bounced round the drum's walls, fills it evenly
+  return drumLight(p, n, rd, alb, rough, metal, ao) + alb * drumRoom() * DRUM_FILL * occ;
 }
 
 /** March into the drum from where the ray crosses its lip; returns (t, material). */
@@ -855,7 +1208,7 @@ vec4 renderDrum(vec3 ro, vec3 rd, float pix) {
   if (rd.z >= 0.0) return vec4(0.0);
   float tl = (DFZ + 2.0 - ro.z) / rd.z;
   vec3 pl = ro + rd * tl;
-  if (length(pl.xy - DXY) > LIPR + 10.0) return vec4(0.0);
+  if (length(pl.xy - DRUM_C) > LIPR + 10.0) return vec4(0.0);
   vec2 h = marchDrum(ro, rd, tl, pix);
   vec3 p = ro + rd * h.x;
   float fp = max(pix * h.x, 0.05);
@@ -885,8 +1238,10 @@ ${
     if (tIn < tHit) {
       float L = tHit - tIn;
       float T = exp(-L / 190.0);
-      // wash water is cloudy with detergent: a pale blue-gray, lighter the more suds
-      vec3 water = (uDark > 0.5 ? vec3(0.05, 0.06, 0.07) : mix(vec3(0.42, 0.5, 0.56), vec3(0.62, 0.67, 0.7), uWater.w)) * (0.55 + 0.45 * uMisc.z + 0.3 * smoothstep(0.0, 0.5, uDoor));
+      // wash water is cloudy with detergent: a pale blue-gray, lighter the more suds; behind the shut door as dark as
+      // the well round it (behindDoor's, twice over: the drum is drawn lighter, to keep the load in view)
+      float bd = behindDoor();
+      vec3 water = (uDark > 0.5 ? vec3(0.05, 0.06, 0.07) : mix(vec3(0.42, 0.5, 0.56), vec3(0.62, 0.67, 0.7), uWater.w)) * (0.85 * bd * bd + 0.45 * uMisc.z);
       col = col * T + water * (1.0 - T);
       if (tSurf < tHit) {
         vec3 w = ro + rd * tSurf;
@@ -916,11 +1271,30 @@ ${
     vec3 steam = drumLight(pl, vec3(0.0, 0.0, 1.0), rd, vec3(0.85), 1.0, 0.0, 1.0) * 1.1 + vec3(0.06);
     col = mix(col, steam, fog * (0.6 + 0.4 * vnoise3(vec3(pl.xy * 0.01, uTime * 0.3))));
   }
-  float edge = smoothstep(LIPR + 10.0, LIPR - 2.0, length(pl.xy - DXY));
+  float edge = smoothstep(LIPR + 10.0, LIPR - 2.0, length(pl.xy - DRUM_C));
   return vec4(tonemap(col) * edge, edge);
 }
 
 // ---- the door's picture -----------------------------------------------------------------------------------
+/**
+ * What the door's glass at p reflects in direction r: the room, or, with the door open, looking back at the
+ * machine, its front: the panel in its paint, the well a little shaded, ${W ? "the gasket's blue" : 'the lip'} and inside it the
+ * dark drum. Seen edge on, the open door's bowl mostly reflects these (GE's pictures of the doors open).
+ */
+vec3 doorRefl(vec3 p, vec3 r) {
+  vec3 env = envRad(r, 0.04);
+  if (r.z > -0.02 || uDoor < 0.2) return env;
+  vec3 h = p + r * ((frontZ(p.xy) - p.z) / r.z);
+  if (abs(h.x) > HW || h.y < YB || h.y > YW) return env;
+  float d = length(h.xy - DXY);
+  vec3 e = irradiance(vec3(0.0, 0.0, 1.0), 1.0, 1.0) / 3.14159;
+  vec3 c = uPaint * e;
+  if (d < WELLR) c *= WELL_TINT * mix(0.55, 0.9, smoothstep(LIPR, WELLR, d));
+  ${W ? 'if (abs(d - GASKR) < 22.0) c = vec3(0.16, 0.3, 0.55) * e;' : 'if (d < LIPR + 12.0) c = vec3(0.3, 0.3, 0.31) * e;'}
+  if (d < LIPR - 4.0) c = vec3(0.05, 0.05, 0.055) * e;
+  return mix(env, c, smoothstep(0.2, 0.6, uDoor));
+}
+
 vec3 shadeDoorSolid(vec3 p, vec3 q, vec3 n, vec3 rd, float m) {
   setKey(p);
   float sh = gKeyAtt > 0.001 ? softShadow(p + n * 2.0, gKeyDir, 8.0) : 0.0;
@@ -930,9 +1304,37 @@ vec3 shadeDoorSolid(vec3 p, vec3 q, vec3 n, vec3 rd, float m) {
   float metal = 1.0;
   if (m == M_DARK) {
     // the shell; the dryer's face round the bowl, under its smoked cover, a shade lighter (it reads as the glass does)
-    alb = ${W ? 'vec3(0.075, 0.077, 0.082)' : 'rho < DOME_R ? vec3(0.1, 0.102, 0.108) : vec3(0.075, 0.077, 0.082)'};
+    alb = ${W ? 'vec3(0.075, 0.077, 0.082)' : 'rho < DOME_R && q.z > DOME_RIMZ - 20.0 ? vec3(0.1, 0.102, 0.108) : vec3(0.075, 0.077, 0.082)'};
     rough = 0.42;
     metal = 0.0;
+    // behind (GE's pictures of the doors open): the seams either end of the latch's panel, on the free edge
+    float seam = min(abs(q.y - ${W ? '64.0' : '88.0'}), abs(q.y + ${W ? '92.0' : '113.0'}));
+    if (SIDE * q.x > 150.0 && rho > PLUG_R - 3.0 && q.z < RING_BZ + 2.0) alb *= mix(0.12, 1.0, smoothstep(0.5, 1.3, seam));
+${
+  W
+    ? `    // the vent's slots across the top of the liner's middle
+    float va = atan(q.x, q.y);
+    if (abs(va) < 0.56 && q.z < SHELL_Z + 2.0) {
+      float u = (fract(va * rho / 9.0) - 0.5) * 9.0;
+      float slot = sdRect(vec2(u, rho - 283.0), vec2(1.7, 10.5), 1.7);
+      alb *= mix(0.1, 1.0, smoothstep(-0.4, 0.4, slot));
+    }`
+    : `    // the screws round the edge of the liner's middle: dark heads, a lighter rim
+    if (q.z < SHELL_Z + 2.0) {
+      vec2 sc[7];
+      sc[0] = vec2(-290.0, 68.0); sc[1] = vec2(-290.0, 11.0); sc[2] = vec2(-290.0, -92.0);
+      sc[3] = vec2(-240.0, -170.0); sc[4] = vec2(-160.0, -240.0); sc[5] = vec2(-60.0, -285.0); sc[6] = vec2(60.0, -285.0);
+      float sd = 1e5;
+      for (int i = 0; i < 7; i++) sd = min(sd, length(q.xy - sc[i]));
+      alb = mix(alb, vec3(0.03), smoothstep(3.0, 2.2, sd));
+      alb = mix(alb, vec3(0.16, 0.162, 0.17), smoothstep(0.6, 0.0, abs(sd - 3.4)));
+    }`
+}
+  } else if (m == M_STEEL) {
+    // satin steel: the washer's latch hook and its plate, the dryer's catch
+    alb = vec3(0.72, 0.73, 0.75);
+    rough = 0.3;
+    metal = 1.0;
   } else if (m == M_RIM) {
     // the dryer's rim: dark gunmetal, glossy, so it takes the room's light at its sides
     alb = vec3(0.2, 0.205, 0.215);
@@ -972,7 +1374,7 @@ ${
     metal = mix(metal, 1.0, bead);
     rough = mix(rough, 0.08, bead);
   }
-  return lit(p, n, rd, alb, rough, metal, 1.0, sh);
+  return lit(p, n, rd, alb, rough, metal, 1.0, sh, 1.0);
 }
 
 vec4 renderDoor(vec3 ro, vec3 rd, float pix) {
@@ -980,7 +1382,7 @@ vec4 renderDoor(vec3 ro, vec3 rd, float pix) {
   vec3 lo = doorLocal(ro);
   vec3 ld = doorDir(rd);
   // the door's box, in its own frame: skip to it, or out if the ray misses it
-  vec3 bmin = vec3(-RIM_R - 80.0, -RIM_R - 8.0, BOWL_Z - 6.0);
+  vec3 bmin = vec3(-RIM_R - 80.0, -RIM_R - 8.0, BOWL_Z - BOWL_T - 6.0);
   vec3 bmax = vec3(RIM_R + 80.0, RIM_R + 8.0, DOME_Z + 6.0);
   vec3 inv = 1.0 / ld;
   vec3 b0 = (bmin - lo) * inv;
@@ -1024,16 +1426,18 @@ vec4 renderDoor(vec3 ro, vec3 rd, float pix) {
       setKey(p);
       float nv = max(dot(nw, -rd), 0.0);
       float fr = 0.04 + 0.96 * pow(1.0 - nv, 5.0);
-      vec3 refl = envRad(reflect(rd, nw), 0.04) + keySpec(nw, -rd, 0.05, vec3(0.04)) * keyCol();
-      // the smoked bowl's walls, seen edge on, hardly show (GE's pictures): damp them
-      acc += trans * fr * refl * (q.z > BOWL_MZ + 4.0 ? 1.0 : 0.35);
-      // the washer's cover is clear, the dryer's smoked; both bowls smoked, dark with the drum dark behind
-      // them (GE's pictures) but the load plain to see through them (a third of the light, a quarter the dryer's)
-      float tint = q.z > BOWL_MZ + 4.0 ? ${W ? '0.94' : '0.82'} : ${W ? '0.7' : '0.68'};
+      vec3 refl = doorRefl(p, reflect(rd, nw)) + keySpec(nw, -rd, 0.05, vec3(0.04)) * keyCol();
+      // the bowl's walls, seen edge on through the shut door, hardly show (GE's front pictures): damp them; with
+      // the door open their edges catch the room's light, as in GE's pictures of the doors open
+      acc += trans * fr * refl * (q.z > GLASS_Z ? 1.0 : mix(0.35, 1.0, smoothstep(0.2, 1.0, uDoor)));
+      // the washer's glass is clear, the dryer's smoked (GE's pictures of the doors open); through the shut door
+      // the drum looks dark because little of the room's light gets into it (drumRoom)
+      float tint = q.z > GLASS_Z ? ${W ? '0.94' : '0.82'} : ${W ? '0.93' : '0.8'};
       trans *= (1.0 - fr) * tint;
       glassHits += 1.0;
-      // step through the thin glass
-      t += 6.0;
+      // step through the thin glass: further the more nearly edge on the ray meets it, or it counts the same glass
+      // again on its way through
+      t += clamp(5.5 / max(abs(dot(ld, nq)), 0.08), 6.0, 60.0);
       if (glassHits > 3.5) break;
       continue;
     }
@@ -1162,11 +1566,13 @@ export interface SceneState {
   /** The door's angle, degrees (0 shut). */
   door: number;
   drum?: DrumState;
+  /** The paint (white if not given). */
+  finish?: Finish;
 }
 
 export type Layer = 'backdrop' | 'body' | 'door' | 'drum' | 'trace' | 'mask';
 
-const UNIFORMS = ['uDark', 'uLayer', 'uDoor', 'uAng', 'uWater', 'uMisc', 'uTime', 'uN', 'uG', 'uQ', 'uR', 'uC'] as const;
+const UNIFORMS = ['uDark', 'uLayer', 'uDoor', 'uPaint', 'uGloss', 'uDrawer', 'uAng', 'uWater', 'uMisc', 'uTime', 'uN', 'uG', 'uQ', 'uR', 'uC'] as const;
 const scenes: Partial<Record<Kind, GlScene<(typeof UNIFORMS)[number]>>> = {};
 const sceneFor = (kind: Kind) => (scenes[kind] ??= new GlScene(`ge-${kind}`, () => frag(kind), UNIFORMS));
 
@@ -1210,6 +1616,11 @@ export function drawScene(
       gl.uniform1f(u.uDark, st.dark ? 1 : 0);
       gl.uniform1f(u.uLayer, LAYER[layer]);
       gl.uniform1f(u.uDoor, (st.door * Math.PI) / 180);
+      const fin = st.finish ?? FINISHES.white;
+      gl.uniform3f(u.uPaint, fin.paint[0], fin.paint[1], fin.paint[2]);
+      gl.uniform1f(u.uGloss, fin.gloss);
+      const dr = fin.drawer;
+      gl.uniform4f(u.uDrawer, dr?.[0] ?? 0, dr?.[1] ?? 0, dr?.[2] ?? 0, dr ? 1 : 0);
       const d = st.drum;
       gl.uniform1f(u.uAng, d?.angle ?? 0);
       gl.uniform4f(u.uWater, d?.water ?? -1000, d?.slope ?? 0, d?.waves ?? 0, d?.suds ?? 0);
