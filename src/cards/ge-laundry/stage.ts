@@ -1,7 +1,7 @@
 import { project } from '../../shared/space';
 import { FINISHES, type Finish } from './finish';
 import { drawScene, glAvailable, type DrumState, type Layer } from './gl';
-import { DOOR, STAGE_CAMS, VB, type Kind } from './model';
+import { CAB, DOOR, STAGE_CAMS, VB, frontZ, type Kind, type V3 } from './model';
 import { drive, drumDisc, type Drive } from './motion';
 import type { LaundryState } from './state';
 import { Tumbler } from './tumble';
@@ -23,10 +23,13 @@ type Region = { x: number; y: number; w: number; h: number };
  * cabinet into `canvas.ge-body`, the door into `canvas.ge-door`. The room,
  * the cabinet and the door hold still, so each is drawn once (the cabinet
  * and the door supersampled) and again only when the size, the theme or the
- * door's angle changes; while the door swings it's drawn coarsely each frame,
- * then properly where it stops. The drum is drawn every frame while anything
- * in it moves, over just the door opening, at as fine a resolution as this
- * device keeps up with; still, it's drawn once, finely.
+ * door's angle changes. The door's angle changes all three: open, it lets the
+ * room's light into the well round the opening, and its shadow falls on the
+ * cabinet's front, the wall and the floor. While it swings, it and the front
+ * are drawn coarsely each frame, then properly where it stops. The drum is
+ * drawn every frame while anything in it moves, over just the door opening,
+ * at as fine a resolution as this device keeps up with; still, it's drawn
+ * once, finely.
  *
  * The clothes are simulated here (tumble.ts), driven by motion.ts.
  */
@@ -49,6 +52,7 @@ export class LaundryStage {
   /** Seconds since the drum or the clothes last moved. */
   private stillFor = 0;
   private drumRegion?: Region;
+  private frontRegion?: Region;
 
   constructor(
     private root: ParentNode,
@@ -139,26 +143,34 @@ export class LaundryStage {
     return Math.max(0.5, Math.min(3, (w * dpr) / VB[0]));
   }
 
-  /** The drum's opening on the stage (stage units), from its lip's circle. */
+  /** The drum's opening on the stage (stage units), from its lip's circle, 2 units to spare. */
   private region(): Region {
     if (this.drumRegion) return this.drumRegion;
-    const cam = STAGE_CAMS[this.kind];
     const c = drumDisc(this.kind);
-    let x0 = Infinity;
-    let y0 = Infinity;
-    let x1 = -Infinity;
-    let y1 = -Infinity;
+    const rim: V3[] = [];
     for (let i = 0; i < 32; i++) {
       const a = (i / 32) * Math.PI * 2;
-      const [x, y] = project(cam, [c.x + c.r * Math.cos(a), c.y + c.r * Math.sin(a), c.z]);
-      x0 = Math.min(x0, x);
-      y0 = Math.min(y0, y);
-      x1 = Math.max(x1, x);
-      y1 = Math.max(y1, y);
+      rim.push([c.x + c.r * Math.cos(a), c.y + c.r * Math.sin(a), c.z]);
     }
-    const m = 2;
-    this.drumRegion = { x: Math.floor(x0 - m), y: Math.floor(y0 - m), w: Math.ceil(x1 - x0 + 2 * m), h: Math.ceil(y1 - y0 + 2 * m) };
-    return this.drumRegion;
+    return (this.drumRegion = this.around(rim, 2));
+  }
+
+  /** The front panel on the stage (stage units), just inside its edges: the door well and where the door's shadow falls. */
+  private front(): Region {
+    if (this.frontRegion) return this.frontRegion;
+    const [x, y0, y1] = [CAB.hw - CAB.taper - 6, CAB.bottom + 8, CAB.waist - 6];
+    const at = (px: number, py: number): V3 => [px, py, frontZ(this.kind, px, py)];
+    return (this.frontRegion = this.around([at(-x, y0), at(x, y0), at(-x, y1), at(x, y1)], 0));
+  }
+
+  /** The stage area (in whole stage units) round some points of the model, `m` units to spare. */
+  private around(pts: V3[], m: number): Region {
+    const at = pts.map((p) => project(STAGE_CAMS[this.kind], p));
+    const xs = at.map((p) => p[0]);
+    const ys = at.map((p) => p[1]);
+    const x = Math.floor(Math.min(...xs) - m);
+    const y = Math.floor(Math.min(...ys) - m);
+    return { x, y, w: Math.ceil(Math.max(...xs) - Math.min(...xs) + 2 * m), h: Math.ceil(Math.max(...ys) - Math.min(...ys) + 2 * m) };
   }
 
   private drumState(now: number): DrumState | undefined {
@@ -210,24 +222,36 @@ export class LaundryStage {
       return true;
     };
     const ss = this.slow ? Math.min(1, 1.6 / d) : Math.min(2, Math.sqrt(2.4e6 / (W * H)));
-    // the room: soft, a fraction of the resolution is plenty
     const key = `${W}|${this.dark}`;
-    if (key !== this.keys.back && draw('backdrop', cv.back, stage, d * 0.6, full)) this.keys.back = key;
-    if (key !== this.keys.body) {
-      const t0 = performance.now();
-      if (draw('body', cv.body, stage, d * ss, full)) this.keys.body = key;
-      if (performance.now() - t0 > 400) this.slow = true;
-    }
-    // the door: coarse while it swings, finely where it stops
     const swinging = Math.abs(this.door - this.doorTo) > 0.05;
     const doorKey = `${key}|${this.door.toFixed(1)}`;
+    // the room, with the door's shadow in it: soft, a fraction of the resolution is plenty (where drawing is slow,
+    // not till the door stops)
+    const wait = swinging && moving && this.slow && this.keys.back.startsWith(`${key}|`);
+    if (doorKey !== this.keys.back && !wait && draw('backdrop', cv.back, stage, d * 0.6, full)) this.keys.back = doorKey;
+    // a canvas's pixels a part of the stage covers, and that part to the pixel
+    const snap = (r: Region): [Region, Region] => {
+      const to = { x: Math.round(r.x * d), y: Math.round(r.y * d), w: Math.round(r.w * d), h: Math.round(r.h * d) };
+      return [to, { x: to.x / d, y: to.y / d, w: to.w / d, h: to.h / d }];
+    };
+    // the cabinet: while the door swings only its front, coarsely, as the light gets into the well and the door's
+    // shadow moves; all of it where it stops
+    if (doorKey !== this.keys.body) {
+      if (swinging && moving && this.keys.body.startsWith(`${key}|`)) {
+        const [to, part] = snap(this.front());
+        if (draw('body', cv.body, part, d * 0.45, to)) this.keys.body = `${key}|swinging`;
+      } else {
+        const t0 = performance.now();
+        if (draw('body', cv.body, stage, d * ss, full)) this.keys.body = doorKey;
+        if (performance.now() - t0 > 400) this.slow = true;
+      }
+    }
+    // the door: coarse while it swings, finely where it stops
     if (doorKey !== this.keys.door) {
       if (draw('door', cv.door, stage, swinging && moving ? d * 0.45 : d * ss, full)) this.keys.door = swinging ? '' : doorKey;
     }
     // the drum: every frame while it moves, over the opening only
-    const r = this.region();
-    const dest = { x: Math.round(r.x * d), y: Math.round(r.y * d), w: Math.round(r.w * d), h: Math.round(r.h * d) };
-    const region = { x: dest.x / d, y: dest.y / d, w: dest.w / d, h: dest.h / d };
+    const [dest, region] = snap(this.region());
     const animating = moving && this.busy;
     if (!this.drumDensity) this.drumDensity = Math.min(d, 2.2);
     const drumKey = `${key}|${this.door.toFixed(1)}`;

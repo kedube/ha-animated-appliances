@@ -140,22 +140,22 @@ export function consolePoint(kind: Kind, x: number, y: number, out = 0): V3 {
 /**
  * The door: a chrome ring (the dryer's inside a dark rim), a domed glass cover
  * over the rest, under it a black band and (the washer's) the UltraFresh vent
- * ring, its slots round the top, and inside, the glass bowl: a tube `bowlR` by
- * `bowlRy` about a middle `bowlY` above the door's, from its mouth at
- * `bowlMouthZ` back into the drum to `bowlZ` at that middle, its end tilted so
- * that it's `bowlTilt` shallower at the top and deeper at the bottom (the
- * washer's clear, about as wide as the window; the dryer's a smoked cup,
- * smaller and set high, flaring at its mouth out to the window's lip). From
- * behind, a dark gray liner, its latch on the free edge (the CAD, matched to
- * GE's pictures of the doors open and shut). Hinged on the washer's left
- * and the dryer's right, about a vertical axis at (hingeX, hingeZ); it opens
- * to `open` degrees. The hinge is hidden, so its axis and the angles are
- * fitted to GE's pictures of the doors open (the chrome ring's outline, row
- * by row, through the cameras fitted to those pictures: within 4 mm rms on
- * the washer and 5 on the dryer); on both it lies about 35 mm in front of
- * the ring's face. The radii are measured on GE's front pictures (each band's edges at
- * the top, bottom and sides agree within 1 mm about one centre); the depths
- * are the CAD's.
+ * ring, its slots round the top, and inside, the glass bowl, clear on both: a
+ * tube `bowlR` by `bowlRy` about a middle `bowlY` above the door's, from its
+ * mouth at `bowlMouthZ` back into the drum to `bowlZ` at that middle, its end
+ * shallower at the top and up to `bowlTilt` deeper at the bottom (the
+ * washer's in an S, WASHER_DOOR; the dryer's slanted, with a dark open-ended
+ * cup inside it, DRYER_DOOR). From behind, a dark gray liner, its latch on the
+ * free edge. Hinged on the washer's left and the dryer's right, about a
+ * vertical axis at (hingeX, hingeZ); it opens to `open` degrees. The hinge is
+ * hidden, so its axis and the angles are fitted to GE's pictures of the doors
+ * open (the edges of the ring, the liner, the shell and the bowl, through
+ * cameras fitted to those pictures). That stands the washer's open door 59½ in
+ * deep and the dryer's 58½, where the spec sheets say 54½. The radii are
+ * measured on GE's front pictures (each band's edges at the top, bottom and
+ * sides agree within 1 mm about one centre); the depths are the CAD's, the
+ * backs of the doors, their bowls and the washer's ring and cover from the
+ * pictures open.
  */
 export interface DoorSpec {
   x: number;
@@ -187,21 +187,11 @@ export interface DoorSpec {
   bowlY: number;
   bowlZ: number;
   bowlTilt: number;
-  /** The shell behind: back to here. */
+  /** The liner behind: back to about here (its middle's flat face on the dryer; the hump's crest on the washer). */
   shellZ: number;
   /**
-   * The liner (the shell seen from behind, with the door open): its middle stands back to `shellZ` out to
-   * `plugR`, then it steps to `stepZ` out to `stepR`, then to the ring's back at the edge (the CAD).
-   */
-  plugR: number;
-  stepR: number;
-  stepZ: number;
-  /** The opening through it, round the bowl: a circle `linerR` about `linerY` above the door's middle. */
-  linerR: number;
-  linerY: number;
-  /**
-   * The dryer's glass lip: its cup flares forward from the mouth to a circle `lipR` about `lipY`, at `lipZ`,
-   * where the dark face round the window takes over (0 on the washer, whose tube is as wide as its window).
+   * The dryer's window: its cup flares forward to a circle `lipR` about `lipY`, at `lipZ`, where the dark
+   * face round it takes over (0 on the washer, whose bowl's mouth is its window). GE's front picture.
    */
   lipR: number;
   lipY: number;
@@ -220,34 +210,29 @@ export const DOOR: Record<Kind, DoorSpec> = {
     rimR: 326.3,
     ringR: 326.3,
     ringW: 12.3,
-    ringZ: 109,
-    ringBackZ: 75.9,
+    ringZ: 107,
+    ringBackZ: 88,
     domeR: 314,
     domeRimZ: 93.7,
-    domeZ: 139.7,
+    domeZ: 135,
     ventR: 264,
     ventOuter: 291,
     ventArc: 93,
     slots: 180,
-    bowlMouthZ: 52.1,
-    bowlR: 272,
-    bowlRy: 272,
-    bowlY: 0,
-    bowlZ: -10,
-    bowlTilt: 10,
+    bowlMouthZ: 62,
+    bowlR: 205,
+    bowlRy: 205,
+    bowlY: 8,
+    bowlZ: -15.5,
+    bowlTilt: 37,
     shellZ: 52,
-    plugR: 300,
-    stepR: 313,
-    stepZ: 63.3,
-    linerR: 258,
-    linerY: 0,
     lipR: 0,
     lipY: 0,
     lipZ: 0,
-    hingeX: -313,
-    hingeZ: 144,
+    hingeX: -335.9,
+    hingeZ: 134.6,
     side: 1,
-    open: 93.5,
+    open: 92,
   },
   dryer: {
     x: -0.9,
@@ -255,8 +240,8 @@ export const DOOR: Record<Kind, DoorSpec> = {
     rimR: 327.4,
     ringR: 314.5,
     ringW: 6,
-    ringZ: 80,
-    ringBackZ: 49.3,
+    ringZ: 81,
+    ringBackZ: 66,
     domeR: 308.6,
     domeRimZ: 64,
     domeZ: 100.6,
@@ -264,27 +249,136 @@ export const DOOR: Record<Kind, DoorSpec> = {
     ventOuter: 0,
     ventArc: 0,
     slots: 0,
-    bowlMouthZ: 22.9,
-    bowlR: 203,
-    bowlRy: 185,
-    bowlY: 44,
-    bowlZ: -4,
-    bowlTilt: 6,
-    shellZ: 22.8,
-    plugR: 299,
-    stepR: 310,
-    stepZ: 33,
-    linerR: 241,
-    linerY: 11,
-    lipR: 226,
-    lipY: 8,
+    bowlMouthZ: 29,
+    bowlR: 226.7,
+    bowlRy: 241.4,
+    bowlY: 12.7,
+    bowlZ: -26.4,
+    bowlTilt: 33,
+    shellZ: 27,
+    lipR: 218.2,
+    lipY: 12.8,
     lipZ: 43,
-    hingeX: 289,
-    hingeZ: 115,
+    hingeX: 330,
+    hingeZ: 118,
     side: -1,
-    open: 99.3,
+    open: 96.3,
   },
 };
+
+/**
+ * The rest of the dryer's door, from behind. Its liner's flat middle (`plugR`,
+ * centred `plugY` above the door's) slopes out to a seam (`stepR`, `stepZ`,
+ * centred `seamY`). From there a dark matte shell stands `neckR` round up to
+ * `neckZ`, then (the corner hollowed, `hollow`) flares straight out to
+ * (`shellR`, `shellZ`), where the rim begins: a chrome bevel facing back, from
+ * there out to the door's edge at `bevelZ`, then the gunmetal wall round the
+ * edge up to `frontZ`.
+ *
+ * The liner is flat, but the door's face (the cover, the ring, the rim and the
+ * shell's edge) is bent as the front panel is, `bend` times as much: 11 mm
+ * further back at the top than in the middle, 3 at the bottom. The depths are
+ * the middle's. The CAD's ring is flat, but GE's picture of the door open
+ * can't be fitted with a flat one (a face leaning back a little, with the
+ * liner set 2 degrees to it, fits as well as this).
+ *
+ * Inside the glass bowl is a cup of the same dark plastic, open at the back:
+ * the window is looked through it, and it hides the lip and the lint filter.
+ * Its opening, at `z` (deeper by `tilt` a mm down), is a rounded box `rx` either
+ * side, `up` above and `down` below `y` (a superellipse of power `n`); it widens
+ * by `taper` to `mouthZ`, then flares out to the window's edge (DoorSpec.lipR).
+ *
+ * The liner, the shell, the rim and the bowl are from GE's picture of the door
+ * open: their edges traced, and the camera, the door's pose and these radii and
+ * depths fitted to them and to the cabinet together (the liner's edge 0.6 px
+ * rms, its seam 2.6, the rim's and the shell's 3 to 5, the bowl's 3; 2.9 px
+ * is 1 mm). The cup's opening is from GE's front picture.
+ */
+export const DRYER_DOOR = {
+  plugR: 271,
+  plugY: 6,
+  stepR: 289,
+  stepZ: 36.8,
+  seamY: -1,
+  neckR: 291,
+  neckZ: 53,
+  hollow: 8,
+  shellR: 323.6,
+  shellZ: 66,
+  bevelZ: 71.2,
+  frontZ: 79.7,
+  bend: 0.6,
+  cup: { y: 31, rx: 188.6, up: 196, down: 152.5, n: 2.25, z: -6, tilt: 0.06, mouthZ: 31, taper: 8 },
+  /**
+   * The bowl is shallower below its middle (DoorSpec.bowlY) than above it:
+   * `down`, against DoorSpec.bowlRy; its outline, like the cup's, is a
+   * superellipse (`n`), narrowing by `draft` a mm toward its end, whose corner
+   * is rounded (`corner`). All to the middle of the glass, which is 5 mm thick.
+   */
+  bowl: { down: 174.9, n: 2.16, draft: 0.15, corner: 14 },
+  /** The screws round the liner's middle. */
+  screws: [
+    [-105, 245],
+    [-220, 148],
+    [-245, 76],
+    [-256, 17],
+    [-246, -92],
+    [-192, -155],
+    [-80, -230],
+    [100, -224],
+  ],
+} as const;
+
+/**
+ * The rest of the washer's door, from behind (GE's picture of the door open,
+ * its edges read through the camera and the door's pose fitted to it). Depths
+ * are in the flat door; the whole of it is then curved back by `bend` (the
+ * three powers of the height above its middle over 300 mm): 8 mm at the top,
+ * 5 forward at the bottom.
+ *
+ * The chrome ring slopes in from the door's edge, at `edgeZ`, to `frontR` at
+ * its front. The dark liner starts at its back edge and rises (toward the
+ * drum) in a broad hump to the bowl's mouth, a circle `mouthR` about `mouthY`:
+ * `hump` is its profile, its depth at each radius `r` at the top and at the
+ * bottom, where it's 23 mm lower. On the free edge it's built out into the
+ * latch's housing: a wall `wallR` round, standing back to `wallZ`, fading into
+ * the hump between the heights `top` and `bottom`; behind it a shelf, `shelfR`
+ * round, and the hump's edge. Two lugs, flush with the wall, stand back to
+ * `lugZ` either side of the latch. `seams` are the ends of the edge's separate
+ * section there.
+ *
+ * The bowl is clear, a round cup flaring at its mouth (by `flare` over a depth
+ * of about `flareZ`) and narrowing by `draft`, its end an S from a shallow top
+ * to a deep bottom: DoorSpec.bowlZ in the middle, falling by `fall` a mm (level
+ * above `level`), and shallower by `rise` across `riseY`. `bowlR` is its outer
+ * face. Through its side the door's dark inside shows, above the height
+ * `mirror` gives for a depth (a parabola's three terms).
+ */
+export const WASHER_DOOR = {
+  bend: [0.57, 1.54, 6.21],
+  ring: { edgeZ: 96, frontR: 314.8 },
+  hump: { r: [222, 250, 273, 302, 325], top: [41, 49.5, 67, 80.5, 88], bottom: [64.5, 73.5, 81.5, 83.5, 88] },
+  mouthR: 214,
+  mouthY: 4,
+  wallR: 300,
+  wallZ: 58,
+  top: [95, 270],
+  bottom: [-105, -165],
+  shelfR: 262,
+  shelfZ: 47.5,
+  lugs: [26.4, -39.5],
+  lugH: 10.6,
+  lugR: 290,
+  lugZ: 45.3,
+  seams: [77.7, -89.6],
+  bowl: { baseZ: 51, baseTilt: -0.046, flare: 12, flareZ: 14, draft: 0.1, fall: [0.2, 0.21], level: 120, rise: 18.5, riseY: [-5, 122], corner: 16, t: 6, mirror: [-72.5, 1.15, 0.0075] },
+  /**
+   * The latch on the housing: a steel plate of two layers lying on the shelf between the lugs (`y0` to `y1`), a
+   * domed screw at each end, and the hook standing back from it, flat on top, to a tip at `tipZ`, its lower edge
+   * cut away from `cutZ` on.
+   */
+  latch: { x: 290, w: 19, y0: -31.2, y1: 17.8, z0: 51.9, z1: 57, screws: [13.1, -24.7], screwR: 5.2, hookW: 12, hookY0: -12.5, hookY1: 0, cutZ: 37.2, tipZ: 25.5 },
+} as const;
 
 /**
  * Behind the door: the white door well narrowing from the panel (its rim
@@ -335,19 +429,88 @@ export const DRYER_OPENING = {
 } as const;
 
 /**
- * The washer's latch panel right of the opening and its vent slot above it;
- * the dryer's strike panel on the left and its door switch above. From the
- * pictures of the doors open.
+ * The washer's vent slot over its opening; the dryer's door switch above. From
+ * the pictures of the doors open.
  */
 export const WELL_PARTS = {
-  latch: { x0: 238, x1: 276, y0: 410, y1: 660, r: 18 },
   vent: { r0: 250, r1: 288, arc: 36 },
-  strike: { x0: -318, x1: -262, y0: 402, y1: 668, r: 26 },
   plunger: { w: 26, h: 16 },
   /** The washer's access door, bottom right, and the warranty badge (GE's front picture). */
   access: { x0: 37.9, x1: 168.9, y0: 7.6, y1: 93.3 },
   badge: { x0: 268.3, x1: 308.8, y0: 796.4, y1: 838.8 },
 } as const;
+
+/**
+ * The washer's latch panel, right of the opening: a cover let into the well's
+ * wall, a fine seam round it (GE's picture of the door open; mm from the
+ * door's middle). Its outer edge is an arc of radius `r` about `cy`; its ends
+ * slope up and down `slope` degrees from its inner edge, `end` mm off the
+ * middle along their square; its inner edge, at `x` at the height `bowY`, bows
+ * in by `bow` mm 100 mm above and below that. On it are a screw near each end and, in its middle, a raised
+ * plate with two screws and the black slot the door's hook goes into.
+ */
+export const WASHER_STRIKE = {
+  cy: 4.5,
+  r: 314.8,
+  slope: 18,
+  end: 52.6,
+  x: 242.7,
+  bowY: 12,
+  bow: 4.2,
+  corner: 19,
+  inner: 10,
+  recess: 2,
+  lip: 2,
+  seam: 0.5,
+  screws: [
+    [277.5, 103],
+    [275.5, -101],
+  ],
+  plate: { x: 279.6, y: 0.6, w: 33, h: 91.5, r: 4, out: 2.5 },
+  plateScrews: { x: 279.6, y: [31.8, -29.6] },
+  slot: { x: 280, y: 0.9, w: 29, h: 23.6, r: 4.5 },
+} as const;
+
+/**
+ * The dryer's latch panel, left of the opening: a cover let into the well's
+ * wall and following it, a fine seam round it (GE's picture of the door open,
+ * through a camera fitted to its console, its cabinet and the open door's
+ * edge, 3 px rms, 1.2 mm; mm from the door's middle). Its outer edge runs
+ * along the rim, an arc of radius `r` about `cy` above the middle; its ends
+ * lie on the radii `half` degrees above and below level; its inner edge is
+ * upright at `x`. `corner` rounds the outer corners, `inner` the inner ones.
+ * Fitted to 130 points along the seam (0.5 mm rms), but for `x`: GE's is at
+ * −246.6, and 2 mm further out here, to leave a strip of white between it and
+ * the gray lip, whose edge GE's has a few mm further in than this model's.
+ * It lies `recess` mm under the wall, in a bevel `lip` wide, wider (`foot`)
+ * round its bottom end. On it are two screws and, between them, the strike
+ * the door's catch closes on.
+ */
+export const DRYER_STRIKE = {
+  cy: 4.2,
+  r: 314,
+  half: 27.3,
+  x: -248.6,
+  corner: 15,
+  inner: 11,
+  recess: 2.5,
+  lip: 2.5,
+  foot: 8,
+  /** Half the seam's width. */
+  seam: 0.6,
+  screws: { x: -270.6, y: [21, -14.8], r: 6.4, head: 5.4 },
+  slot: { x: -262.5, y: 2.2, w: 14.2, h: 10.6 },
+} as const;
+
+/**
+ * The dryer's catch, on the slope round the edge of the door's liner: a small
+ * steel latch let into it (`y`, `z`: its middle; `w` long up the slope), and in
+ * front of it two covers flush with the slope, from `coverZ` to the seam and
+ * `inner` to `outer` mm above and below `coverY`. `seams` are the ends of the
+ * shell's section there. Heights from the door's middle, from GE's picture of
+ * the door open.
+ */
+export const DRYER_CATCH = { y: -6.5, z: 28.9, w: 7.5, h: 12, coverY: -7.5, coverZ: 30.7, inner: 34.6, outer: 58.7, seams: [99, -113] } as const;
 
 // ---- the room and the cameras ----------------------------------------------------------------------
 

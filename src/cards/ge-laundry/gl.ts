@@ -2,17 +2,17 @@ import { CAMERA_GLSL, GlScene, type Region } from '../../shared/gl-scene';
 import { f, type Camera } from '../../shared/space';
 import { NOISE_GLSL, SDF_GLSL } from '../../shared/room-glsl';
 import { FINISHES, type Finish } from './finish';
-import { CAB, CONSOLE, DOOR, DRYER_OPENING, FLOOR_Y, WALL_Z, WELL, WELL_PARTS, type Kind } from './model';
+import { CAB, CONSOLE, DOOR, DRYER_CATCH, DRYER_DOOR, DRYER_OPENING, DRYER_STRIKE, FLOOR_Y, WALL_Z, WASHER_DOOR, WASHER_STRIKE, WELL, WELL_PARTS, type Kind } from './model';
 
 /**
  * The scene, ray-marched on the GPU: a GE front-load washer or dryer standing
  * in a laundry room, drawn as layers the stage stacks (stage.ts):
  *
  *  - backdrop: the wall and the tiled floor, with the cabinet's shadow;
- *  - body: the cabinet, its console and the door well round the opening
- *    (on the dryer a gray lip, the lint filter's grille across its foot):
- *    everything that never moves. Through the opening it's clear, for the
- *    drum below to show;
+ *  - body: the cabinet, its console and the door well round the opening, the
+ *    latch panel in its wall (on the dryer a gray lip and the lint filter's
+ *    grille across its foot too): everything that never moves. Through the
+ *    opening it's clear, for the drum below to show;
  *  - drum: what's inside, drawn every frame while it turns: the washer's
  *    stainless drum, its three lifters carried in across the back as broad
  *    arms to a domed hub; the dryer's drum with its three slate gray baffles,
@@ -23,11 +23,12 @@ import { CAB, CONSOLE, DOOR, DRYER_OPENING, FLOOR_Y, WALL_Z, WELL, WELL_PARTS, t
  *  - door: the door, closed or swung open on its hinge, its chrome ring and
  *    shell opaque, its glass (the domed cover and the bowl behind it) only
  *    as opaque as its reflections and tint, so the drum shows through it.
- *    From behind, open: the dark liner, stepped back to where the bowl
- *    stands out of it (the washer's clear tube, the dryer's smoked cup,
- *    flared at its mouth), the latch (the washer's hook on a steel plate,
- *    the dryer's catch between two tabs), the seams, screws and vent slots;
- *    the glass reflects the machine's front, as it would standing open.
+ *    From behind, open: the dark liner (the washer's a hump, the dryer's flat
+ *    with sloping sides) and the clear bowl standing out of it (the washer's
+ *    ending in an S, the dryer's with a dark open cup inside), the latch (the
+ *    washer's hook on a steel plate, the dryer's catch between two covers),
+ *    the seams, screws and vent slots; the glass reflects the
+ *    machine's front, as it would standing open.
  *
  * What's printed or lit on the console and the door (the cycle names, the
  * knob's pointer, the display, the logos) is drawn over the picture
@@ -54,11 +55,13 @@ export const LIFTER: Record<Kind, { h: number; w: number }> = {
  */
 const RIB = { a: [-58, 300], b: [-91.3, 205], c: [1.9, -145], bend: 100 } as const;
 
+type V2 = readonly [number, number];
+const unit = (x: number, y: number): V2 => [x / Math.hypot(x, y), y / Math.hypot(x, y)];
+const v2 = (p: V2) => `vec2(${f(p[0])}, ${f(p[1])})`;
+
 /** The rib's centre line as GLSL constants: its ends, where the bend's arc leaves each straight, the arc's centre and radius. */
 function ribGlsl(): string {
-  type V2 = readonly [number, number];
   const [[ax, ay], [bx, by], [cx, cy]] = [RIB.a, RIB.b, RIB.c];
-  const unit = (x: number, y: number): V2 => [x / Math.hypot(x, y), y / Math.hypot(x, y)];
   const [ux, uy] = unit(bx - cx, by - cy); // up the lower straight
   const [vx, vy] = unit(ax - bx, ay - by); // up the upper one
   const t = RIB.bend * Math.tan(Math.acos(ux * vx + uy * vy) / 2);
@@ -66,7 +69,6 @@ function ribGlsl(): string {
   const t2: V2 = [bx + vx * t, by + vy * t];
   // the arc's centre, inside the turn (going up, it turns right)
   const o: V2 = [t1[0] + uy * RIB.bend, t1[1] - ux * RIB.bend];
-  const v2 = (p: V2) => `vec2(${f(p[0])}, ${f(p[1])})`;
   return `const vec2 RIB_A = ${v2(RIB.a)};
 const vec2 RIB_C = ${v2(RIB.c)};
 const vec2 RIB_T1 = ${v2(t1)};
@@ -87,6 +89,13 @@ function frag(kind: Kind): string {
   const DR = C.drawer;
   const WP = WELL_PARTS;
   const DO = DRYER_OPENING;
+  const ST = DRYER_STRIKE;
+  const CT = DRYER_CATCH;
+  const DD = DRYER_DOOR;
+  const WD = WASHER_DOOR;
+  const WS = WASHER_STRIKE;
+  // The slope round the dryer's liner, from its middle's edge to the seam: along it (out, forward).
+  const SL = unit(DD.stepR - DD.plugR, DD.stepZ - D.shellZ);
   const shift = W ? 0 : CAB.dryerShift;
   // The door well's rim, where the funnel meets the front panel.
   const rimZ = 88 + shift;
@@ -135,6 +144,7 @@ uniform vec4 uC[${MAX_GARMENTS}];
 #define M_LIP 18.0
 #define M_GLASS 20.0
 #define M_STEEL 21.0
+#define M_CUP 22.0
 #define M_DRUM 30.0
 #define M_BACK 31.0
 #define M_BAFFLE 32.0
@@ -307,7 +317,14 @@ float wellRadius(float z) {
 }
 ${
   W
-    ? ''
+    ? `/** How far q is outside the latch panel's outline (model.ts WASHER_STRIKE): the arc, its sloping ends, the bowed inner edge. */
+float strikeEdge(vec2 q) {
+  vec2 s = q - vec2(0.0, ${f(WS.cy)});
+  float ends = dot(vec2(q.x, abs(q.y)), vec2(${f(-Math.sin((WS.slope * Math.PI) / 180))}, ${f(Math.cos((WS.slope * Math.PI) / 180))})) - ${f(WS.end)};
+  float outer = rinter(length(s) - ${f(WS.r)}, ends, ${f(WS.corner)});
+  return rinter(outer, ${f(WS.x)} - ${f(WS.bow / 1e4)} * (q.y - ${f(WS.bowY)}) * (q.y - ${f(WS.bowY)}) - q.x, ${f(WS.inner)});
+}
+`
     : `// The dryer's opening (model.ts DRYER_OPENING): the white well's edge, two circles crossed, the lower one
 // (its foot) where the lint filter sits; the gray lip inside it; the opening cut off flat over the filter.
 const vec2 WELL_C = vec2(0.0, ${f(DO.well.cy)});
@@ -322,6 +339,12 @@ float wellEdge(vec2 q) {
 /** How far q is outside the opening. */
 float openEdge(vec2 q) {
   return smax(wellEdge(q) + LIP_W, ${f(DO.flat)} - q.y, 12.0);
+}
+/** How far q is outside the latch panel's outline (model.ts DRYER_STRIKE): the arc, its ends, the upright inner edge. */
+float strikeEdge(vec2 q) {
+  vec2 s = q - vec2(0.0, ${f(ST.cy)});
+  float ends = dot(vec2(s.x, abs(s.y)), vec2(${f(Math.sin((ST.half * Math.PI) / 180))}, ${f(Math.cos((ST.half * Math.PI) / 180))}));
+  return rinter(rinter(length(s) - ${f(ST.r)}, ends, ${f(ST.corner)}), s.x - ${f(ST.x)}, ${f(ST.inner)});
 }
 `
 }
@@ -357,16 +380,30 @@ ${
   W
     ? `  float wr = rho - wellRadius(p.z);
   float hollow = max(wr * 0.85, WELLZ - p.z);
+  // the latch panel let into the wall on the right, a shallow pocket with bevelled sides, and the raised plate on it
+  if (dq.x > ${f(WS.x - 20)}) {
+    float bevel = (strikeEdge(dq) - ${f(WS.lip)} * (1.0 - clamp(wr * 0.73 / ${f(WS.recess)}, 0.0, 1.0))) * 0.7;
+    float pocket = max(max(wr * 0.73 - ${f(WS.recess)}, WELLZ - p.z), bevel);
+    float plate = sdRect(dq - vec2(${f(WS.plate.x)}, ${f(WS.plate.y)}), vec2(${f(WS.plate.w / 2)}, ${f(WS.plate.h / 2)}), ${f(WS.plate.r)});
+    hollow = max(min(hollow, pocket), min(-plate * 0.7, wr * 0.73 - ${f(WS.recess - WS.plate.out)}));
+  }
   float hole = rho - LIPR;`
     : `  // the dryer's narrows from its round rim to the white well's edge, which isn't round: the gray lip and the
   // lint filter's grille lie flat inside it, and the opening is cut through them
   // (from the edge on the floor to the round funnel at the rim, and past the rim the funnel as it was)
   float wr = rho - wellRadius(p.z) + (1.0 - clamp((p.z - WELLZ) / (RIMZ - WELLZ), 0.0, 1.0)) * (wellEdge(dq) - rho + GASKR);
   float hollow = max(wr * 0.62, WELLZ - p.z);
+  // the latch panel let into the wall on the left: a shallow pocket, its sides bevelled, broadly round its bottom end
+  if (dq.x < ${f(ST.x + 20)}) {
+    float lip = mix(${f(ST.foot)}, ${f(ST.lip)}, smoothstep(-125.0, -70.0, dq.y));
+    float bevel = (strikeEdge(dq) - lip * (1.0 - clamp(wr * 0.62 / ${f(ST.recess)}, 0.0, 1.0))) * ${f(ST.recess)} / length(vec2(lip, ${f(ST.recess)}));
+    hollow = min(hollow, max(max(wr * 0.62 - ${f(ST.recess)}, WELLZ - p.z), bevel));
+  }
   float hole = openEdge(dq);`
 }
   res.x = smax(res.x, -hollow, 7.0);
-  res.x = max(res.x, -max(hole, p.z - WELLZ - 2.0));
+  // (cut from well in front of the floor: where the two cuts met, a coarse sample would take the gap for a surface)
+  res.x = max(res.x, -max(hole, p.z - WELLZ - 30.0));
   if (res.x < 0.5 && wr < 6.0 && p.y < YW) res.y = M_WELL;
 ${W ? '' : `  if (res.y == M_WELL && p.z < WELLZ + 1.0 && wellEdge(dq) < 0.5) res.y = M_LIP;
 `}  if (hole < 3.0 && p.z < WELLZ + 3.0) res.y = M_THROAT;
@@ -374,11 +411,6 @@ ${
   W
     ? `  // the blue gasket: a fat ring round the opening, its boot running back to the drum
   res = opU(res, vec2(length(vec2(rho - ${f(WL.gasketR - WL.gasketW / 2)}, p.z - WELLZ - 2.0)) - ${f(WL.gasketW / 2)}, M_GASKET));
-  // the latch panel right of the opening, raised off the well
-  vec2 lq = p.xy - vec2(${f((WP.latch.x0 + WP.latch.x1) / 2)}, ${f((WP.latch.y0 + WP.latch.y1) / 2)});
-  float latch = max(sdRect(lq, vec2(${f((WP.latch.x1 - WP.latch.x0) / 2)}, ${f((WP.latch.y1 - WP.latch.y0) / 2)}), ${f(WP.latch.r)}), p.z - 22.0);
-  latch = max(latch, WELLZ - p.z);
-  res = opU(res, vec2(latch - 1.5, M_PANEL));
   // the UltraFresh vent's slot over the opening: a dark curved recess in the well
   float va = abs(atan(dq.x, dq.y));
   float vent = max(abs(rho - ${f((WP.vent.r0 + WP.vent.r1) / 2)}) - ${f((WP.vent.r1 - WP.vent.r0) / 2)}, (va - ${f((WP.vent.arc * Math.PI) / 180)}) * rho);
@@ -395,11 +427,6 @@ ${
     : `  // the gray felt seal round the opening, and the label on the lint filter's grille
   res = opU(res, vec2(length(vec2(hole + 0.5, p.z - WELLZ - 1.0)) - 2.0, M_GASKET));
   res = opU(res, vec2(max(sdRect(dq - vec2(0.0, ${f(DO.label.y)}), vec2(${f(DO.label.w / 2)}, ${f(DO.label.h / 2)}), 3.0), p.z - WELLZ - 1.2), M_LIP));
-  // the strike panel left of the opening, raised off the well
-  vec2 sq = p.xy - vec2(${f((WP.strike.x0 + WP.strike.x1) / 2)}, ${f((WP.strike.y0 + WP.strike.y1) / 2)});
-  float strike = max(sdRect(sq, vec2(${f((WP.strike.x1 - WP.strike.x0) / 2)}, ${f((WP.strike.y1 - WP.strike.y0) / 2)}), ${f(WP.strike.r)}), p.z - ${f(rimZ - 10)});
-  strike = max(strike, WELLZ - p.z);
-  res = opU(res, vec2(strike - 1.5, M_PANEL));
   // the door switch at the top of the well
   vec2 sw = p.xy - DXY - vec2(0.0, ${f(WL.wellR - 22)});
   float plunger = max(sdRect(sw, vec2(${f(WP.plunger.w / 2)}, ${f(WP.plunger.h / 2)}), 4.0), p.z - ${f(rimZ - 30)});
@@ -490,14 +517,7 @@ const float BOWL_Y = ${f(D.bowlY)};
 const float BOWL_Z = ${f(D.bowlZ)};
 const float BOWL_T = ${f(D.bowlTilt)};
 const float SHELL_Z = ${f(D.shellZ)};
-const float PLUG_R = ${f(D.plugR)};
-const float STEP_R = ${f(D.stepR)};
-const float STEP_Z = ${f(D.stepZ)};
-// the opening through the liner, round the bowl (the CAD): on the washer behind the vent ring; on the dryer set a
-// little high, round its cup
-const float LINER_R = ${f(D.linerR)};
-const float LINER_Y = ${f(D.linerY)};
-// the dryer's glass lip, where the cup's flare meets the dark face (the CAD)
+// the dryer's window: where its cup's flare meets the dark face
 const float LIP_R = ${f(D.lipR)};
 const float LIP_Y = ${f(D.lipY)};
 const float LIP_Z = ${f(D.lipZ)};
@@ -525,60 +545,139 @@ float domeZ(float rho) {
   return DOME_Z - DOME_S + sqrt(max(DOME_S * DOME_S - rho * rho, 0.0));
 }
 
+${
+  W
+    ? `/** How far back of the flat door the washer's lies, y above its middle (WASHER_DOOR.bend). */
+float doorBend(float y) {
+  float t = y / 300.0;
+  return t * (${f(WD.bend[0])} + t * (${f(WD.bend[1])} + t * ${f(WD.bend[2])}));
+}
+/** How far back the washer's liner stands, rho out and y up from the door's middle (WASHER_DOOR.hump). */
+float humpZ(float rho, float y) {
+  float a = 0.5 + 0.5 * y / max(rho, 1.0);
+  return mix(${f(WD.hump.bottom[0])}, ${f(WD.hump.top[0])}, a)${WD.hump.r
+    .slice(1)
+    .map((r1, i) => {
+      const r0 = WD.hump.r[i];
+      const s = (z: readonly number[]) => f((z[i + 1] - z[i]) / (r1 - r0));
+      return ` + mix(${s(WD.hump.bottom)}, ${s(WD.hump.top)}, a) * clamp(rho - ${f(r0)}, 0.0, ${f(r1 - r0)})`;
+    })
+    .join('')};
+}
+/** How much of the latch's housing there is at height y, 0 to 1 (WASHER_DOOR.top and bottom). */
+float housing(float y) {
+  return 1.0 - smoothstep(${f(WD.top[0])}, ${f(WD.top[1])}, y) - smoothstep(${f(-WD.bottom[0])}, ${f(-WD.bottom[1])}, -y);
+}`
+    : `const float PLUG_R = ${f(DD.plugR)};
+const float STEP_Z = ${f(DD.stepZ)};
+const float CUP_Y = ${f(DD.cup.y)};
+const float CUP_Z = ${f(DD.cup.z)};
+const float CUP_MZ = ${f(DD.cup.mouthZ)};
+/** The dryer's cup: how far outside its inner wall q is, across it; .y how far the wall is from its middle there. */
+vec2 cupWall(vec3 q) {
+  vec2 c = vec2(abs(q.x), q.y - CUP_Y);
+  float s = pow(pow(c.x / ${f(DD.cup.rx)}, ${f(DD.cup.n)}) + pow(abs(c.y) / (c.y > 0.0 ? ${f(DD.cup.up)} : ${f(DD.cup.down)}), ${f(DD.cup.n)}), ${f(1 / DD.cup.n)});
+  float l = length(c);
+  float r = l / max(s, 1e-3) + ${f(DD.cup.taper)} * clamp((q.z - CUP_Z) / (CUP_MZ - CUP_Z), 0.0, 1.0);
+  return vec2(l - r, r);
+}
+/** How far back of its middle the dryer door's face lies, y above it: it's bent as the front panel is (frontZ). */
+float doorBend(float y) {
+  float t = (y + DXY.y - ${f(CAB.front.yc)}) / ${f(CAB.front.ys)};
+  return ${f(DD.bend * CAB.front.ky)} * t * t - ${f(DD.bend * CAB.front.ky * ((D.y - CAB.front.yc) / CAB.front.ys) ** 2)};
+}
+/** How far q is from the axis of the dryer's liner, whose middle is centred above the door's and its seam below it. */
+float linerRho(vec3 q) {
+  return length(q.xy - vec2(0.0, mix(${f(DD.plugY)}, ${f(DD.seamY)}, clamp((q.z - SHELL_Z) / (STEP_Z - SHELL_Z), 0.0, 1.0))));
+}
+/** On the slope at the free edge: along it and out of it from the catch's middle. */
+vec2 onSlope(vec3 q) {
+  vec2 c = vec2(-q.x - ${f(DD.plugR + ((CT.z - D.shellZ) * SL[0]) / SL[1])}, q.z - ${f(CT.z)});
+  return vec2(dot(c, ${v2(SL)}), dot(c, ${v2([SL[1], -SL[0]])}));
+}`
+}
+
 /** The door's opaque parts, in its frame; .y the material. */
 vec2 mapDoorSolid(vec3 q) {
   float rho = length(q.xy);
-  // the chrome ring: a rounded band round the edge (the washer's edge; the dryer's inside its dark rim)
-  vec2 res = vec2(sdRect(vec2(rho - RING_R + RING_W * 0.5, q.z - (RING_Z + RING_BZ) * 0.5), vec2(RING_W * 0.5, (RING_Z - RING_BZ) * 0.5), ${f(Math.min(D.ringW * 0.5, 6) - 0.05)}), M_CHROME);
-  // the liner behind, dark gray, from round the bowl out under the ring: its middle stands furthest back, then it
-  // steps twice to the ring's back at the edge (the CAD)
-  float lt = RING_BZ + 6.0;
-  float lb = RING_BZ ${W ? '- 0.5' : '+ 0.5'};
-  float lr = ${W ? 'RIM_R - 1.0' : 'RING_R'};
+  // on the door's face (the dryer's is bent)
+  float qz = q.z + doorBend(q.y);
+  // the chrome ring: ${W ? "round the door's edge, its face sloping in from the edge behind to the cover in front" : 'a rounded band on the face, inside the rim'}
+  vec2 res = vec2(sdRect(vec2(rho - RING_R + RING_W * 0.5, qz - (RING_Z + RING_BZ) * 0.5), vec2(RING_W * 0.5, (RING_Z - RING_BZ) * 0.5), ${f(W ? 2.5 : Math.min(D.ringW * 0.5, 6) - 0.05)}), M_CHROME);
 ${
   W
-    ? `  float liner = sdRect(vec2(rho - (LINER_R + lr) * 0.5, q.z - (lb + lt) * 0.5), vec2((lr - LINER_R) * 0.5, (lt - lb) * 0.5), 3.0);
-  liner = min(liner, sdRect(vec2(rho - (LINER_R + STEP_R) * 0.5, q.z - (STEP_Z + lt) * 0.5), vec2((STEP_R - LINER_R) * 0.5, (lt - STEP_Z) * 0.5), 3.0));
-  float plug = sdRect(vec2(rho - (LINER_R + PLUG_R) * 0.5, q.z - (SHELL_Z + lt) * 0.5), vec2((PLUG_R - LINER_R) * 0.5, (lt - SHELL_Z) * 0.5), 3.0);
-  // the washer's middle filled up under the vent ring, so that nothing shows between them from behind
-  plug = min(plug, max(sdRect(vec2(rho - (LINER_R + PLUG_R) * 0.5, q.z - 80.0), vec2((PLUG_R - LINER_R) * 0.5, 30.0), 3.0), q.z - domeZ(rho) + 10.5));
+    ? `  res.x = max(res.x, dot(vec2(rho - RING_R, qz - ${f(WD.ring.edgeZ)}), ${v2(unit(D.ringZ - WD.ring.edgeZ, D.ringR - WD.ring.frontR))}));
+  // the liner behind, dark gray: the hump from the ring's back edge up to the bowl's mouth, and on the free edge the
+  // latch's housing (WASHER_DOOR): its wall, the shelf behind that, the hump's edge, and the two lugs
+  float hs = housing(q.y);
+  float back = (humpZ(rho, q.y) - qz) * 0.8;
+  float wall = max(rho - ${f(WD.wallR)}, mix(${f(WD.hump.top[3])}, ${f(WD.wallZ)}, hs) - qz);
+  float shelf = max(rho - ${f(WD.shelfR)}, mix(${f(WD.hump.top[3])}, ${f(WD.shelfZ)}, hs) + 0.1 * (${f(WD.shelfR)} - rho) - 0.052 * q.y - qz);
+  float lugs = max(max(rho - ${f(WD.wallR)}, ${f(WD.lugR)} - rho), max(min(abs(q.y - ${f(WD.lugs[0])}), abs(q.y - ${f(WD.lugs[1])})) - ${f(WD.lugH / 2)}, ${f(WD.lugZ)} - qz));
+  float liner = max(min(-smax(-wall, -back, 4.0), -smax(-shelf, -back, 9.0)), 50.0 - q.x);
+  liner = min(min(liner, back), max(lugs, 50.0 - q.x));
+  // its front, close under the cover and the vent ring, narrowing from there to the mouth; nothing shows between
+  // the bowl's edge and the vent
+  float front = min(max(domeZ(rho) - 10.5, RING_BZ + 2.0), ${f(WD.hump.bottom[0] / 2 + WD.hump.top[0] / 2 + 5)} - 0.052 * q.y + 0.8 * (rho - ${f(WD.mouthR)}));
+  liner = max(liner, max((qz - front) * 0.75, max(rho - ${f(D.ringR - 1.3)}, ${f(WD.mouthR)} - length(q.xy - vec2(0.0, ${f(WD.mouthY)})))));
 `
-    : `  float open = LINER_R - length(q.xy - vec2(0.0, LINER_Y));
-  float liner = max(sdRect(vec2(rho - lr * 0.5, q.z - (lb + lt) * 0.5), vec2(lr * 0.5 + 1.0, (lt - lb) * 0.5), 3.0), open);
-  liner = min(liner, max(sdRect(vec2(rho - STEP_R * 0.5, q.z - (STEP_Z + lt) * 0.5), vec2(STEP_R * 0.5 + 1.0, (lt - STEP_Z) * 0.5), 3.0), open));
-  float plug = max(sdRect(vec2(rho - PLUG_R * 0.5, q.z - (SHELL_Z + lt) * 0.5), vec2(PLUG_R * 0.5 + 1.0, (lt - SHELL_Z) * 0.5), 3.0), open);
+    : `  // the liner: its flat middle, filled in to the cup, and the slope round it out to the seam (DRYER_DOOR)
+  vec2 cw = cupWall(q);
+  float lr = linerRho(q);
+  float slope = dot(vec2(lr - PLUG_R, q.z - SHELL_Z), ${v2([SL[1], -SL[0]])});
+  float plug = max(max(SHELL_Z - q.z, q.z - SHELL_Z - 3.2), max(slope, 2.0 - cw.x));
+  plug = min(plug, max(max(SHELL_Z - q.z, q.z - STEP_Z - 2.0), max(slope, 250.0 - rho)));
+  // the shell: a neck from the seam, then a flare out to the rim, the corner between them hollowed; the neck half
+  // follows the face's bend, so that the flare is everywhere a slope
+  vec2 fe = vec2(rho - ${f(DD.shellR)}, qz - ${f(DD.shellZ)});
+  vec2 fn = vec2(${f(DD.shellZ - DD.neckZ)} - 0.5 * (qz - q.z), ${f(DD.neckR - DD.shellR)});
+  vec2 fl = vec2(lr - ${f(DD.neckR)}, dot(fe, fn) / length(fn));
+  float shell = max(${f(DD.hollow)}, min(fl.x, fl.y)) - length(max(${f(DD.hollow)} - fl, 0.0));
+  shell = max(max(shell, fe.x), max(max(STEP_Z + 1.0 - q.z, fe.y - 1.0), 250.0 - rho));
+  // in front, inside the chrome ring, it's flush with the dark face
+  shell = max(shell, min(qz - DOME_RIMZ, DOME_R + 1.0 - rho));
 `
 }
 ${
   W
-    ? `  // the latch, on the free edge (GE's picture of the door open): a notch in the liner's middle, and on the notch's
-  // wall facing the edge a steel plate, two screws in it, from which the hook stands back, its tip chamfered
-  plug = max(plug, -sdRect(q.xy - vec2(305.0, -13.0), vec2(26.0, 39.0), 4.0));
-  res = opU(res, vec2(min(liner, plug), M_DARK));
-  float plate = sdBox(q - vec3(280.0, -14.5, 57.5), vec3(1.0, 24.7, 4.7)) - 0.8;
-  float hook = sdBox(q - vec3(281.0, -14.0, 40.0), vec3(1.6, 6.0, 12.0)) - 0.4;
-  hook = max(hook, (10.0 - (q.z - 28.0) - (q.y + 20.0)) * 0.7071);
-  float screws = length(vec3(q.x - 281.0, abs(q.y + 14.5) - 15.5, q.z - 57.5)) - 2.6;
+    ? `  res = opU(res, vec2(liner, M_DARK));
+  // the latch, on the housing's shelf between the lugs: the plate's two layers, the domed screws, and the hook
+  vec3 lq = vec3(q.x - ${f(WD.latch.x)}, q.y, qz);
+  float plate = sdBox(lq - vec3(0.0, ${f((WD.latch.y0 + WD.latch.y1) / 2)}, ${f(WD.latch.z1 - 1.2)}), vec3(${f(WD.latch.w / 2 - 0.3)}, ${f((WD.latch.y1 - WD.latch.y0) / 2 - 0.3)}, 0.9)) - 0.3;
+  plate = min(plate, sdBox(lq - vec3(-0.8, ${f((WD.latch.y0 + WD.latch.y1) / 2)}, ${f(WD.latch.z0 + 1.15)}), vec3(${f(WD.latch.w / 2 - 1.1)}, ${f((WD.latch.y1 - WD.latch.y0) / 2 - 0.6)}, 0.85)) - 0.3);
+  float screws = length(vec3(lq.x, min(abs(q.y - ${f(WD.latch.screws[0])}), abs(q.y - ${f(WD.latch.screws[1])})), qz - ${f(WD.latch.z0 + 1)})) - ${f(WD.latch.screwR)};
+  float hook = sdBox(lq - vec3(0.0, ${f((WD.latch.hookY0 + WD.latch.hookY1) / 2)}, ${f((WD.latch.z0 + WD.latch.tipZ) / 2)}), vec3(${f(WD.latch.hookW / 2 - 0.3)}, ${f((WD.latch.hookY1 - WD.latch.hookY0) / 2 - 0.3)}, ${f((WD.latch.z0 - WD.latch.tipZ) / 2)})) - 0.3;
+  // its tip: the lower edge cut away at 45 degrees, the top's end bevelled
+  hook = max(hook, max((${f(WD.latch.cutZ)} - qz - q.y + ${f(WD.latch.hookY0)}) * 0.7071, dot(vec2(q.y - ${f(WD.latch.hookY1)}, ${f(WD.latch.tipZ + 4)} - qz), vec2(0.8829, 0.4696))));
   res = opU(res, vec2(min(min(plate, hook), screws), M_STEEL));
   // under the cover: a black band (its rim a chrome bead), and inside it the vent ring
   float vz = domeZ(rho) - 7.0;
-  res = opU(res, vec2(sdRect(vec2(rho - (VENT_O + DOME_R) * 0.5, q.z - vz - 1.0), vec2((DOME_R - VENT_O) * 0.5, 3.0), 1.5), M_BLACK));
-  res = opU(res, vec2(sdRect(vec2(rho - (VENT_R + VENT_O) * 0.5, q.z - vz), vec2((VENT_O - VENT_R) * 0.5, 3.0), 1.5), M_VENT));
-  // the hinge: an arm off the left of the ring
-  res = opU(res, vec2(sdBox(q - vec3(-298.0, 0.0, 34.0), vec3(12.0, 80.0, 16.0)) - 3.0, M_DARK));`
-    : `  res = opU(res, vec2(min(liner, plug), M_DARK));
-  // the catch, on the free edge (GE's picture of the door open): two tabs standing back off the liner's step, and
-  // between them a small steel catch
-  res = opU(res, vec2(sdBox(vec3(q.x + 303.0, abs(q.y + 14.5) - 45.5, q.z - 26.0), vec3(6.0, 13.0, 7.0)) - 1.0, M_DARK));
-  res = opU(res, vec2(sdBox(q - vec3(-301.0, -12.0, 27.0), vec3(3.5, 5.5, 5.5)) - 0.6, M_STEEL));
-  // the dark rim round the chrome ring, the door's edge
-  res = opU(res, vec2(sdRect(vec2(rho - (RING_R + RIM_R) * 0.5, q.z - (RING_Z - 5.0 + RING_BZ) * 0.5), vec2((RIM_R - RING_R) * 0.5, (RING_Z - 5.0 - RING_BZ) * 0.5), 5.0), M_RIM));
-  // the dark face inside the ring, under the cover, from the glass's lip out (the CAD; flush, as GE's picture of
-  // the door shut shows it)
-  float face = sdRect(vec2(rho - DOME_R * 0.5, q.z - (LIP_Z + DOME_RIMZ) * 0.5), vec2(DOME_R * 0.5 + 1.0, (DOME_RIMZ - LIP_Z) * 0.5), 2.0);
+  res = opU(res, vec2(max(sdRect(vec2(rho - (VENT_O + DOME_R) * 0.5, qz - vz - 1.0), vec2((DOME_R - VENT_O) * 0.5, 3.0), 1.5), RING_BZ + 0.5 - qz), M_BLACK));
+  res = opU(res, vec2(sdRect(vec2(rho - (VENT_R + VENT_O) * 0.5, qz - vz), vec2((VENT_O - VENT_R) * 0.5, 3.0), 1.5), M_VENT));`
+    : `  res = opU(res, vec2(min(plug, shell) * 0.9, M_DARK));
+  // the catch, on the free edge (GE's picture of the door open): a small steel latch in the slope, hardly standing
+  // out of it (the covers either side of it are flush: shadeDoorSolid's seams)
+  res = opU(res, vec2(sdBox(vec3(onSlope(q), q.y - ${f(CT.y)}), vec3(${f(CT.w / 2 - 0.4)}, 0.8, ${f(CT.h / 2 - 0.4)})) - 0.4, M_STEEL));
+  // the rim, the door's edge: a chrome bevel behind, gunmetal round the outside and in front
+  float rim = sdRect(vec2(rho - (RING_R + RIM_R) * 0.5, qz - ${f((DD.frontZ + DD.shellZ) / 2)}), vec2((RIM_R - RING_R) * 0.5, ${f((DD.frontZ - DD.shellZ) / 2)}), qz > ${f(DD.bevelZ)} ? 4.0 : 0.5);
+  rim = max(rim, dot(vec2(rho - RIM_R, qz - ${f(DD.bevelZ)}), ${v2(unit(DD.bevelZ - DD.shellZ, -(D.rimR - DD.shellR)))}));
+  res = opU(res, vec2(rim, qz < ${f(DD.bevelZ)} ? M_CHROME : M_RIM));
+  // the dark face inside the ring, under the cover, from the window's edge out (the CAD; flush, as GE's picture
+  // of the door shut shows it)
+  float face = sdRect(vec2(rho - ${f((DD.plugR + 2) / 2)}, qz - (LIP_Z + DOME_RIMZ) * 0.5), vec2(${f((DD.plugR + 2) / 2)}, (DOME_RIMZ - LIP_Z) * 0.5), 0.5);
   res = opU(res, vec2(max(face, LIP_R - length(q.xy - vec2(0.0, LIP_Y))), M_DARK));
-  // the hinge: an arm off the right of the ring
-  res = opU(res, vec2(sdBox(q - vec3(290.0, 0.0, 30.0), vec3(10.0, 80.0, 14.0)) - 3.0, M_DARK));`
+  // the cup inside the bowl: its wall, and its flare from there forward to the window's edge, under the dark face,
+  // in each half plane about its middle straight from the one to the other
+  float cup = max(abs(cw.x - 1.5) - 1.5, max(CUP_Z + ${f(DD.cup.tilt)} * (q.y - CUP_Y) - q.z, q.z - CUP_MZ));
+  vec2 cp = q.xy - vec2(0.0, CUP_Y);
+  float mr = length(cp);
+  float ul = dot(cp / max(mr, 1e-3), vec2(0.0, LIP_Y - CUP_Y));
+  float r1 = ul + sqrt(ul * ul + ${f((D.lipR + 1.5) ** 2 - (D.lipY - DD.cup.y) ** 2)});
+  float r0 = cw.y + 1.5 + ${f(DD.cup.taper)} * (1.0 - clamp((q.z - CUP_Z) / (CUP_MZ - CUP_Z), 0.0, 1.0));
+  vec2 pa = vec2(mr - r0, q.z - CUP_MZ);
+  vec2 ba = vec2(r1 - r0, LIP_Z + 1.0 - CUP_MZ - doorBend(CUP_Y + cp.y / max(mr, 1e-3) * r1));
+  cup = min(cup, length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0)) - 1.5);
+  res = opU(res, vec2(cup * 0.85, M_CUP));`
 }
   return res;
 }
@@ -586,30 +685,28 @@ ${
 /** The door's glass, in its frame: the domed cover and the bowl, each a thin shell. */
 float mapDoorGlass(vec3 q) {
   float rho = length(q.xy);
-  float dome = max(abs(length(q - vec3(0.0, 0.0, DOME_Z - DOME_S)) - DOME_S + 1.5) - 1.5, rho - DOME_R);
-  // the bowl: a tube (across its wall, er; elliptical, a scaled circle), its end a plane tilted deeper at the
-  // bottom, the corner between them rounded
-  vec2 ep = vec2(q.x, q.y - BOWL_Y);
-  float er = (length(ep / BOWL_E) - 1.0) * min(BOWL_E.x, BOWL_E.y);
-  vec2 w = vec2(er, BOWL_Z + BOWL_T * ep.y / BOWL_E.y - q.z) + 22.0;
-  float bowl = min(max(w.x, w.y), 0.0) + length(max(w, 0.0)) - 22.0;
-  bowl = max(abs(bowl) - 2.5, q.z - BOWL_MZ${W ? ' - 2.5' : ''});
+  float dome = max(abs(length(q - vec3(0.0, 0.0, DOME_Z - DOME_S - doorBend(q.y))) - DOME_S + 1.5) - 1.5, rho - DOME_R);
+${W ? '' : '  // not back past the dark face, where the shell is thin\n  dome = max(dome, DOME_RIMZ - q.z - doorBend(q.y));\n'}
 ${
   W
-    ? ''
-    : `  // the dryer's cup flares from its mouth forward to the lip, under the dark face (the CAD): in each half plane
-  // about the mouth's middle, straight from the mouth's edge to the lip's
-  float mr = length(ep);
-  vec2 u = ep / max(mr, 1e-3);
-  vec2 lc = vec2(0.0, LIP_Y - BOWL_Y);
-  float ul = dot(u, lc);
-  float r0 = 1.0 / length(u / BOWL_E);
-  float r1 = ul + sqrt(ul * ul - dot(lc, lc) + (LIP_R + 3.0) * (LIP_R + 3.0));
-  vec2 pa = vec2(mr - r0, q.z - BOWL_MZ);
-  vec2 ba = vec2(r1 - r0, LIP_Z - BOWL_MZ);
-  bowl = min(bowl, (length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0)) - 2.5) * 0.9);
-`
-}  return min(dome, bowl);
+    ? `  // the bowl (WASHER_DOOR.bowl): round, flaring at its mouth, its end an S, the corner between them rounded
+  float base = ${f(WD.bowl.baseZ)} + ${f(WD.bowl.baseTilt)} * q.y - q.z - doorBend(q.y);
+  float er = 0.85 * (length(q.xy - vec2(0.0, BOWL_Y)) - BOWL_E.x + ${f(WD.bowl.draft)} * base - ${f(WD.bowl.flare)} * exp(-max(base, 0.0) / ${f(WD.bowl.flareZ)}));
+  float ez = BOWL_Z + (q.y > 0.0 ? ${f(WD.bowl.fall[0])} * min(q.y, ${f(WD.bowl.level)}) : ${f(WD.bowl.fall[1])} * q.y) + ${f(WD.bowl.rise)} * smoothstep(${f(WD.bowl.riseY[0])}, ${f(WD.bowl.riseY[1])}, q.y);
+  vec2 w = vec2(er, (ez - q.z) * 0.9) + ${f(WD.bowl.corner)};
+  float bowl = min(max(w.x, w.y), 0.0) + length(max(w, 0.0)) - ${f(WD.bowl.corner)};
+  bowl = max(abs(bowl + ${f(WD.bowl.t / 2)}) - ${f(WD.bowl.t / 2)}, -3.0 - base);`
+    : `  // the bowl: a tube (across its wall, er; a superellipse, less deep below its middle than above), narrowing to its
+  // end, a plane tilted deeper at the bottom, the corner between them rounded
+  vec2 ep = vec2(q.x, q.y - BOWL_Y);
+  vec2 eq = abs(ep) / vec2(BOWL_E.x, ep.y > 0.0 ? BOWL_E.y : ${f(DD.bowl.down)});
+  float el = length(ep);
+  float er = 0.95 * (el - el / max(pow(pow(eq.x, ${f(DD.bowl.n)}) + pow(eq.y, ${f(DD.bowl.n)}), ${f(1 / DD.bowl.n)}), 1e-3) + ${f(DD.bowl.draft)} * (BOWL_MZ - q.z));
+  vec2 w = vec2(er, BOWL_Z + BOWL_T * ep.y / BOWL_E.y - q.z) + ${f(DD.bowl.corner)};
+  float bowl = min(max(w.x, w.y), 0.0) + length(max(w, 0.0)) - ${f(DD.bowl.corner)};
+  bowl = max(abs(bowl) - 2.5, q.z - BOWL_MZ);`
+}
+  return min(dome, bowl);
 }
 
 // ---- marching -------------------------------------------------------------------------------------------
@@ -706,11 +803,41 @@ float behindDoor() {
   return mix(${W ? '0.379' : '0.277'}, 1.0, smoothstep(0.0, 0.5, uDoor));
 }
 
+/** How wide a sample is on the surface being shaded (mm): finer details are shaded by how much of it they cover. */
+float gFoot = 0.05;
+/** How much of a sample lies inside a shape d mm away (negative inside). */
+float cover(float d) {
+  return clamp(0.5 - d / gFoot, 0.0, 1.0);
+}
+/** How much of a sample a line of half-width w covers, its middle d mm away. */
+float coverLine(float d, float w) {
+  float h = gFoot * 0.5;
+  return clamp(min(d + h, w) - max(d - h, -w), 0.0, gFoot) / gFoot;
+}
+
 vec3 shadeFixed(vec3 p, vec3 n, vec3 rd, float m) {
-  setKey(p);
+${W ? '' : `  // where the samples are coarse the gray lip can come back as the white wall it lies in: go by its edge
+  if ((m == M_WELL || m == M_PAINT) && p.z < WELLZ + 2.0 + 3.0 * gFoot && wellEdge(p.xy - DXY) < 0.5) m = M_LIP;
+`}  setKey(p);
   float ao = calcAO(p, n);
-  float sh = gKeyAtt > 0.001 ? softShadow(p + n * 1.0, gKeyDir, uDark > 0.5 ? 10.0 : 7.0) : 0.0;
-  // the paint (the finish): the front panel, the sides and the top
+${
+  W
+    ? `  float sh = gKeyAtt > 0.001 ? softShadow(p + n * 1.0, gKeyDir, uDark > 0.5 ? 10.0 : 7.0) : 0.0;
+`
+    : `  // the door well is inside the plain box that stands for the cabinet in shadows: from there follow the light out to
+  // the front, past the rim if it clears it, and look for the door's shadow from there on (the gray lip and the seal,
+  // deepest in, stay in shade: lit, they'd come out far lighter than GE's)
+  vec3 so = p + n * 1.0;
+  float rim = 1.0;
+  float deep = frontZ(DXY) + 2.0 - p.z;
+  if ((m == M_WELL || m == M_PAINT || m == M_PANEL) && deep > 0.0 && length(p.xy - DXY) < WELLR && p.y < YW) {
+    so = p + gKeyDir * (deep / gKeyDir.z);
+    // (its own rounded edge, just inside, isn't in its shade)
+    rim = 1.0 - smoothstep(12.0, 50.0, deep) * smoothstep(WELLR - 14.0, WELLR + 10.0, length(so.xy - DXY));
+  }
+  float sh = gKeyAtt > 0.001 && rim > 0.001 ? rim * softShadow(so, gKeyDir, uDark > 0.5 ? 10.0 : 7.0) : 0.0;
+`
+}  // the paint (the finish): the front panel, the sides and the top
   vec3 alb = uPaint;
   float rough = 0.28;
   float metal = 0.0;
@@ -792,7 +919,56 @@ ${W ? '    alb = vec3(0.12, 0.3, 0.58);\n    rough = 0.6;' : '    alb = vec3(0.3
     rough = 0.3;
     metal = 0.7;
   }
-  // how much of the room the painted parts reflect (the finish's; everything else, all of it)
+${
+  W
+    ? `  vec2 wq = p.xy - DXY;
+  // the latch panel in the well's wall (where the samples are coarse the wall can come back as plain paint)
+  if ((m == M_WELL || m == M_PAINT) && wq.x > ${f(WS.x - 10)} && strikeEdge(wq) < 4.0) {
+    // the seam round it, dark along the rim, fainter up its inner edge (GE's picture of the door open)
+    alb *= 1.0 - coverLine(strikeEdge(wq), ${f(WS.seam)}) * mix(0.4, 0.85, smoothstep(245.0, 285.0, wq.x));
+    // the screws near its ends, sunk in it: a gray ring, the dark head set to one side of it
+    float sr = min(length(wq - ${v2(WS.screws[0])}), length(wq - ${v2(WS.screws[1])}));
+    float sh2 = min(length(wq - ${v2([WS.screws[0][0] - 1, WS.screws[0][1] + 0.4])}), length(wq - ${v2([WS.screws[1][0] - 1, WS.screws[1][1] + 0.4])}));
+    alb *= 1.0 - 0.42 * cover(sr - 6.9);
+    alb = mix(alb, vec3(0.16, 0.162, 0.165), cover(sh2 - 4.6));
+    alb = mix(alb, vec3(0.4, 0.405, 0.41), cover(sh2 - 1.9));
+    // the raised plate's edge, and its two screws, steel
+    alb *= 1.0 - 0.25 * coverLine(sdRect(wq - vec2(${f(WS.plate.x)}, ${f(WS.plate.y)}), vec2(${f(WS.plate.w / 2)}, ${f(WS.plate.h / 2)}), ${f(WS.plate.r)}) - 0.6, 0.6);
+    float sp = min(length(wq - vec2(${f(WS.plateScrews.x)}, ${f(WS.plateScrews.y[0])})), length(wq - vec2(${f(WS.plateScrews.x)}, ${f(WS.plateScrews.y[1])})));
+    alb *= 1.0 - 0.2 * cover(sp - 6.2);
+    alb = mix(alb, vec3(0.13, 0.132, 0.135), cover(sp - 4.9));
+    alb = mix(alb, vec3(0.5, 0.505, 0.51), cover(sp - 3.6));
+    alb = mix(alb, vec3(0.2, 0.202, 0.205), cover(sp - 1.1));
+    // and between them the slot for the door's hook: black, its frame a shade lighter than the hole, the lever the
+    // hook closes on standing in the middle of it
+    vec2 kq = wq - vec2(${f(WS.slot.x)}, ${f(WS.slot.y)});
+    float frame = sdRect(kq, vec2(${f(WS.slot.w / 2)}, ${f(WS.slot.h / 2)}), ${f(WS.slot.r)});
+    alb = mix(alb, vec3(0.012), cover(frame));
+    alb = mix(alb, vec3(0.05), cover(abs(frame + 1.7) - 0.9));
+    alb = mix(alb, vec3(0.055), cover(sdRect(kq - vec2(0.0, -1.5), vec2(3.6, 7.0), 0.8)));
+    alb = mix(alb, vec3(0.2), cover(sdRect(kq - vec2(0.0, 3.4), vec2(3.8, 1.3), 0.5)));
+    rough = mix(rough, 0.3, cover(frame));
+  }
+`
+    : `  vec2 wq = p.xy - DXY;
+  // the latch panel in the well's wall (where the samples are coarse the wall can come back as plain paint)
+  if ((m == M_WELL || m == M_PAINT) && wq.x < ${f(ST.x + 10)} && strikeEdge(wq) < 4.0) {
+    // the seam round it, dark along the rim, fainter up its inner edge (GE's picture of the door open)
+    alb *= 1.0 - coverLine(strikeEdge(wq), ${f(ST.seam)}) * mix(0.9, 0.55, smoothstep(-275.0, -250.0, wq.x));
+    // its two screws, sunk in it: a dark ring, the steel head, the socket in its middle
+    float sr = min(length(wq - vec2(${f(ST.screws.x)}, ${f(ST.screws.y[0])})), length(wq - vec2(${f(ST.screws.x)}, ${f(ST.screws.y[1])})));
+    alb *= 1.0 - 0.22 * cover(sr - ${f(ST.screws.r)});
+    alb = mix(alb, vec3(0.1, 0.102, 0.106), cover(sr - ${f(ST.screws.head)}));
+    alb = mix(alb, vec3(0.42, 0.425, 0.435), cover(sr - ${f(ST.screws.head - 1.7)}));
+    alb = mix(alb, vec3(0.09, 0.092, 0.096), cover(sr - 1.9));
+    // and between them the strike: a small box let into it, a bright steel bar across its lower half
+    vec2 kq = wq - vec2(${f(ST.slot.x)}, ${f(ST.slot.y)});
+    alb *= 1.0 - 0.45 * cover(sdRect(kq, vec2(${f(ST.slot.w / 2)}, ${f(ST.slot.h / 2)}), 1.4));
+    alb *= 1.0 - 0.4 * cover(sdRect(kq - vec2(${f(ST.slot.w / 2 - 1.4)}, 0.0), vec2(1.0, ${f(ST.slot.h / 2 - 0.8)}), 0.5));
+    alb = mix(alb, vec3(0.9, 0.905, 0.91), cover(sdRect(kq - vec2(-1.2, -1.3), vec2(4.8, 1.9), 0.4)));
+  }
+`
+}  // how much of the room the painted parts reflect (the finish's; everything else, all of it)
   float gloss = m == M_PAINT || m == M_CONSOLE || m == M_DRAWER || m == M_WELL || (m == M_PANEL && p.y < YW) ? uGloss : 1.0;
   // inside the opening the room's light gives out
   vec2 dq = p.xy - DXY;
@@ -1276,68 +1452,143 @@ ${
 }
 
 // ---- the door's picture -----------------------------------------------------------------------------------
-/**
+${
+  W
+    ? `/** Whether a ray from q on the bowl, going d (in the door's frame), goes back through its mouth into the door, 0 to 1. */
+float intoDoor(vec3 q, vec3 d) {
+  if (q.z > GLASS_Z || d.z < 0.02) return 0.0;
+  return smoothstep(60.0, -20.0, length(q.xy + d.xy * (${f(WD.bowl.baseZ)} - q.z) / d.z - vec2(0.0, BOWL_Y)) - ${f(WD.mouthR)});
+}
+`
+    : ''
+}/**
  * What the door's glass at p reflects in direction r: the room, or, with the door open, looking back at the
  * machine, its front: the panel in its paint, the well a little shaded, ${W ? "the gasket's blue" : 'the lip'} and inside it the
  * dark drum. Seen edge on, the open door's bowl mostly reflects these (GE's pictures of the doors open).
  */
 vec3 doorRefl(vec3 p, vec3 r) {
   vec3 env = envRad(r, 0.04);
-  if (r.z > -0.02 || uDoor < 0.2) return env;
+${
+  W
+    ? `  // from inside the bowl, back into the door: its dark inside
+  env = mix(env, vec3(0.075) / 3.14159 * irradiance(vec3(0.0, 0.0, 1.0), 1.0, 1.0), intoDoor(doorLocal(p), doorDir(r)));
+`
+    : ''
+}  if (r.z > -0.02 || uDoor < 0.2) return env;
   vec3 h = p + r * ((frontZ(p.xy) - p.z) / r.z);
   if (abs(h.x) > HW || h.y < YB || h.y > YW) return env;
-  float d = length(h.xy - DXY);
+${W ? '  float edge = smoothstep(0.0, 150.0, min(HW - abs(h.x), min(h.y - YB, YW - h.y)));\n' : ''}  float dm = length(h.xy - DXY);
   vec3 e = irradiance(vec3(0.0, 0.0, 1.0), 1.0, 1.0) / 3.14159;
   vec3 c = uPaint * e;
-  if (d < WELLR) c *= WELL_TINT * mix(0.55, 0.9, smoothstep(LIPR, WELLR, d));
-  ${W ? 'if (abs(d - GASKR) < 22.0) c = vec3(0.16, 0.3, 0.55) * e;' : 'if (d < LIPR + 12.0) c = vec3(0.3, 0.3, 0.31) * e;'}
-  if (d < LIPR - 4.0) c = vec3(0.05, 0.05, 0.055) * e;
-  return mix(env, c, smoothstep(0.2, 0.6, uDoor));
+  if (dm < WELLR) c *= WELL_TINT * mix(0.55, 0.9, smoothstep(LIPR, WELLR, dm));
+${
+  W
+    ? `  c = mix(c, vec3(0.12, 0.22, 0.38) * e, smoothstep(34.0, 14.0, abs(dm - GASKR)));
+  c = mix(c, vec3(0.05, 0.05, 0.055) * e, smoothstep(LIPR + 8.0, LIPR - 16.0, dm));`
+    : `  if (dm < LIPR + 12.0) c = vec3(0.3, 0.3, 0.31) * e;
+  if (dm < LIPR - 4.0) c = vec3(0.05, 0.05, 0.055) * e;`
+}
+  return mix(env, c, smoothstep(0.2, 0.6, uDoor)${W ? ' * edge' : ''});
 }
 
 vec3 shadeDoorSolid(vec3 p, vec3 q, vec3 n, vec3 rd, float m) {
   setKey(p);
-  float sh = gKeyAtt > 0.001 ? softShadow(p + n * 2.0, gKeyDir, 8.0) : 0.0;
   float rho = length(q.xy);
+  float qz = q.z + doorBend(q.y);
+  // in front, under the cover
+  bool face = ${W ? 'dot(doorDir(n), vec3(0.0, 0.0, 1.0)) > 0.2' : 'rho < DOME_R + 1.5 && qz > DOME_RIMZ - 1.0'};
+  // the liner's slopes lie inside the plain disc that stands for the door in shadows: start behind it
+  vec3 from = p + n * 2.0;
+  if (!face && ${W ? '(m == M_DARK || m == M_STEEL)' : 'm == M_DARK'}) from.xz -= rot(SIDE * uDoor) * vec2(0.0, max(q.z - SHELL_Z, 0.0) + 3.0);
+${W ? `  // (and the wall round the latch, and the latch, look out past the ring)
+  if (m == M_STEEL || (m == M_DARK && rho > ${f(WD.wallR - 1)})) from += n * 28.0;
+` : ''}  float sh = gKeyAtt > 0.001 ? softShadow(from, gKeyDir, 8.0) : 0.0;
   vec3 alb = vec3(0.9, 0.91, 0.93);
   float rough = 0.08;
   float metal = 1.0;
-  if (m == M_DARK) {
+${W ? '  float gloss = 1.0;\n' : ''}  if (m == M_DARK) {
     // the shell; the dryer's face round the bowl, under its smoked cover, a shade lighter (it reads as the glass does)
-    alb = ${W ? 'vec3(0.075, 0.077, 0.082)' : 'rho < DOME_R && q.z > DOME_RIMZ - 20.0 ? vec3(0.1, 0.102, 0.108) : vec3(0.075, 0.077, 0.082)'};
+    alb = ${W ? 'face ? vec3(0.06, 0.061, 0.064) : vec3(0.105, 0.107, 0.111)' : 'face ? vec3(0.121, 0.123, 0.13) : vec3(0.075, 0.077, 0.082)'};
     rough = 0.42;
     metal = 0.0;
     // behind (GE's pictures of the doors open): the seams either end of the latch's panel, on the free edge
-    float seam = min(abs(q.y - ${W ? '64.0' : '88.0'}), abs(q.y + ${W ? '92.0' : '113.0'}));
-    if (SIDE * q.x > 150.0 && rho > PLUG_R - 3.0 && q.z < RING_BZ + 2.0) alb *= mix(0.12, 1.0, smoothstep(0.5, 1.3, seam));
 ${
   W
-    ? `    // the vent's slots across the top of the liner's middle
-    float va = atan(q.x, q.y);
-    if (abs(va) < 0.56 && q.z < SHELL_Z + 2.0) {
-      float u = (fract(va * rho / 9.0) - 0.5) * 9.0;
-      float slot = sdRect(vec2(u, rho - 283.0), vec2(1.7, 10.5), 1.7);
-      alb *= mix(0.1, 1.0, smoothstep(-0.4, 0.4, slot));
-    }`
-    : `    // the screws round the edge of the liner's middle: dark heads, a lighter rim
-    if (q.z < SHELL_Z + 2.0) {
-      vec2 sc[7];
-      sc[0] = vec2(-290.0, 68.0); sc[1] = vec2(-290.0, 11.0); sc[2] = vec2(-290.0, -92.0);
-      sc[3] = vec2(-240.0, -170.0); sc[4] = vec2(-160.0, -240.0); sc[5] = vec2(-60.0, -285.0); sc[6] = vec2(60.0, -285.0);
-      float sd = 1e5;
-      for (int i = 0; i < 7; i++) sd = min(sd, length(q.xy - sc[i]));
-      alb = mix(alb, vec3(0.03), smoothstep(3.0, 2.2, sd));
-      alb = mix(alb, vec3(0.16, 0.162, 0.17), smoothstep(0.6, 0.0, abs(sd - 3.4)));
+    ? `    if (!face && q.x > 150.0 && rho > ${f(WD.wallR - 1)} && qz > ${f(WD.wallZ)}) alb *= 1.0 - 0.9 * coverLine(min(abs(q.y - ${f(WD.seams[0])}), abs(q.y - ${f(WD.seams[1])})), 0.7);
+    // matt; behind, the shelf the latch lies on, sunk behind the wall, darker
+    gloss = 0.25;
+    if (!face) {
+      float sunk = q.x > 150.0 ? min(1.0, 4.0 * housing(q.y)) * smoothstep(${f(WD.wallR)}, ${f(WD.wallR - 1)}, rho) * smoothstep(${f(WD.shelfR - 4)}, ${f(WD.shelfR + 2)}, rho) * smoothstep(0.5, 0.8, -doorDir(n).z) : 0.0;
+      alb *= 1.0 - 0.3 * sunk;
+      if (rho > ${f(WD.wallR - 1)} && qz < RING_BZ - 8.0) alb *= 0.65;
+      gloss = mix(0.45, 0.12, sunk);
+    }
+    // the gap between it and the ring
+    if (!face) alb *= 1.0 - 0.9 * cover(${f(D.ringR - 3.2)} - rho);`
+    : `    if (!face && rho > PLUG_R - 16.0) {
+      // the seam between the liner and the shell, and the gap between the shell and the rim
+      float seam = min(abs(q.z - STEP_Z - 0.3), abs(rho - ${f(DD.shellR - 0.6)}));
+      if (SIDE * q.x > 150.0) {
+        if (q.z > STEP_Z) {
+          // the shell's section by the catch: a seam at each end
+          seam = min(seam, min(abs(q.y - ${f(CT.seams[0])}), abs(q.y - ${f(CT.seams[1])})));
+        } else {
+          // the two covers on the slope, above and below the catch: a seam round each, a shade darker between
+          float cy = abs(q.y - ${f(CT.coverY)});
+          float cv = sdRect(vec2(cy - ${f((CT.inner + CT.outer) / 2)}, q.z - ${f((CT.coverZ + DD.stepZ + 4) / 2)}), vec2(${f((CT.outer - CT.inner) / 2)}, ${f((DD.stepZ + 4 - CT.coverZ) / 2)}), 2.0);
+          seam = min(seam, abs(cv));
+          alb *= 1.0 - 0.18 * cover(cv);
+          // the slot the catch stands in, a little longer than it
+          alb *= 1.0 - 0.6 * cover(sdRect(vec2(onSlope(q).x, q.y - ${f(CT.y - 1.5)}), vec2(${f(CT.w / 2 + 0.8)}, ${f(CT.h / 2 + 2.5)}), 0.6));
+        }
+      }
+      alb *= 1.0 - 0.9 * coverLine(seam, 0.8);
     }`
 }
-  } else if (m == M_STEEL) {
+${
+  W
+    ? `    // the vent's slots across the top of the hump's slope, each with a dimple at its inner end
+    float va = atan(q.x, q.y);
+    if (!face && abs(va) < 0.98 && rho > 255.0 && rho < 301.0) {
+      float u = (fract(va / 0.0325) - 0.5) * 0.0325 * rho;
+      float slot = sdRect(vec2(u, rho - 284.0), vec2(1.6, 11.5), 1.6);
+      slot = min(slot, length(vec2(u, rho - 267.0)) - 1.5);
+      alb *= 1.0 - 0.85 * cover(slot);
+    }`
+    : `    // the screws' recesses round the edge of the liner's middle: dark, with a lighter rim
+    if (q.z < SHELL_Z + 2.0) {
+      float sd = 1e5;
+${DD.screws.map((p) => `      sd = min(sd, length(q.xy - ${v2(p)}));`).join('\n')}
+      alb = mix(alb, vec3(0.03), 0.75 * cover(sd - 7.5));
+      alb = mix(alb, vec3(0.16, 0.162, 0.17), 0.6 * coverLine(abs(sd - 7.9), 0.5));
+    }`
+}
+${
+  W
+    ? ''
+    : `  } else if (m == M_CUP) {
+    // the dryer's cup, as dark as the liner; seen from in front, through the smoked cover, its flare is as light as
+    // the face round it and its wall darker the deeper it goes (GE's front picture)
+    vec3 nd = doorDir(n);
+    bool inside = dot(nd.xy, q.xy - vec2(0.0, CUP_Y)) < 0.0;
+    alb = inside ? vec3(0.121, 0.123, 0.13) * mix(0.5, 1.0, smoothstep(CUP_Z, CUP_MZ + 4.0, q.z)) : vec3(0.075, 0.077, 0.082);
+    rough = 0.42;
+    metal = 0.0;
+`
+}  } else if (m == M_STEEL) {
     // satin steel: the washer's latch hook and its plate, the dryer's catch
-    alb = vec3(0.72, 0.73, 0.75);
+    alb = ${W ? 'vec3(0.93, 0.93, 0.94)' : 'vec3(0.72, 0.73, 0.75)'};
     rough = 0.3;
     metal = 1.0;
-  } else if (m == M_RIM) {
-    // the dryer's rim: dark gunmetal, glossy, so it takes the room's light at its sides
-    alb = vec3(0.2, 0.205, 0.215);
+${W ? `    // its screws, duller
+    if (min(length(q.xy - ${v2([WD.latch.x, WD.latch.screws[0]])}), length(q.xy - ${v2([WD.latch.x, WD.latch.screws[1]])})) < ${f(WD.latch.screwR + 0.4)} && qz < ${f(WD.latch.z0 - 0.1)}) {
+      alb *= 0.35;
+      rough = 0.22;
+    }
+` : ''}  } else if (m == M_RIM) {
+    // the dryer's rim: dark gunmetal, glossy, so it takes the room's light at its sides; the wall round its
+    // outside darker, as GE's picture of the door open shows it
+    alb = vec3(0.2, 0.205, 0.215) * mix(0.45, 1.0, smoothstep(0.5, 0.2, dot(doorDir(n).xy, q.xy) / rho));
     rough = 0.22;
     metal = 0.75;
   } else if (m == M_BLACK) {
@@ -1373,8 +1624,19 @@ ${
     alb = mix(alb, vec3(0.9, 0.91, 0.93), bead);
     metal = mix(metal, 1.0, bead);
     rough = mix(rough, 0.08, bead);
-  }
-  return lit(p, n, rd, alb, rough, metal, 1.0, sh, 1.0);
+${
+  W
+    ? `    // its inner edge, seen from inside the open door, past the liner: in the dark there
+    if (doorDir(rd).z > 0.0) {
+      alb = vec3(0.05);
+      metal = 0.0;
+      rough = 0.42;
+      gloss = 0.1;
+    }
+`
+    : ''
+}  }
+  return lit(p, n, rd, alb, rough, metal, 1.0, sh, ${W ? 'gloss' : 'm == M_CUP ? 0.4 : 1.0'});
 }
 
 vec4 renderDoor(vec3 ro, vec3 rd, float pix) {
@@ -1397,26 +1659,41 @@ vec4 renderDoor(vec3 ro, vec3 rd, float pix) {
   vec3 acc = vec3(0.0);
   float trans = 1.0;
   float glassHits = 0.0;
-  for (int i = 0; i < 160; i++) {
+${W ? `  // whether it's still in the glass it last met
+  bool within = false;
+` : ''}  for (int i = 0; i < ${W ? 260 : 160}; i++) {
     vec3 q = lo + ld * t;
     float s = mapDoorSolid(q).x;
     float g = mapDoorGlass(q);
-    float d = min(s, g);
     float eps = max(0.05, pix * t);
-    if (d < eps) {
+${
+  W
+    ? `    // through the glass: counted once, however edge on it's met
+    if (within) {
+      within = g < 1.5 * eps;
+      g = max(abs(g), eps * 1.01);
+    }
+`
+    : ''
+}    float d = min(s, g);
+    // a ray running along a wall can use up its steps there: take it as having reached it
+    bool spent = i == ${W ? 259 : 159} && s < 12.0;
+    if (d < eps || spent) {
       vec3 p = ro + rd * t;
-      if (s <= g) {
+      if (s <= g || s < eps || spent) {
         vec2 sm = mapDoorSolid(q);
         const vec2 k = vec2(1.0, -1.0);
         float e = max(0.05, pix * t * 0.5);
         vec3 nq = normalize(k.xyy * mapDoorSolid(q + k.xyy * e).x + k.yyx * mapDoorSolid(q + k.yyx * e).x + k.yxy * mapDoorSolid(q + k.yxy * e).x + k.xxx * mapDoorSolid(q + k.xxx * e).x);
         vec3 nw = nq;
         nw.xz = rot(SIDE * uDoor) * nq.xz;
+        gFoot = max(pix * t, 0.05);
         acc += trans * shadeDoorSolid(p, q, nw, rd, sm.y);
         trans = 0.0;
         break;
       }
       // glass: reflect the room by Fresnel, let the rest through (tinted)
+      bool front = q.z + doorBend(q.y) > GLASS_Z;
       const vec2 k = vec2(1.0, -1.0);
       float e = 0.3;
       vec3 nq = normalize(k.xyy * mapDoorGlass(q + k.xyy * e) + k.yyx * mapDoorGlass(q + k.yyx * e) + k.yxy * mapDoorGlass(q + k.yxy * e) + k.xxx * mapDoorGlass(q + k.xxx * e));
@@ -1427,18 +1704,57 @@ vec4 renderDoor(vec3 ro, vec3 rd, float pix) {
       float nv = max(dot(nw, -rd), 0.0);
       float fr = 0.04 + 0.96 * pow(1.0 - nv, 5.0);
       vec3 refl = doorRefl(p, reflect(rd, nw)) + keySpec(nw, -rd, 0.05, vec3(0.04)) * keyCol();
-      // the bowl's walls, seen edge on through the shut door, hardly show (GE's front pictures): damp them; with
+${
+  W
+    ? `      if (front && ld.z > 0.0) {
+        // the cover from inside the open door, nearly edge on: it mirrors the door's dark inside
+        fr = max(fr, smoothstep(0.65, 0.35, nv));
+        refl = vec3(0.06) / 3.14159 * irradiance(vec3(0.0, 0.0, 1.0), 1.0, 1.0);
+      }
+      if (!front) {
+        // the bowl's end, nearly edge on: from outside it's looked through, from inside it mirrors the door's dark
+        // inside (GE's pictures of the door open); and close to the liner it reflects that
+        fr = mix(min(fr, 0.14), max(fr, 0.9 * smoothstep(0.65, 0.35, nv)), intoDoor(q, doorDir(reflect(rd, nw))));
+        refl *= smoothstep(-2.0, 12.0, s);
+        // what the thick glass shows of the door's dark inside, the door open (GE's pictures; this doesn't bend the
+        // light to find it): through the side toward the viewer, down to a line across it, and along the rounded edge
+        // of the bowl's end, a bright line in the middle of it
+        vec3 e = irradiance(vec3(0.0, 0.0, 1.0), 1.0, 1.0) / 3.14159;
+        float nr = abs(dot(nq.xy, normalize(q.xy - vec2(0.0, BOWL_Y))));
+        float edge = smoothstep(0.42, 0.6, nr) * smoothstep(0.99, 0.93, nr) * smoothstep(0.0, 16.0, ${f(WD.bowl.baseZ - 21)} - q.z - 0.052 * q.y) * smoothstep(-175.0, -120.0, q.y);
+        // (as wide as a sample at least, and fainter for it, or it breaks up into dashes)
+        float wide = (glassHits < 0.5 ? 0.05 : 0.1) * pix * t;
+        float line = smoothstep(0.055 + wide, 0.02, abs(nr - 0.8)) * 0.04 / (0.04 + 0.5 * wide);
+        float dark = 0.0;
+        if (glassHits < 0.5 && dot(ld.xy, q.xy) < 0.0) {
+          dark = smoothstep(0.9, 0.97, nr) * smoothstep(-9.0, 9.0, q.y - ${f(WD.bowl.mirror[0])} - (${f(WD.bowl.mirror[1])} + ${f(WD.bowl.mirror[2])} * q.z) * q.z) * smoothstep(175.0, 135.0, q.y);
+        }
+        dark = 0.82 * max(dark, edge) * smoothstep(0.6, 1.2, uDoor);
+        acc += trans * dark * mix(vec3(0.08), vec3(0.75), edge * line) * e;
+        trans *= 1.0 - dark;
+      }
+`
+    : ''
+}      // the bowl's walls, seen edge on through the shut door, hardly show (GE's front pictures): damp them; with
       // the door open their edges catch the room's light, as in GE's pictures of the doors open
-      acc += trans * fr * refl * (q.z > GLASS_Z ? 1.0 : mix(0.35, 1.0, smoothstep(0.2, 1.0, uDoor)));
-      // the washer's glass is clear, the dryer's smoked (GE's pictures of the doors open); through the shut door
-      // the drum looks dark because little of the room's light gets into it (drumRoom)
-      float tint = q.z > GLASS_Z ? ${W ? '0.94' : '0.82'} : ${W ? '0.93' : '0.8'};
+      acc += trans * fr * refl * (front ? 1.0 : mix(0.35, 1.0, smoothstep(0.2, 1.0, uDoor)));
+      // the washer's glass is clear, and the dryer's bowl, but its cover is smoked (GE's pictures of the doors
+      // open); through the shut door the drum looks dark because little of the room's light gets into it (drumRoom)
+      float tint = front ? ${W ? '0.94' : '0.68'} : ${W ? '0.93' : '0.965'};
       trans *= (1.0 - fr) * tint;
       glassHits += 1.0;
-      // step through the thin glass: further the more nearly edge on the ray meets it, or it counts the same glass
+${
+  W
+    ? `      within = true;
+      t += eps;`
+    : `      // step through the thin glass: further the more nearly edge on the ray meets it, or it counts the same glass
       // again on its way through
-      t += clamp(5.5 / max(abs(dot(ld, nq)), 0.08), 6.0, 60.0);
-      if (glassHits > 3.5) break;
+      float through = clamp((front ? 5.5 : 5.6 + 2.0 * eps) / max(abs(dot(ld, nq)), 0.08), 6.0, 60.0);
+      // but not into what lies close behind it (the dark face, under the rim of the cover)
+      if (front) through = min(through, max(s, eps));
+      t += through;`
+}
+      if (glassHits > ${W ? 7.5 : 3.5}) break;
       continue;
     }
     t += max(d * 0.85, eps * 0.5);
@@ -1534,6 +1850,7 @@ void main() {
   }
   float fp = max(pix * h.x, 0.05);
   vec3 n = calcNormalFixed(p, max(0.04, fp * 0.5));
+  gFoot = fp;
   vec3 c = tonemap(shadeFixed(p, n, rd, h.y));
   if (uLayer > 3.5) c = mix(c, vec3(1.0, 0.45, 0.35), 0.35);
   gl_FragColor = vec4(c, 1.0);
