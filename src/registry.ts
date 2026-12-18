@@ -16,6 +16,7 @@ import { VitalWalkCard } from './cards/vitalwalk/card';
 import { BambuX1CarbonCard } from './cards/bambu/card';
 import { ElegooSaturnCard } from './cards/elegoo/card';
 import { SonosEra300Card, SonosOneCard } from './cards/sonos/card';
+import { MarantzNa6006Card } from './cards/marantz/card';
 import { XboxSeriesXCard } from './cards/xbox/card';
 import { XBOX_ACCOUNT_MODEL, XBOX_CONSOLE_MODELS } from './cards/xbox/discovery';
 import { Rachio3Card } from './cards/rachio/card';
@@ -652,6 +653,22 @@ export const CARDS: CardDef[] = [
         { name: 'camera', label: msg('Camera'), domain: ['camera'] },
       ],
       extra: [
+        {
+          name: 'print_shape',
+          selector: {
+            select: {
+              mode: 'dropdown',
+              options: [
+                { value: 'auto', label: msg('A toy for each job: a rocket, cat, castle or robot') },
+                { value: 'rocket', label: msg('Rocket') },
+                { value: 'cat', label: msg('Cat') },
+                { value: 'castle', label: msg('Castle tower') },
+                { value: 'robot', label: msg('Robot') },
+                { value: 'vase', label: msg('Twisted vase') },
+              ],
+            },
+          },
+        },
         { name: 'layer_height', selector: { number: { min: 0.04, max: 1, step: 0.01, mode: 'box', unit_of_measurement: 'mm' } } },
         {
           name: 'ams_layout',
@@ -668,9 +685,10 @@ export const CARDS: CardDef[] = [
           },
         },
       ],
-      labels: { device: msg('Printer'), layer_height: msg('Layer height'), ams_layout: msg('AMS units') },
+      labels: { device: msg('Printer'), print_shape: msg('On the plate'), layer_height: msg('Layer height'), ams_layout: msg('AMS units') },
       helpers: {
-        layer_height: msg('What your prints are sliced at, so the print on the plate stands as tall as the real one. 0.2 mm if empty.'),
+        print_shape: msg('Home Assistant can’t tell what you’re printing, so the plate shows a toy built up as far as the job has got. A job named for one (“rocket”, “cat”…) gets that one.'),
+        layer_height: msg('What your prints are sliced at, so what’s on the plate stands as tall as the real print (a toy at least 100 mm). 0.2 mm if empty.'),
         ams_layout: msg('Where the AMS units are drawn. Two or more can’t all sit on the printer, so by default they stand in a row under it, each with its spools and trays.'),
       },
     },
@@ -797,6 +815,34 @@ export const CARDS: CardDef[] = [
       ],
       labels: { device: msg('Speaker'), finish: msg('Colour') },
       helpers: { finish: msg('Match your speaker: white (as it’s drawn unless you say) or black.') },
+    },
+  },
+  {
+    type: 'marantz-na6006-card',
+    ctor: MarantzNa6006Card,
+    name: msg('Marantz NA6006'),
+    description:
+      msg('Animated Marantz NA6006 (HEOS integration): a ray-traced 3D model on a sideboard in silver-gold or black, its display showing what’s playing as the player does, the cover, the track’s progress, play, pause, skip, shuffle, repeat and volume, your HEOS favorites and every HEOS player’s inputs, grouping with other HEOS players, the queue and its details.'),
+    editor: {
+      integrations: ['heos'],
+      devices: [{ integration: 'heos', manufacturer: 'Marantz', model: 'NA6006' }],
+      roles: [{ name: 'player', label: msg('Media player'), domain: ['media_player'] }],
+      extra: [
+        {
+          name: 'finish',
+          selector: {
+            select: {
+              mode: 'dropdown',
+              options: [
+                { value: 'silver_gold', label: msg('Silver-gold') },
+                { value: 'black', label: msg('Black') },
+              ],
+            },
+          },
+        },
+      ],
+      labels: { device: msg('Player'), finish: msg('Finish') },
+      helpers: { finish: msg('Match your player: silver-gold (as it’s drawn unless you say) or black.') },
     },
   },
   {

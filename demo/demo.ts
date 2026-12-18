@@ -47,6 +47,8 @@ if (picker) {
 for (const fx of new Set(DEMO_FIXTURES.map((f) => f.fixture))) hass.add(fx);
 
 const grid = document.getElementById('grid')!;
+// ?width=440: columns that wide too, so a card's neighbour doesn't overlap it
+if (width) grid.style.gridTemplateColumns = `repeat(auto-fill, ${width}px)`;
 const cards: Array<HTMLElement & { hass?: unknown; setConfig(c: unknown): void }> = [];
 for (const fx of DEMO_FIXTURES) {
   const def = CARDS.find((c) => c.type === fx.type);

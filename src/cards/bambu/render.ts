@@ -3,6 +3,7 @@ import type { TemplateResult } from 'lit';
 import { AMS, AMS_VB, LOGO, SCREEN, VB, amsCam, amsFrontFrame, amsSlotPoint, frontFrame, screenFrame, stageAt, type Frame2 } from './model';
 import { scaleAt, type Camera } from '../../shared/space';
 import { t } from '../../i18n';
+import { TOY_THUMBS, type PrintShape } from './toys';
 
 export { VB, AMS_VB };
 
@@ -22,6 +23,8 @@ export interface ScreenView {
   cover?: string;
   /** The print's colour, for the thumbnail when there's no cover image. */
   color: string;
+  /** What the plate shows printing, for that thumbnail (the vase unless set). */
+  shape?: PrintShape;
   nozzle?: string;
   bed?: string;
   chamber?: string;
@@ -55,8 +58,12 @@ function clip(s: string, n: number): string {
   return s.length > n ? `${s.slice(0, n - 1)}…` : s;
 }
 
-/** A small vase in the print's colour, when there's no cover image. */
-function thumb(color: string, x: number, y: number, w: number, h: number) {
+/** What's printing (a toy, or a small vase) in the print's colour, when there's no cover image. */
+function thumb(color: string, x: number, y: number, w: number, h: number, shape: PrintShape = 'vase') {
+  if (shape !== 'vase')
+    return svg`<rect x=${x} y=${y} width=${w} height=${h} rx="1.6" fill="#2a2d31" />
+      <ellipse cx=${x + w / 2} cy=${y + h * 0.92} rx=${w * 0.3} ry="1.2" fill="#1c1e21" />
+      <path d=${TOY_THUMBS[shape]} transform=${`translate(${x} ${y}) scale(${w} ${h})`} fill=${color} />`;
   const cx = x + w / 2;
   const by = y + h * 0.86;
   const top = y + h * 0.2;
@@ -108,7 +115,7 @@ function screenUi(s: ScreenView, uid: string) {
         ? svg`<rect x=${tx} y=${ty} width=${tw} height=${tw} rx="1.6" fill="#2a2d31" />
             <clipPath id=${`${uid}-thumb`}><rect x=${tx} y=${ty} width=${tw} height=${tw} rx="1.6" /></clipPath>
             <image href=${s.cover} x=${tx} y=${ty} width=${tw} height=${tw} preserveAspectRatio="xMidYMid meet" clip-path=${`url(#${uid}-thumb)`} />`
-        : thumb(s.color, tx, ty, tw, tw)}
+        : thumb(s.color, tx, ty, tw, tw, s.shape)}
     ${s.task && s.mode !== 'idle' ? svg`<text x=${rx} y=${ty + 3.6} font-size="3.4" fill="#c9ccd1">${clip(s.task, 22)}</text>` : nothing}
     <text x=${rx} y=${ty + 15.5} font-size=${s.mode === 'idle' || s.mode === 'preparing' ? 8 : 10} font-weight="600" fill=${s.mode === 'idle' ? '#e9ebee' : '#fff'}>${big}</text>
     ${line2 ? svg`<text x=${rx} y=${ty + 21.5} font-size="3.2" fill=${s.mode === 'paused' || s.mode === 'failed' ? accent : '#9aa0a8'}>${clip(line2, 26)}</text>` : nothing}

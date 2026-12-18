@@ -1,6 +1,7 @@
 import { CAMERA_GLSL, GlScene, type Region } from '../../shared/gl-scene';
 import { f, type Camera } from '../../shared/space';
 import { AMS, AMS_AXLE, BODY, CHAMBER, COUPLER, DOOR, EXT, EXT_ARM, FRONT, GANTRY, HEAD, LED, NOZZLE_Y, OPENING, PLATE, SCREEN, SCREWS } from './model';
+import { SHAPE_CODE, TOY_GLSL, type PrintShape } from './toys';
 
 /**
  * The X1-Carbon, ray-marched on the GPU, in four layers the stage stacks:
@@ -88,6 +89,7 @@ uniform float uLayer;   // 0 floor, 1 chamber, 2 toolhead, 3 body, 4 body tinted
 uniform float uBedY;    // the plate's top
 uniform vec3 uPrint;    // printed height, the print's full height, 1 when there is a print on the plate
 uniform vec3 uPrintCol;
+uniform float uShape;   // what's printing: a toy (0 rocket, 1 cat, 2 castle, 3 robot) or 4 the vase (toys.ts)
 uniform float uLight;   // the chamber light
 uniform float uAms;     // 1 with the AMS on top
 uniform vec3 uS0;       // the AMS's four spools' colours
@@ -322,11 +324,20 @@ vec2 mapBody(vec3 p) {
 }
 
 // ---- the chamber -------------------------------------------------------------------------------------
+${TOY_GLSL}
+
 float sdPrint(vec3 p) {
   vec3 q = p - vec3(0.0, uBedY, 0.0);
   float H = max(uPrint.y, 1.0);
   float h = uPrint.x;
   if (uPrint.z < 0.5 || h <= 0.05) return 1e5;
+  if (uShape < 3.5) {
+    // a toy, scaled to the print's full height, cut off at the height printed so far (each toy lies within
+    // 0.34 of its height either side)
+    float tb = sdBox(q - vec3(0.0, h * 0.5, 0.0), vec3(0.34 * H, h * 0.5 + 1.0, 0.34 * H));
+    if (tb > 8.0) return tb;
+    return max(sdToy(q / H, uShape) * H, q.y - h);
+  }
   float bb = sdBox(q - vec3(0.0, h * 0.5, 0.0), vec3(70.0, h * 0.5 + 1.0, 70.0));
   if (bb > 8.0) return bb;
   float t = clamp(q.y / H, 0.0, 1.0);
@@ -828,6 +839,8 @@ export interface SceneState {
   print: boolean;
   /** The print's colour (linear RGB 0–1). */
   printCol: [number, number, number];
+  /** What's printing: one of the toys, or the vase. */
+  shape: PrintShape;
   light: boolean;
   ams: boolean;
   /** The AMS's four spools: colour (linear RGB) and filament radius (0 for an empty slot). */
@@ -839,7 +852,7 @@ export interface SceneState {
 export type Layer = 'floor' | 'chamber' | 'head' | 'body' | 'trace' | 'ams';
 const LAYER: Record<Layer, number> = { floor: 0, chamber: 1, head: 2, body: 3, trace: 4, ams: 5 };
 
-const scene = new GlScene('bambu', FRAG, ['uDark', 'uLayer', 'uBedY', 'uPrint', 'uPrintCol', 'uLight', 'uAms', 'uS0', 'uS1', 'uS2', 'uS3', 'uSpoolR', 'uExt'] as const);
+const scene = new GlScene('bambu', FRAG, ['uDark', 'uLayer', 'uBedY', 'uPrint', 'uPrintCol', 'uShape', 'uLight', 'uAms', 'uS0', 'uS1', 'uS2', 'uS3', 'uSpoolR', 'uExt'] as const);
 
 export const glAvailable = () => scene.available();
 export const onRestore = (cb: () => void) => scene.onRestore(cb);
@@ -854,6 +867,7 @@ export function drawScene(cam: Camera, st: SceneState, layer: Layer, region: Reg
       gl.uniform1f(u.uBedY, st.bedY);
       gl.uniform3f(u.uPrint, st.printH, st.printTotal, st.print ? 1 : 0);
       gl.uniform3f(u.uPrintCol, ...st.printCol);
+      gl.uniform1f(u.uShape, SHAPE_CODE[st.shape]);
       gl.uniform1f(u.uLight, st.light ? 1 : 0);
       gl.uniform1f(u.uAms, st.ams ? 1 : 0);
       const sp = (i: number) => st.spools[i] ?? { col: [0.5, 0.5, 0.5] as [number, number, number], r: 0 };

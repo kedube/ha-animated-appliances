@@ -34,6 +34,9 @@ import { drawScene as drawXb, type SceneState as XbState } from '../src/cards/xb
 import { consoleStageStyles, renderConsole } from '../src/cards/xbox/render';
 import { STAGE_CAM as XB_CAM, VB as XBVB, XBOX_REFS } from '../src/cards/xbox/model';
 import { drawScene as drawRc, type SceneState as RcState } from '../src/cards/rachio/gl';
+import { drawScene as drawNa, type SceneState as NaState } from '../src/cards/marantz/gl';
+import { marantzStageStyles, renderPlayer, type PlayerView } from '../src/cards/marantz/render';
+import { NA_REFS, STAGE_CAM as NA_CAM, VB as NAVB } from '../src/cards/marantz/model';
 import { controllerStageStyles, renderController, type ControllerView } from '../src/cards/rachio/render';
 import { RACHIO_REFS, STAGE_CAM as RC_CAM, VB as RCVB } from '../src/cards/rachio/model';
 import { drawScene as drawGe, type SceneState as GeState } from '../src/cards/ge-laundry/gl';
@@ -163,7 +166,7 @@ table.vitalwalk = () => {
 
 // The X1-Carbon is a 3D model too: state.trace names a reference in X1C_REFS (or `stage`, the card's own
 // view, composited); state.cam (with state.w/state.h) is a free camera. The scene: state.ams, state.bed
-// (the plate's top, mm), state.printH/printTotal, state.headX, state.door (degrees), state.light, state.dark;
+// (the plate's top, mm), state.printH/printTotal, state.shape (a toy, or vase), state.headX, state.door (degrees), state.light, state.dark;
 // state.layer picks one layer alone (floor, chamber, head, body, trace).
 if (state.cam && device === 'bambu') X1C_REFS.cam = { w: state.w ?? 1200, h: state.h ?? 900, cam: makeCamera(state.cam) };
 table.bambu = () => {
@@ -195,6 +198,7 @@ const blState = (): BlState => {
     printTotal: Number(state.printTotal ?? 86),
     print: printH > 0,
     printCol: linearRgb(state.printCol ?? '#00AE42', [0.5, 0.5, 0.5]),
+    shape: state.shape ?? 'rocket',
     light: state.light !== false,
     ams: !!state.ams,
     spools: cols.map((c, i) => ({ col: linearRgb(c, [0.5, 0.5, 0.5]), r: filamentR(remain[i]) })),
@@ -299,6 +303,34 @@ table.rachio = () => {
   document.head.appendChild(css);
   const top = state.svg === false ? '' : renderController(view, 'tr', true, { cam, size });
   return [html`<canvas id="r3d" width=${ref.w} height=${ref.h}></canvas>${top}`, ref];
+};
+
+// The Marantz NA6006 is a 3D model too: state.trace names a reference in NA_REFS (or `stage`, the
+// card's own view, composited); state.cam (with state.w/state.h) is a free camera. state.dark,
+// state.finish ('silver_gold' or 'black'), state.display (a PlayerView's display) and state.svg false
+// (leaves out the printing, the display and the lights); state.solid draws it untinted, state.ss
+// supersampled (as the card does).
+if (state.cam && device === 'marantz') NA_REFS.cam = { w: state.w ?? 1200, h: state.h ?? 900, cam: makeCamera(state.cam) };
+table.marantz = () => {
+  const k = state.trace ?? 'stage';
+  const dens = Number(state.density ?? 3);
+  const ref = k === 'stage' ? { w: NAVB[0] * dens, h: NAVB[1] * dens } : NA_REFS[k];
+  const cam = k === 'stage' ? NA_CAM : NA_REFS[k].cam;
+  const size: [number, number] = k === 'stage' ? [NAVB[0], NAVB[1]] : [ref.w, ref.h];
+  const view: PlayerView = {
+    dark: !!state.dark,
+    finish: state.finish ?? 'silver_gold',
+    power: state.power ?? 'on',
+    display: state.display ?? { lines: ['AAC 263kbps', 'Your Music - Marantz', ''], time: { at: '0:29', left: '-2:43', play: 'play' } },
+  };
+  const css = document.createElement('style');
+  css.textContent = `#host { position: relative; }
+    #host canvas, #host svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+    #host canvas.na-back, #host canvas.na-obj { display: none; }
+    ${marantzStageStyles}`;
+  document.head.appendChild(css);
+  const top = state.svg === false ? '' : renderPlayer(view, 'tr', true, { cam, size });
+  return [html`<canvas id="n3d" width=${ref.w} height=${ref.h}></canvas>${top}`, ref];
 };
 
 // The GE washer and dryer are 3D models too (device ge-washer or ge-dryer): state.trace names a
@@ -478,6 +510,25 @@ if (device === 'rachio') {
   }
   document.body.dataset.ms = String(Math.round(performance.now() - t0));
 }
+if (device === 'marantz') {
+  const k = state.trace ?? 'stage';
+  const cv = host.querySelector('#n3d') as HTMLCanvasElement;
+  const g = cv.getContext('2d')!;
+  const st: NaState = { dark: !!state.dark, finish: state.finish ?? 'silver_gold' };
+  const t0 = performance.now();
+  const full = { x: 0, y: 0, w: cv.width, h: cv.height };
+  if (k === 'stage') {
+    const dens = Number(state.density ?? 3);
+    // state.only: 'backdrop' or 'objects' alone
+    if (state.only !== 'objects') drawNa(NA_CAM, st, 'backdrop', { x: 0, y: 0, w: NAVB[0], h: NAVB[1] }, dens * 0.6, g, full);
+    if (state.only !== 'backdrop') drawNa(NA_CAM, st, 'objects', { x: 0, y: 0, w: NAVB[0], h: NAVB[1] }, dens * Number(state.ss ?? 2), g, full, state.only === 'objects');
+  } else {
+    const r = NA_REFS[k];
+    if (state.backdrop) drawNa(r.cam, st, 'backdrop', { x: 0, y: 0, w: r.w, h: r.h }, 1, g, full);
+    drawNa(r.cam, st, state.solid ? 'objects' : 'trace', { x: 0, y: 0, w: r.w, h: r.h }, Number(state.ss ?? 1), g, full, !state.backdrop);
+  }
+  document.body.dataset.ms = String(Math.round(performance.now() - t0));
+}
 if (geKind) {
   const k = state.trace ?? 'stage';
   const cv = host.querySelector('#ge3d') as HTMLCanvasElement;
@@ -557,6 +608,18 @@ if (geKind) {
   cv.height = h;
   const g = cv.getContext('2d', { willReadFrequently: true })!;
   drawRc(makeCamera(o), { dark: false }, 'mask', { x: 0, y: 0, w, h }, 1, g, { x: 0, y: 0, w, h });
+  const d = g.getImageData(0, 0, w, h).data;
+  const out = new Uint8Array(w * h);
+  for (let i = 0; i < out.length; i++) out[i] = d[i * 4 + 3] > 128 ? 1 : 0;
+  return Array.from(out);
+};
+// The player's silhouette for a camera, as an alpha mask (camera fitting).
+(window as any).naMask = (w: number, h: number, o: Parameters<typeof makeCamera>[0]) => {
+  const cv = document.createElement('canvas');
+  cv.width = w;
+  cv.height = h;
+  const g = cv.getContext('2d', { willReadFrequently: true })!;
+  drawNa(makeCamera(o), { dark: false, finish: 'silver_gold' }, 'mask', { x: 0, y: 0, w, h }, 1, g, { x: 0, y: 0, w, h });
   const d = g.getImageData(0, 0, w, h).data;
   const out = new Uint8Array(w * h);
   for (let i = 0; i < out.length; i++) out[i] = d[i * 4 + 3] > 128 ? 1 : 0;

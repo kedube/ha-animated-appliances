@@ -248,7 +248,7 @@ export class PrinterStage {
       if (fin && performance.now() - t0 > 500) this.slow = true;
       this.keys.body = bk;
     }
-    const ck = `${base}|${st.bedY.toFixed(1)}|${st.print ? `${st.printH.toFixed(1)}/${st.printTotal.toFixed(1)}:${col(st.printCol)}` : '-'}|${st.light}|${q}`;
+    const ck = `${base}|${st.bedY.toFixed(1)}|${st.print ? `${st.shape}:${st.printH.toFixed(1)}/${st.printTotal.toFixed(1)}:${col(st.printCol)}` : '-'}|${st.light}|${q}`;
     if (ck !== this.keys.chamber) {
       const g = ctx2d(this.canvas('bl-chamber')!);
       if (!g) return true;

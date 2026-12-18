@@ -15,6 +15,7 @@ import { vitalwalkFixture } from '../src/cards/vitalwalk/fixture';
 import { x1cFixture } from '../src/cards/bambu/fixture';
 import { saturnFixture } from '../src/cards/elegoo/fixture';
 import { SONOS_ERA_DEVICE, sonosFixture } from '../src/cards/sonos/fixture';
+import { marantzFixture } from '../src/cards/marantz/fixture';
 import { xboxFixture } from '../src/cards/xbox/fixture';
 import { rachioFixture } from '../src/cards/rachio/fixture';
 import { deskFixture } from '../src/cards/desk/fixture';
@@ -37,6 +38,8 @@ const ratgdo = ratgdoFixture();
 
 // The GE washer and dryer, and the same two again in two of GE's coloured finishes (a real machine's is read from its model number).
 const washer = washerFixture();
+// both NA6006s, the silver-gold and the black, play from one simulated player
+const marantz = marantzFixture({ simulate: true });
 const dryer = dryerFixture();
 
 const isoDaysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
@@ -69,6 +72,8 @@ export const DEMO_FIXTURES: DemoEntry[] = [
   { type: 'elegoo-saturn-4-ultra-card', fixture: saturnFixture({ simulate: true }) },
   { type: 'sonos-one-card', fixture: sonos },
   { type: 'sonos-era-300-card', fixture: sonos, config: { device: SONOS_ERA_DEVICE } },
+  { type: 'marantz-na6006-card', fixture: marantz },
+  { type: 'marantz-na6006-card', fixture: marantz, config: { finish: 'black' } },
   { type: 'xbox-series-x-card', fixture: xboxFixture() },
   { type: 'rachio-3-card', fixture: rachioFixture() },
   { type: 'door-lock-card', fixture: levelLockFixture() },

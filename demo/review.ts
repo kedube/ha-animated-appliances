@@ -20,6 +20,7 @@ import { vitalwalkFixture, vwIds } from '../src/cards/vitalwalk/fixture';
 import { DEMO_EXT, DEMO_OBJECTS, amsIds, demoPickImage, demoTrays, x1cFixture, x1cIds } from '../src/cards/bambu/fixture';
 import { DEMO_FILE, DEMO_LAYERS, LAYER_S, saturnFixture, saturnIds } from '../src/cards/elegoo/fixture';
 import { mediaAttrs as sonosMedia, sonosFixture, sonosIds } from '../src/cards/sonos/fixture';
+import { STUDY_PLAYER, NA6006_PLAYER, NA_QUEUE, heosInputAttrs, heosIdleAttrs, heosStationAttrs, heosTrackAttrs, marantzFixture } from '../src/cards/marantz/fixture';
 import { xboxFixture, xboxIds, xboxShow } from '../src/cards/xbox/fixture';
 import { RACHIO_SCHEDULES, rachioFixture, rachioIds, rachioShow } from '../src/cards/rachio/fixture';
 import { LOCK_IMAGES } from './lock-images';
@@ -1357,20 +1358,48 @@ const DEVICES: Device[] = [
     title: 'Bambu Lab X1-Carbon',
     integration: 'Bambu Lab (greghesp/ha-bambulab)',
     blurb:
-      'A 3D model drawn with WebGL, straight on, from Bambu Lab’s product pictures and the X1-Carbon’s published dimensions (389 × 389 × 457 mm, a 256 mm cube to print in): the frame with its tilted touchscreen, the tinted glass door on its hinges, the black chamber with its three lead screws, carbon rods and belts, the toolhead with its fan and ducts, and the textured PEI plate on its heated bed. On top sits the AMS, its smoked lid showing four spools in their own colours, filled to what each tray reports, and the external spool hangs edge-on on a holder at its left side. The bed drops a layer at a time as the print grows in the colour that feeds it; the toolhead traces walls and infill, probes the plate while levelling and wipes over the chute while changing filament; the door swings open with the door sensor; the light follows the chamber light. The touchscreen shows the job as the printer does. Controls go through the integration: Pause, Resume and Stop (asks twice), skipping objects (on the plate’s pick image too), the nozzle’s and the bed’s targets, the speed profile, the chamber light, the fans, the camera, loading and unloading filament, and each tray’s details; Details lists the job’s and the printer’s other facts. Actions moves the toolhead and the bed, extrudes and retracts, re-reads RFID tags, dries an AMS 2 Pro, syncs the filament inventory, sends G-code and clears the file cache; Diagnostics lists the serial numbers, the network and the connection.',
+      'A 3D model drawn with WebGL, straight on, from Bambu Lab’s product pictures and the X1-Carbon’s published dimensions (389 × 389 × 457 mm, a 256 mm cube to print in): the frame with its tilted touchscreen, the tinted glass door on its hinges, the black chamber with its three lead screws, carbon rods and belts, the toolhead with its fan and ducts, and the textured PEI plate on its heated bed. On top sits the AMS, its smoked lid showing four spools in their own colours, filled to what each tray reports, and the external spool hangs edge-on on a holder at its left side. The bed drops as the print grows in the colour that feeds it: Home Assistant can’t tell what’s printing, so it’s a toy built up as far as the job’s percentage (a rocket, a cat, a castle tower or a robot, the one the job’s name picks; print_shape sets one, or the twisted vase); the toolhead traces walls and infill, probes the plate while levelling and wipes over the chute while changing filament; the door swings open with the door sensor; the light follows the chamber light. The touchscreen shows the job as the printer does. Controls go through the integration: Pause, Resume and Stop (asks twice), skipping objects (on the plate’s pick image too), the nozzle’s and the bed’s targets, the speed profile, the chamber light, the fans, the camera, loading and unloading filament, and each tray’s details; Details lists the job’s and the printer’s other facts. Actions moves the toolhead and the bed, extrudes and retracts, re-reads RFID tags, dries an AMS 2 Pro, syncs the filament inventory, sends G-code and clears the file cache; Diagnostics lists the serial numbers, the network and the connection.',
     fixture: () => x1cFixture({ simulate: true }),
     states: [
       {
         name: 'Printing · layer 187 of 432',
-        note: 'The vase is 37 mm tall in Bambu Green; the bed sits that far below the nozzle; the toolhead traces the walls and infill. The touchscreen shows 43 %.',
+        note: 'The job, “Twisted hex vase”, picks the cat: 43 % of it built (43 of its 100 mm) in Bambu Green, the bed that far below the nozzle; the toolhead traces the walls and infill across the cat’s width. The touchscreen shows 43 % and, with no cover image, the cat.',
         facts: ['print_status: running', 'current_layer: 187 / 432', 'active tray: AMS 1 slot 2'],
         setup: (h) => x1cAt(h, { status: 'running', layer: 187, slot: 1 }),
       },
       {
         name: 'Ludicrous speed · nearly done',
-        note: 'The toolhead runs 166 % of its standard speed; the print stands 80 mm, the bed low.',
+        note: 'The toolhead runs 166 % of its standard speed; the cat stands 92 of its 100 mm, the tips of its ears still to come, the bed low.',
         facts: ['speed_profile: ludicrous', 'current_layer: 401 / 432'],
         setup: (h) => x1cAt(h, { status: 'running', layer: 401, slot: 2, speed: 'ludicrous' }),
+      },
+      {
+        name: 'A rocket · 70 %',
+        note: 'Its three fins, the porthole and the band under the nose are printed, the nose just begun; the toolhead keeps within the body’s width.',
+        facts: ['print_shape: rocket', 'current_layer: 303 / 432'],
+        config: { print_shape: 'rocket' },
+        setup: (h) => x1cAt(h, { status: 'running', layer: 303, slot: 1 }),
+      },
+      {
+        name: 'A robot · 80 %',
+        note: 'Its feet, legs, body and arms, and its head up past the eyes; the ear bolts are done, the antenna comes last. In the blue on slot 3.',
+        facts: ['print_shape: robot', 'current_layer: 346 / 432'],
+        config: { print_shape: 'robot' },
+        setup: (h) => x1cAt(h, { status: 'running', layer: 346, slot: 2 }),
+      },
+      {
+        name: 'A castle tower · finished',
+        note: 'The whole tower on the lowered bed: the plinth, the courses of stone, the arched door and arrow slits, the corbels and the battlements.',
+        facts: ['print_shape: castle', 'print_status: finish'],
+        config: { print_shape: 'castle' },
+        setup: (h) => x1cAt(h, { status: 'finish', layer: 432 }),
+      },
+      {
+        name: 'The twisted vase',
+        note: 'print_shape: vase, as the card drew it before: six-sided, twisting as it rises, as tall as the layers printed (37 of its 86 mm); the touchscreen shows a vase.',
+        facts: ['print_shape: vase', 'current_layer: 187 / 432'],
+        config: { print_shape: 'vase' },
+        setup: (h) => x1cAt(h, { status: 'running', layer: 187, slot: 1 }),
       },
       {
         name: 'Preparing · auto bed levelling',
@@ -1395,13 +1424,13 @@ const DEVICES: Device[] = [
       },
       {
         name: 'Finished',
-        note: 'The whole vase on the plate, the bed lowered to take it off; 100 % on the screen.',
+        note: 'The whole cat on the plate, ears and all, the bed lowered to take it off; 100 % on the screen.',
         facts: ['print_status: finish', 'current_layer: 432 / 432'],
         setup: (h) => x1cAt(h, { status: 'finish', layer: 432 }),
       },
       {
         name: 'Failed · HMS error',
-        note: 'Half a vase left on the plate; the error from the printer’s health system in an alert.',
+        note: 'Half a cat left on the plate (49 %); the error from the printer’s health system in an alert.',
         facts: ['print_status: failed', 'hms_errors: on', 'print_error: on'],
         setup: (h) => {
           const X = x1cIds();
@@ -1448,7 +1477,7 @@ const DEVICES: Device[] = [
       },
       {
         name: 'Two AMS units',
-        note: 'Two can’t both sit on the printer: it stands alone, and the two units stand in a row under it, each drawn with its spools and humidity; the slot feeding (AMS 2, slot 2) is lit and the vase prints in its gold.',
+        note: 'Two can’t both sit on the printer: it stands alone, and the two units stand in a row under it, each drawn with its spools and humidity; the slot feeding (AMS 2, slot 2) is lit and the cat prints in its gold.',
         facts: ['AMS 1 + AMS 2', 'ams_layout: auto', 'active tray: AMS 2 slot 2'],
         fixture: () => x1cFixture({ simulate: true, ams: 2 }),
         setup: (h) => x1cAt(h, { status: 'running', layer: 187, slot: 5, ams: 2 }),
@@ -2026,6 +2055,96 @@ const DEVICES: Device[] = [
         note: 'Unavailable: the lights out and the controls off.',
         facts: ['state: unavailable'],
         setup: (h) => h.set(sonosIds('era300').player, 'unavailable'),
+      },
+    ],
+  },
+  {
+    id: 'marantz-na6006',
+    type: 'marantz-na6006-card',
+    title: 'Marantz NA6006',
+    integration: 'HEOS (core)',
+    blurb:
+      'A 3D model drawn with WebGL on a sideboard, fitted to Marantz’s dimension drawing and its studio photo of the front (440 × 106 × 329 mm): the brushed panel between the two curved cheeks, the display window with its glass, sill and printing, the rings (cursor and ENTER on the left, play, pause, stop and skip on the right), BACK and INPUT, the USB socket (its plated shell, flared at the front, and the black tongue with its pins), PHONES (a chromed socket in a rubber grommet) and its LEVEL knob (bead blasted, on a domed flange in a well with a polished bevel, its scale of 11 dots round it), the power button on the left cheek and the turned feet, seen straight on from where Marantz’s photo was taken. The display shows what the player shows: the source above, the track large in the middle (scrolling when it’s long), and below where it is, play, pause or stop and the time left; a station or an input only its mark. Silver-gold or black (finish). The card plays, pauses or stops, skips, shuffles and repeats; sets the volume and mute; plays HEOS favorites and any HEOS player’s input; groups and ungroups HEOS players; lists, plays from, trims and clears the queue; and lists the player’s details. HEOS can’t seek, so the track’s bar only shows where it is.',
+    fixture: () => marantzFixture({ simulate: true }),
+    states: [
+      {
+        name: 'Playing',
+        note: 'The cover and the track over the wall; the display: the source, “Title - Artist”, the time with ▶ and the time left.',
+        facts: ['state: playing', 'media_source_id: 1024', 'media_position: 29'],
+      },
+      {
+        name: 'Paused',
+        note: 'The display’s mark turns to pause; the time stops.',
+        facts: ['state: paused'],
+        setup: (h) => h.set(NA6006_PLAYER, 'paused'),
+      },
+      {
+        name: 'Long title',
+        note: 'Too long for the display: it scrolls across, the way the player does.',
+        facts: ['media_title: 34 characters'],
+        setup: (h) => h.set(NA6006_PLAYER, 'playing', { ...heosTrackAttrs(NA_QUEUE, 5, 61), media_title: 'Lantern Street (Extended Night Mix)' }),
+      },
+      {
+        name: 'Station',
+        note: 'A TuneIn favorite: the station above, what’s on in the middle, only the mark below; no skipping, shuffle or repeat; the big button stops.',
+        facts: ['media_type: station', 'source: Evening Radio'],
+        setup: (h) => h.set(NA6006_PLAYER, 'playing', heosStationAttrs()),
+      },
+      {
+        name: 'Input',
+        note: 'The optical input: its name on the display, no cover.',
+        facts: ['source: Lounge - Optical In 1', 'media_source_id: 1027'],
+        setup: (h) => h.set(NA6006_PLAYER, 'playing', heosInputAttrs('Lounge - Optical In 1')),
+      },
+      {
+        name: 'Idle',
+        note: 'Nothing to play: the display shows the player’s name.',
+        facts: ['state: idle', 'no media'],
+        setup: (h) => h.set(NA6006_PLAYER, 'idle', heosIdleAttrs()),
+      },
+      {
+        name: 'Muted',
+        note: 'Muted beside the status, and the alert.',
+        facts: ['is_volume_muted: true'],
+        setup: (h) => h.set(NA6006_PLAYER, undefined, { is_volume_muted: true }),
+      },
+      {
+        name: 'Black',
+        note: 'finish: black: black anodised panel and cheeks, the rings’ bevels bright, the printing light.',
+        facts: ['finish: black'],
+        config: { finish: 'black' },
+      },
+      {
+        name: 'Grouped',
+        note: 'Playing with the study’s HEOS speaker: Group shows both rooms on, the NA6006 leading.',
+        facts: ['group_members: lounge, study'],
+        setup: (h) => {
+          const g = { group_members: [NA6006_PLAYER, STUDY_PLAYER] };
+          h.set(NA6006_PLAYER, undefined, g);
+          h.set(STUDY_PLAYER, 'playing', { ...heosTrackAttrs(NA_QUEUE, 1, 29), ...g });
+        },
+        config: { show_controls: true },
+        ui: (card) => tap(card, 'button.chip', 'Group'),
+      },
+      {
+        name: 'Queue',
+        note: 'heos.get_queue: the track playing marked; play one, take one out, or clear it (twice).',
+        facts: ['heos.get_queue: 6 tracks'],
+        config: { show_controls: true },
+        ui: (card) => tap(card, 'button.chip', 'Queue'),
+      },
+      {
+        name: 'Inputs',
+        note: 'Every HEOS player’s inputs: the NA6006’s optical and coaxial, the study’s AUX.',
+        facts: ['source_list: 3 favorites, 3 inputs'],
+        config: { show_controls: true },
+        ui: (card) => tap(card, 'button.chip', 'Inputs'),
+      },
+      {
+        name: 'Offline',
+        note: 'Unavailable: the display dark and the controls off.',
+        facts: ['state: unavailable'],
+        setup: (h) => h.set(NA6006_PLAYER, 'unavailable'),
       },
     ],
   },

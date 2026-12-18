@@ -61,6 +61,7 @@ import { PrinterStage, type Quality } from './stage';
 import { glAvailable, linearRgb, onRestore, type SceneState } from './gl';
 import { x1cFixture } from './fixture';
 import { BED_IDLE, BUILD_H, NOZZLE_Y, filamentR, stageCam } from './model';
+import { TOY_MIN_H, printShape, toyHalfWidth, type PrintShape } from './toys';
 import { msg, t, tn, tx } from '../../i18n';
 
 type Role =
@@ -137,6 +138,8 @@ export type AmsLayout = 'auto' | 'top' | 'row' | 'none';
 export interface BambuConfig extends BaseConfig {
   /** Layer height the print was sliced at (mm), for how tall it stands: 0.2 unless set. */
   layer_height?: number;
+  /** What the plate shows printing: a toy the job's name picks (auto, the default), one of the toys, or the vase. */
+  print_shape?: PrintShape | 'auto';
   ams_layout?: AmsLayout;
 }
 
@@ -1127,18 +1130,31 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
     return Number.isFinite(lh) && lh > 0.02 && lh < 1.2 ? lh : 0.2;
   }
 
-  /** The print's full height and how much of it is printed (mm). */
+  /** What the plate shows printing (toys.ts): the configured shape, else the toy the job's name picks. */
+  private shape(): PrintShape {
+    return printShape(this._config?.print_shape, this.st('task') || this.st('gcode_file') || undefined);
+  }
+
+  /**
+   * How tall what's printing stands when it's done, and how much of it is printed (mm): as tall as the
+   * print (its layers × layer_height, 90 mm if the layers aren't known), a toy at least TOY_MIN_H. A toy is
+   * printed as far as the job's percentage (its layers if there's none); the vase as far as its layers (its
+   * percentage if there are none), as the card always drew it.
+   */
   private heights(): { full: number; done: number } {
     const total = this.num('total_layers') ?? 0;
     let lh = this.layerH();
     if (total * lh > BUILD_H - 6) lh = (BUILD_H - 6) / total;
-    const full = total > 0 ? total * lh : 90;
+    const real = total > 0 ? total * lh : 90;
+    const full = this.shape() === 'vase' ? real : Math.min(BUILD_H - 6, Math.max(real, TOY_MIN_H));
     const p = this.phase();
     if (p === 'finished') return { full, done: full };
+    const pct = this.num('progress');
     const layer = this.num('layer');
-    if (layer !== undefined) return { full, done: Math.min(full, layer * lh) };
-    const pct = this.num('progress') ?? 0;
-    return { full, done: (full * pct) / 100 };
+    const byLayer = layer !== undefined ? (layer * lh) / real : undefined;
+    const byPct = pct !== undefined ? pct / 100 : undefined;
+    const frac = (this.shape() === 'vase' ? byLayer ?? byPct : byPct ?? byLayer) ?? 0;
+    return { full, done: full * Math.min(1, Math.max(0, frac)) };
   }
 
   /** Where the plate's top belongs, and whether a print stands on it. */
@@ -2552,6 +2568,7 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
       stage: p === 'preparing' || p === 'paused' || p === 'failed' ? this.stageName(true) ?? (p === 'failed' ? 'Failed' : undefined) : undefined,
       cover: pic,
       color: this.lastColor ?? this.printColor() ?? '#9aa0a6',
+      shape: this.shape(),
       nozzle: this.ent('nozzle') ? `${nz}°${unit}` : undefined,
       bed: this.ent('bed') ? `${bd}°${unit}` : undefined,
       chamber: this.ent('chamber') ? `${ch}°${unit}` : undefined,
@@ -2670,6 +2687,7 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
       printTotal: full,
       print: bt.print,
       printCol: linearRgb(this.lastColor ?? this.printColor(), [0.45, 0.47, 0.5]),
+      shape: this.shape(),
       light: this.st('light') === 'on',
       ams: this.showAms(),
       spools: [0, 1, 2, 3].map((i) => toSpool(slots[i])),
@@ -2682,8 +2700,9 @@ export class BambuX1CarbonCard extends ApplianceCard<Role, BambuConfig> {
     const { done, full } = this.heights();
     // the print's half width at the height being printed (as gl.ts shapes it)
     const t = Math.min(1, done / Math.max(1, full));
+    const shape = this.shape();
     const r0 = full < 12 ? 56 : full > 70 ? 36 : 56 - ((full - 12) / 58) * 20;
-    const r = r0 * (0.8 + 0.3 * Math.sin(Math.PI * Math.min(t * 1.08, 1)) - 0.1 * t);
+    const r = shape === 'vase' ? r0 * (0.8 + 0.3 * Math.sin(Math.PI * Math.min(t * 1.08, 1)) - 0.1 * t) : toyHalfWidth(shape, t) * full;
     const rand = (a: number, b: number) => a + Math.random() * (b - a);
     switch (act) {
       case 'print': {

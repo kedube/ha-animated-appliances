@@ -5,6 +5,7 @@ export {
   mdiAlertCircleOutline,
   mdiApps,
   mdiArrowLeft,
+  mdiAudioInputRca,
   mdiAutorenew,
   mdiBottleTonic,
   mdiBrightness6,
