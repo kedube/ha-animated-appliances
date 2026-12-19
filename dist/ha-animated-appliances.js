@@ -1652,11 +1652,25 @@ var Y9=globalThis,Q9=Y9.ShadowRoot&&(Y9.ShadyCSS===void 0||Y9.ShadyCSS.nativeSha
         <stop offset="0" stop-color="#e8eef3" stop-opacity="0.2" />
         <stop offset="1" stop-color="#5d6772" stop-opacity="0.55" />
       </linearGradient>
+      <!-- the optical port's satin metal plate, its slot's lip and cavity, its screws (colours from a photo) -->
       <linearGradient id=${e("port")} x1="0" x2="1" y1="0" y2="1">
-        <stop offset="0" stop-color="#f7f8f9" />
-        <stop offset="0.5" stop-color="#9ba2a9" />
-        <stop offset="1" stop-color="#e3e6e9" />
+        <stop offset="0" stop-color="#a8a395" />
+        <stop offset="0.45" stop-color="#8f8979" />
+        <stop offset="1" stop-color="#a29d8f" />
       </linearGradient>
+      <linearGradient id=${e("portlip")} x1="0" x2="0" y1="0" y2="1">
+        <stop offset="0" stop-color="#4f483a" />
+        <stop offset="0.45" stop-color="#8d8676" />
+        <stop offset="1" stop-color="#ecebe8" />
+      </linearGradient>
+      <linearGradient id=${e("portslot")} x1="0" x2="1" y1="0" y2="0">
+        <stop offset="0" stop-color="#5b4c35" />
+        <stop offset="1" stop-color="#3d3424" />
+      </linearGradient>
+      <radialGradient id=${e("screw")} cx="0.45" cy="0.4" r="0.6">
+        <stop offset="0.3" stop-color="#f2f4f7" />
+        <stop offset="1" stop-color="#a9aeb4" />
+      </radialGradient>
       <radialGradient id=${e("shadow")} cx="0.5" cy="0.5" r="0.5">
         <stop offset="0.7" stop-color="#000" stop-opacity=${n.dark?.55:.28} />
         <stop offset="1" stop-color="#000" stop-opacity="0" />
@@ -1665,6 +1679,36 @@ var Y9=globalThis,Q9=Y9.ShadowRoot&&(Y9.ShadyCSS===void 0||Y9.ShadyCSS.nativeSha
         <stop offset="0" stop-color="#ff5a3c" stop-opacity="1" />
         <stop offset="1" stop-color="#ff2d1a" stop-opacity="0" />
       </radialGradient>
+      <!-- the test LED's mounting, its lens and the demand-reset button (colours from a photo of the meter) -->
+      <radialGradient id=${e("drop")} cx="0.5" cy="0.5" r="0.5">
+        <stop offset="0.5" stop-color="#3a3628" stop-opacity="0.6" />
+        <stop offset="0.75" stop-color="#3a3628" stop-opacity="0.38" />
+        <stop offset="1" stop-color="#3a3628" stop-opacity="0" />
+      </radialGradient>
+      <linearGradient id=${e("flange")} x1="0" x2="0" y1="0" y2="1">
+        <stop offset="0" stop-color="#e2e3e6" />
+        <stop offset="0.6" stop-color="#d3d5d5" />
+        <stop offset="1" stop-color="#bfc0bd" />
+      </linearGradient>
+      <linearGradient id=${e("collar")} x1="0" x2="0.3" y1="0" y2="1">
+        <stop offset="0" stop-color="#d6d7d5" />
+        <stop offset="0.55" stop-color="#cdcecb" />
+        <stop offset="1" stop-color="#a9aaa3" />
+      </linearGradient>
+      <radialGradient id=${e("lens")} cx="0.45" cy="0.55" r="0.6">
+        <stop offset="0" stop-color="#5a5342" />
+        <stop offset="0.7" stop-color="#4a4434" />
+        <stop offset="1" stop-color="#302b22" />
+      </radialGradient>
+      <radialGradient id=${e("dome")} cx="0.38" cy="0.32" r="0.75">
+        <stop offset="0" stop-color="#f4f5f7" />
+        <stop offset="0.5" stop-color="#dcdee0" />
+        <stop offset="1" stop-color="#b7b9ba" />
+      </radialGradient>
+      <linearGradient id=${e("button")} x1="0" x2="0" y1="0" y2="1">
+        <stop offset="0" stop-color="#d5d7d8" />
+        <stop offset="1" stop-color="#c2c5c7" />
+      </linearGradient>
     </defs>
 
     <!-- soft drop shadow -->
@@ -1701,29 +1745,56 @@ var Y9=globalThis,Q9=Y9.ShadowRoot&&(Y9.ShadyCSS===void 0||Y9.ShadyCSS.nativeSha
 
     ${CR(n,t)}
 
-    <!-- tab slides -->
-    ${[-1,1].map(s=>{let l=r+(s<0?-62:6),d=a-4;return $`<g>
-        <path d=${`M${l} ${d-2.2} H${l+38} M${l} ${d+2.2} H${l+38}`} stroke="#6b6d6a" stroke-width="1.6" stroke-linecap="round" />
-        <circle cx=${s<0?l+2:l+36} cy=${d} r="5.2" fill="#cfd0cb" stroke="#7d7f7b" stroke-width="0.8" />
-        <circle cx=${s<0?l+1.4:l+35.4} cy=${d-1} r="2" fill="#fff" opacity="0.5" />
+    <!-- The two marks across the middle, mirror images (as on the meter): a white domed button in
+         a dark ring that opens into two lines running towards the middle. The right one stops well
+         short of the optical port. -->
+    ${[[r-88.2,1],[r+18.3,-1]].map(([s,l])=>{let d=a-9,c=7.1,C=3.7,p=Math.sqrt(c*c-C*C),m=s+l*33.7;return $`<g>
+        <path d=${`M${s+l*p} ${d-C} A${c} ${c} 0 1 ${l>0?0:1} ${s+l*p} ${d+C}`} fill="none" stroke="#55564a" stroke-width="2" stroke-linecap="round" />
+        <path d=${`M${s+l*(p-.5)} ${d-C} H${m} M${s+l*(p-.5)} ${d+C} H${m}`} stroke="#55564a" stroke-width="1.55" />
+        <circle cx=${s} cy=${d} r="5.7" fill="#a3a5a0" />
+        <circle cx=${s} cy=${d-.4} r="5.3" fill=${i("dome")} />
       </g>`})}
-    <!-- optical port -->
-    <g transform=${`translate(${r+52} ${a-10})`}>
-      <rect x="-16" y="-15" width="32" height="30" rx="7" fill=${i("port")} stroke="#7b8188" stroke-width="0.8" />
-      <rect x="-11" y="-6" width="22" height="12" rx="6" fill="#2d3034" />
-      <rect x="-9" y="-4" width="18" height="8" rx="4" fill="#8e959c" />
-      <rect x="-1" y="-4" width="2" height="8" fill="#3a3e43" />
-      ${[[-12.5,-11.5],[12.5,-11.5],[-12.5,11.5],[12.5,11.5]].map(([s,l])=>$`<circle cx=${s} cy=${l} r="1.3" fill="#5a6066" />`)}
+    <!-- The optical port, as on the meter: a satin metal plate, round with its bottom cut flat,
+         held by four countersunk screws, with an oval slot in a raised lip (shadowed along its top,
+         catching the light along its bottom) and two dark lobes either side of a centre tab. -->
+    <g transform=${`translate(${r+53.8} ${a-7.2})`}>
+      <path d="M-13.5 11.6 A17.8 17.8 0 1 1 13.5 11.6 Z" transform="translate(0.3 0.9)" fill="#2a271f" opacity="0.25" />
+      <path d="M-13.5 11.6 A17.8 17.8 0 1 1 13.5 11.6 Z" fill=${i("port")} stroke="#6a6559" stroke-width="0.45" />
+      <path d="M-12.54 10.8 A16.55 16.55 0 1 1 12.54 10.8 Z" fill="none" stroke="#d2cdbf" stroke-opacity="0.5" stroke-width="0.7" />
+      ${[[-10.65,-8.7],[11.55,-8.7],[-10.65,8],[11.55,8]].map(([s,l])=>$`<circle cx=${s} cy=${l} r="2.7" fill="#77725f" opacity="0.55" />
+          <circle cx=${s} cy=${l} r="2.3" fill="#bdb8aa" />
+          <circle cx=${s} cy=${l} r="1.45" fill=${i("screw")} />`)}
+      <rect x="-11.4" y="-7.05" width="23.3" height="12.5" rx="6.25" fill=${i("portlip")} />
+      <rect x="-10.6" y="-6.25" width="21.7" height="10.9" rx="5.45" fill=${i("portslot")} />
+      ${[-5.35,5.85].map(s=>$`<ellipse cx=${s} cy="-0.67" rx="3.9" ry="4.2" fill="#3b3223" stroke="#6d604a" stroke-opacity="0.8" stroke-width="0.3" />`)}
+      <rect x="-0.85" y="-4.87" width="2.2" height="8.4" fill="#6f6a58" />
+      <rect x="-0.85" y="-4.87" width="2.2" height="1.3" fill="#93876f" />
     </g>
-    <!-- test LED and demand-reset button -->
-    <g transform=${`translate(${r+84} ${a-18})`}>
-      <circle r="6.4" fill="#d9dad5" stroke="#8a8c87" stroke-width="0.8" />
-      <circle r="3.2" fill="#3b1a16" />
+    <!-- Beside the optical port, as on the meter: the test LED's dark lens on a raised collar and a
+         wide flange, two small dark marks, and the plain white demand-reset button below. Lit from
+         above, each has a bright top edge, a dark bottom edge and a soft shadow underneath. -->
+    <g transform=${`translate(${r+82.2} ${a-24}) scale(1.0585)`}>
+      <ellipse cy="3.6" rx="10.8" ry="13" fill=${i("drop")} />
+      <circle cy="0.55" r="9.6" fill="#959792" />
+      <circle r="9.6" fill=${i("flange")} />
+      <path d="M-8.2 -5 A9.6 9.6 0 0 1 8.2 -5" fill="none" stroke="#fff" stroke-opacity="0.45" stroke-width="0.3" />
+      <circle cy="0.6" r="5.35" fill="#8a8c86" />
+      <circle r="5.3" fill=${i("collar")} />
+      <circle r="3.2" fill=${i("lens")} />
+      <ellipse cy="-1.8" rx="2.1" ry="0.8" fill="#9c9a89" opacity="0.45" />
       <circle class="test-led" r="3.2" fill="#ff3b23" opacity="0" />
       <circle class="test-glow" r="11" fill=${i("led")} opacity="0" />
     </g>
-    <circle cx=${r+88} cy=${a+8} r="6.6" fill="#d3d4cf" stroke="#8a8c87" stroke-width="0.8" />
-    <circle cx=${r+87} cy=${a+6.6} r="3" fill="#fff" opacity="0.45" />
+    <g fill="#473e2e">
+      <rect x=${r+73.7} y=${a-12.25} width="4.2" height="3.5" rx="0.3" />
+      <rect x=${r+85.8} y=${a-12.25} width="4.2" height="3.5" rx="0.3" />
+    </g>
+    <g transform=${`translate(${r+82} ${a-.2}) scale(1.0585)`}>
+      <ellipse cy="3" rx="6.9" ry="10.5" fill=${i("drop")} />
+      <circle cy="0.55" r="6.1" fill="#6f716c" />
+      <circle r="6.1" fill=${i("button")} />
+      <path d="M-5.2 -3.2 A6.1 6.1 0 0 1 5.2 -3.2" fill="none" stroke="#fff" stroke-opacity="0.45" stroke-width="0.3" />
+    </g>
 
     <!-- type / rating text and meter id -->
     <g font-family=${o} fill="#1b1c1e">
