@@ -1,6 +1,7 @@
 import { CAMERA_GLSL, GlScene, type Region } from '../../shared/gl-scene';
 import { f, type Camera, type V3 } from '../../shared/space';
 import {
+  BACK_GROOVES,
   BACKPANEL,
   BASE,
   BODY,
@@ -13,9 +14,11 @@ import {
   GROOVE_FOOT,
   HEAD,
   KNOB,
+  LATCH,
   LEFT,
   PLATE,
   SCREEN,
+  SIDE_FOOT,
   SPINE,
   VAT,
   ZAXIS,
@@ -82,18 +85,26 @@ const onPlane = (l: Line2, q: Plane, x0 = l[0][0], x1 = l[1][0]): [V3, V3] => [
   [x1, lineY(l, x1), zOn(q, x1, lineY(l, x1))],
 ];
 const FRONT_PL: Plane = [0, 0, 1, FRONT];
-// left of the spine: the band under the panel, the underside under that
-const L1 = onPlane(CHEVRON.L1, PANEL_L, CHEVRON.L1[0][0], LEFT.x);
-const BAND_L = facet(L1[0], L1[1], CHEVRON.tilt.band);
-const L2 = onPlane(CHEVRON.L2, BAND_L);
-const UNDER_L = facet(L2[0], L2[1], CHEVRON.tilt.under);
+// left of the spine the band and the underside follow the face above them (see chevronLeft())
+const TAN = (deg: number) => Math.tan((deg * Math.PI) / 180);
+/** How steep chevronLeft()'s band and underside get across x (their gradients' largest length), to keep them distance bounds. */
+const CHEV_L = (() => {
+  const s1 = (CHEVRON.L1[1][1] - CHEVRON.L1[0][1]) / (CHEVRON.L1[1][0] - CHEVRON.L1[0][0]);
+  const s2 = (CHEVRON.L2[1][1] - CHEVRON.L2[0][1]) / (CHEVRON.L2[1][0] - CHEVRON.L2[0][0]);
+  const tb = TAN(CHEVRON.tilt.band);
+  // the face's slope in z per mm of x: the panel, the bevel, the step
+  const zs = [Math.tan(ANG), -SPINE.stepDepth / (SPINE.step - SPINE.bevel), 0];
+  const band = Math.max(...zs.map((z) => Math.hypot(s1 * tb - z, tb, 1)));
+  return { tb, band, s1, s2 };
+})();
 // right of it: the wedge under the panel, then the band, then the underside
 const R1 = onPlane(CHEVRON.R1, FRONT_PL);
 const WEDGE_R = facet(R1[0], R1[1], CHEVRON.tilt.wedge);
 const R2 = onPlane(CHEVRON.R2, WEDGE_R);
 const BAND_R = facet(R2[0], R2[1], CHEVRON.tilt.band);
 const R3 = onPlane(CHEVRON.R3, BAND_R);
-const UNDER_R = facet(R3[0], R3[1], CHEVRON.tilt.under);
+/** R3's depth, as a line in x: its z at x = 0 and per mm of x. */
+const R3_Z = { at0: R3[0][2] - (R3[0][0] * (R3[1][2] - R3[0][2])) / (R3[1][0] - R3[0][0]), slope: (R3[1][2] - R3[0][2]) / (R3[1][0] - R3[0][0]) };
 /** The spine's channel ends on this slant, near the bottom: its plane (upright), facing down. */
 const GROOVE: Plane = (() => {
   const s = (GROOVE_FOOT[1][1] - GROOVE_FOOT[0][1]) / (GROOVE_FOOT[1][0] - GROOVE_FOOT[0][0]);
@@ -203,6 +214,7 @@ uniform vec3 uResin;    // the resin's colour (linear)
 #define M_CAM 18.0
 #define M_LENS 19.0
 #define M_CAMBOX 20.0
+#define M_LATCH 21.0
 #define M_PLATE 30.0
 #define M_POST 31.0
 #define M_CAP 32.0
@@ -300,13 +312,59 @@ float cutChannel(vec3 p, bool foot) {
   float c = max(max(max(X0 - p.x, p.x - X1), ${f(FRONT - SPINE.depth)} - p.z), p.y - visorLine(p.x));
   return foot ? max(c, pl(p, ${p4(GROOVE)})) : c;
 }
+/** The left part's face at x (its z): the panel turned back, the bevel into the spine, the step. */
+float zLeft(float x) {
+  return FRONT - max(0.0, ${f(LEFT.x)} - x) * ${f(Math.tan(ANG))} - clamp(x - ${f(SPINE.bevel)}, 0.0, ${f(SPINE.step - SPINE.bevel)}) * ${f(SPINE.stepDepth / (SPINE.step - SPINE.bevel))};
+}
+/** zLeft()'s slope (z per mm of x). */
+float zLeftSlope(float x) {
+  return x < ${f(LEFT.x)} ? ${f(Math.tan(ANG))} : x < ${f(SPINE.step)} ? ${f(-SPINE.stepDepth / (SPINE.step - SPINE.bevel))} : 0.0;
+}
+/**
+ * The skirt, from the band's lower edge (its height lt and depth zt at p.x,
+ * their slopes per mm of x dl and dz) straight down to the base's bottom
+ * edge, level across the width: as a cut (positive), not scaled, and its
+ * gradient's length. (Above lt it is the band's own form, p.z - zt + (lt -
+ * p.y) * slope, with its slope: the same value on the edge, so the two join
+ * without a jump.)
+ */
+vec2 skirt(vec3 p, float lt, float zt, float dl, float dz) {
+  float h = max(lt - ${f(BASE.y0)}, 1.0);
+  float k = (zt - ${f(FRONT - CHEVRON.footSetback)}) / h;
+  float dk = (dz * h - (zt - ${f(FRONT - CHEVRON.footSetback)}) * dl) / (h * h);
+  float gx = -dz + dl * k + (lt - p.y) * dk;
+  return vec2(p.z - zt + (lt - p.y) * k, sqrt(gx * gx + k * k + 1.0));
+}
+/**
+ * The chevron under the left part, to cut away (positive): the band leans
+ * back from L1 on whichever face is above it (the panel, the bevel or the
+ * step), so its top edge runs straight to the spine as on the front picture
+ * and meets the right part's band there; under L2, the skirt.
+ */
+float chevronLeft(vec3 p) {
+  float zf = zLeft(p.x);
+  float l1 = ${lineGlsl(CHEVRON.L1)};
+  float l2 = ${lineGlsl(CHEVRON.L2)};
+  vec2 sk = skirt(p, l2, zf - (l1 - l2) * ${f(CHEV_L.tb)}, ${f(CHEV_L.s2)}, zLeftSlope(p.x) - ${f((CHEV_L.s1 - CHEV_L.s2) * CHEV_L.tb)});
+  float band = p.z - zf + (l1 - p.y) * ${f(CHEV_L.tb)};
+  return (p.y >= l2 ? band : sk.x) / max(sk.y, ${f(CHEV_L.band)});
+}
+/** The chevron under the right part, to cut away: the wedge, the band, under R3 the skirt. */
+float chevronRight(vec3 p) {
+  float l3 = ${lineGlsl(CHEVRON.R3)};
+  vec2 sk = skirt(p, l3, ${f(R3_Z.at0)} + p.x * ${f(R3_Z.slope)}, ${f((CHEVRON.R3[1][1] - CHEVRON.R3[0][1]) / (CHEVRON.R3[1][0] - CHEVRON.R3[0][0]))}, ${f(R3_Z.slope)});
+  // (the band's plane, in the skirt's form: its z-normal scales it)
+  float band = pl(p, ${p4(BAND_R)}) / ${f(BAND_R[2])};
+  float low = (p.y >= l3 ? band : sk.x) / max(sk.y, ${f(1 / BAND_R[2])});
+  return max(pl(p, ${p4(WEDGE_R)}), low);
+}
 /** A solid with this front, split at the channel's left edge. */
 float withFront(float box, vec3 p, bool base) {
   float l = max(max(box, frontL(p)), -cutLeft(p));
   float r = max(max(box, frontR(p)), -cutChannel(p, base));
   if (base) {
-    l = max(l, max(pl(p, ${p4(BAND_L)}), pl(p, ${p4(UNDER_L)})));
-    r = max(r, max(pl(p, ${p4(WEDGE_R)}), max(pl(p, ${p4(BAND_R)}), pl(p, ${p4(UNDER_R)}))));
+    l = max(l, chevronLeft(p));
+    r = max(r, chevronRight(p));
   }
   return min(max(l, p.x - X0), max(r, X0 - p.x));
 }
@@ -315,7 +373,9 @@ float withFront(float box, vec3 p, bool base) {
 float sdBase(vec3 p) {
   float box = rbox(p, ${v(0, (BASE.y0 + BASE.y1) / 2, 0)}, ${v(BODY.hw, (BASE.y1 - BASE.y0) / 2, BODY.hd)}, 2.0);
   // (its lip, the seam under it and the crevice under the cover are shading: see shadeBody)
-  return withFront(box, p, true);
+  // its sides lean in near the floor
+  float side = (abs(p.x) - ${f(BODY.hw)} + max(0.0, ${f(SIDE_FOOT.y)} - p.y) * ${f(Math.tan((SIDE_FOOT.tilt * Math.PI) / 180))}) * ${f(Math.cos((SIDE_FOOT.tilt * Math.PI) / 180))};
+  return withFront(max(box, side), p, true);
 }
 
 /** The cover as a solid (its walls are the outer 3 mm of it). */
@@ -356,7 +416,8 @@ vec2 mapBody(vec3 p) {
   if (p.y < ${f(BASE.y1 + 6)}) {
     res = vec2(sdBase(p), M_BASE);
     vec3 ft = vec3(abs(p.x) - ${f(FEET.x)}, p.y, abs(p.z) - ${f(FEET.z)});
-    res = opU(res, vec2(extrude(length(ft.xz) - ${f(FEET.r)}, ft.y, 0.0, ${f(BODY.foot + 2)}, 2.0), M_FOOT));
+    // (their tops go up into the base, out of sight: on the front picture they show only below its bottom edge)
+    res = opU(res, vec2(extrude(length(ft.xz) - ${f(FEET.r)}, ft.y, 0.0, ${f(BODY.foot)}, 1.5), M_FOOT));
     res = opU(res, vec2(sdScreen(p), M_SCREEN));
   }
   if (p.y > ${f(BASE.y1 - 8)}) {
@@ -421,12 +482,14 @@ ${ZAXIS.rails.map((x) => `    res = opU(res, vec2(rbox(p, ${v(x, (BASE.y1 + ZAXI
     float thread = ${f(ZAXIS.screw.r)} - (gFine ? 0.55 * (0.5 + 0.5 * sin(p.y * 3.1416)) : 0.275);
     res = opU(res, vec2(max(length(sc) - thread, abs(p.y - ${f((BASE.y1 + ZAXIS.top + 2) / 2)}) - ${f((ZAXIS.top + 2 - BASE.y1) / 2)}) * 0.5, M_SCREW));
   } else res.x = min(res.x, zt);
-  // the panel on the back wall, at the left
-  res = opU(res, vec2(rbox(p, ${v((BACKPANEL.x0 + BACKPANEL.x1) / 2, (BACKPANEL.y0 + BACKPANEL.y1) / 2, BACKPANEL.z - 4)}, ${v((BACKPANEL.x1 - BACKPANEL.x0) / 2, (BACKPANEL.y1 - BACKPANEL.y0) / 2, 4)}, 2.0), M_PANEL));
+  // the panel on the back wall, at the left: a thin plate (on the front picture its edges don't show, only the ring and the screws)
+  res = opU(res, vec2(rbox(p, ${v((BACKPANEL.x0 + BACKPANEL.x1) / 2, (BACKPANEL.y0 + BACKPANEL.y1) / 2, BACKPANEL.z - 0.6)}, ${v((BACKPANEL.x1 - BACKPANEL.x0) / 2, (BACKPANEL.y1 - BACKPANEL.y0) / 2, 0.6)}, 0.5), M_PANEL));
   // the AI camera, low at the front right, and the box above it
   res = opU(res, vec2(rbox(p, ${v((CAMERA.body.x0 + CAMERA.body.x1) / 2, (CAMERA.body.y0 + CAMERA.body.y1) / 2, (CAMERA.body.z0 + CAMERA.body.z1) / 2)}, ${v((CAMERA.body.x1 - CAMERA.body.x0) / 2, (CAMERA.body.y1 - CAMERA.body.y0) / 2, (CAMERA.body.z1 - CAMERA.body.z0) / 2)}, 2.5), M_CAM));
-  res = opU(res, vec2(extrude(length(p.xy - vec2(${f(CAMERA.lens.x)}, ${f(CAMERA.lens.y)})) - ${f(CAMERA.lens.r)}, p.z, ${f(CAMERA.body.z1 - 2)}, ${f(CAMERA.body.z1 + 2.5)}, 1.0), M_LENS));
+  res = opU(res, vec2(extrude(length(p.xy - vec2(${f(CAMERA.lens.x)}, ${f(CAMERA.lens.y)})) - ${f(CAMERA.lens.r)}, p.z, ${f(CAMERA.body.z1 - 2)}, ${f(CAMERA.body.z1 + 3.5)}, 1.2), M_LENS));
   res = opU(res, vec2(rbox(p, ${v((CAMERA.box.x0 + CAMERA.box.x1) / 2, (CAMERA.box.y0 + CAMERA.box.y1) / 2, (CAMERA.box.z0 + CAMERA.box.z1) / 2)}, ${v((CAMERA.box.x1 - CAMERA.box.x0) / 2, (CAMERA.box.y1 - CAMERA.box.y0) / 2, (CAMERA.box.z1 - CAMERA.box.z0) / 2)}, 2.0), M_CAMBOX));
+  // the cover's latches, against its side walls near the front
+  res = opU(res, vec2(rbox(vec3(abs(p.x), p.y, p.z), ${v(BODY.hw - COVER.wall - LATCH.w / 2, (LATCH.y0 + LATCH.y1) / 2, (LATCH.z0 + LATCH.z1) / 2)}, ${v(LATCH.w / 2, (LATCH.y1 - LATCH.y0) / 2, (LATCH.z1 - LATCH.z0) / 2)}, 2.0), M_LATCH));
   return res;
 }
 
@@ -610,7 +673,14 @@ vec4 shadeBody(vec3 p, vec3 n, vec3 rd, float m, float pix) {
       mt.alb = mt.f0;
       mt.rough = 0.42;
     }
-  } else if (m == M_FOOT || m == M_GRIP) {
+  } else if (m == M_FOOT) {
+    // black rubber, in the base's shade: on the front picture no lighter than
+    // the skirt above, their tops out of sight
+    mt.alb = vec3(0.016);
+    mt.rough = 0.7;
+    gain = 0.5;
+    band = mix(1.0, 0.4, smoothstep(0.05, 0.5, n.y));
+  } else if (m == M_GRIP) {
     mt.alb = vec3(0.03);
     mt.rough = 0.6;
   } else if (m == M_SCREEN) {
@@ -656,16 +726,19 @@ vec4 shadeSmoke(vec3 p, vec3 n, vec3 rd, float T0) {
  */
 float veil(vec3 p, vec3 n, bool strip) {
   if (strip || n.z < 0.3) return 0.0;
-  if (visorAt(p) > -0.5) return 0.08 + 0.17 * smoothstep(-80.0, 0.0, p.x);
+  // the visor (its left part lighter toward the top, as on the front picture),
+  // and a bright line along its crease, just under the V
+  float dv = visorLine(p.x) - p.y;
+  float crease = 0.42 * (1.0 - smoothstep(0.5, 1.1, abs(dv - 0.4)));
+  if (visorAt(p) > -0.5) return max(crease, 0.08 + 0.17 * smoothstep(-80.0, 0.0, p.x) + 0.16 * (1.0 - smoothstep(-80.0, -25.0, p.x)) * smoothstep(0.25, 0.85, -dv / max(${f(BODY.h)} - visorLine(p.x), 1.0)));
   float vy = p.x > ${f(VEIL_V.apex[0])} ? ${f(VEIL_V.apex[1])} + (p.x - ${f(VEIL_V.apex[0])}) * ${f(VEIL_V.slopeR)} : ${f(VEIL_V.apex[1])} + (${f(VEIL_V.apex[0])} - p.x) * ${f(VEIL_V.slopeL)};
   float below = smoothstep(1.5, -1.5, p.y - vy);
   float l = smoothstep(-135.0, -62.0, p.x);
   // (the step beside the channel catches it too: a bright strip)
   float r = p.x > X1 ? 0.62 * (1.0 - smoothstep(-10.0, 130.0, p.x)) : p.x < ${f(LEFT.x)} ? 0.3 * l * l : p.x > ${f(SPINE.step + 0.3)} && p.x < X0 && n.z > 0.9 ? 0.4 : 0.0;
   // and a band along the visor's V, under it, toward the middle
-  float dv = visorLine(p.x) - p.y;
   float band = smoothstep(-0.5, 1.0, dv) * (1.0 - smoothstep(14.5, 17.0, dv)) * smoothstep(-110.0, -60.0, p.x) * (1.0 - smoothstep(20.0, 70.0, p.x));
-  return max(r * below, mix(0.3, 0.23, smoothstep(-40.0, -20.0, p.x)) * band);
+  return max(max(r * below, mix(0.3, 0.23, smoothstep(-40.0, -20.0, p.x)) * band), crease);
 }
 
 // ---- inside: lit by the room, through the smoke --------------------------------------------------
@@ -717,22 +790,29 @@ vec3 shadeIn(vec3 p, vec3 n, vec3 rd, float m, float pix, bool plate) {
     mt.alb = mt.f0;
     mt.rough = 0.35;
   } else if (m == M_CAM) {
-    mt.metal = 1.0;
-    mt.f0 = vec3(0.32, 0.323, 0.33);
-    mt.alb = mt.f0;
+    // a dark housing; on its front, a satin metal plate
+    float aa = max(0.2, pix * length(p - uEye));
+    float plate = n.z > 0.5 ? inside(sdRRect(p.xy - vec2(${f((CAMERA.face.x0 + CAMERA.face.x1) / 2)}, ${f((CAMERA.face.y0 + CAMERA.face.y1) / 2)}), vec2(${f((CAMERA.face.x1 - CAMERA.face.x0) / 2)}, ${f((CAMERA.face.y1 - CAMERA.face.y0) / 2)}), 1.5), aa) : 0.0;
+    mt.metal = plate;
+    mt.f0 = mix(vec3(0.045), vec3(0.32, 0.323, 0.33), plate);
+    mt.alb = mix(vec3(0.03, 0.031, 0.034), mt.f0, plate);
     mt.rough = 0.4;
   } else if (m == M_LENS) {
-    mt.alb = vec3(0.01);
-    mt.rough = 0.05;
-    mt.f0 = vec3(0.06);
-    // a bright bezel round the glass, its outer edge dark
+    // a dark barrel; in it two bright rings round the glass
     float rr = length(p.xy - vec2(${f(CAMERA.lens.x)}, ${f(CAMERA.lens.y)}));
-    if (rr > ${f(CAMERA.lens.r - 2.6)}) {
-      mt.metal = 1.0;
-      mt.f0 = vec3(rr > ${f(CAMERA.lens.r - 0.9)} ? 0.12 : 0.55);
-      mt.alb = mt.f0;
-      mt.rough = 0.3;
-    }
+    float aa = max(0.12, pix * length(p - uEye));
+    float ring = n.z > 0.5 ? max(inside(abs(rr - ${f(CAMERA.lens.rings[0])}) - 0.45, aa), 0.8 * inside(abs(rr - ${f(CAMERA.lens.rings[1])}) - 0.3, aa)) : 0.0;
+    float glass = n.z > 0.5 ? inside(rr - ${f(CAMERA.lens.glass)}, aa) : 0.0;
+    mt.metal = ring;
+    mt.f0 = mix(vec3(0.05), vec3(0.8), ring);
+    mt.alb = mix(mix(vec3(0.02), vec3(0.006), glass), mt.f0, ring);
+    mt.rough = mix(mix(0.35, 0.05, glass), 0.25, ring);
+  } else if (m == M_LATCH) {
+    // black; a slot down its middle shows lighter
+    float aa = max(0.2, pix * length(p - uEye));
+    float slot = n.z > 0.5 ? inside(sdRRect(vec2(abs(p.x) - ${f(BODY.hw - COVER.wall - LATCH.w / 2)}, p.y - ${f((LATCH.slot.y0 + LATCH.slot.y1) / 2)}), vec2(${f(LATCH.slot.hw)}, ${f((LATCH.slot.y1 - LATCH.slot.y0) / 2)}), 1.5), aa) : 0.0;
+    mt.alb = mix(vec3(0.012), vec3(0.11), slot);
+    mt.rough = 0.4;
   } else if (m == M_PLATE) {
     // the build plate: anodised aluminium, sandblasted (its edges show
     // little: on the front picture they're barely lighter than what's behind)
@@ -827,11 +907,32 @@ void main() {
     }
     vec3 p = ro + rd * h.x;
     vec3 n = mInN(p, max(0.02, pix * h.x * 0.5));
-    if (h.y == M_WALL) {
+    if (h.y == M_WALL || h.y == M_PANEL) {
       // the cover's far walls, from inside: the dim room behind them, a little lighter higher up
       float g = 0.047 * (0.85 + 0.3 * smoothstep(${f(BASE.y1)}, ${f(BODY.h)}, p.y)) * (uDark > 0.5 ? 0.7 : 1.0);
-      // seen edge on (the sides, past the front's corners), the smoke is thicker
-      g *= 0.3 + 0.7 * smoothstep(0.08, 0.5, abs(dot(n, rd)));
+      if (h.y == M_PANEL) {
+        // the panel on the back wall: as dim as the wall, its edges too (on
+        // the front picture they don't show), the ring pressed into it and its four screws
+        float aa = max(0.2, pix * h.x);
+        vec2 c = p.xy - vec2(${f(BACKPANEL.ring.x)}, ${f(BACKPANEL.ring.y)});
+        g *= 1.0 - 0.3 * inside(abs(length(c) - ${f(BACKPANEL.ring.r)}) - 0.8, aa);
+        vec2 sq = vec2(abs(p.x - ${f(BACKPANEL.screws.x)}) - ${f(BACKPANEL.screws.dx)}, min(abs(p.y - ${f(BACKPANEL.screws.y[0])}), abs(p.y - ${f(BACKPANEL.screws.y[1])})));
+        g *= 1.0 - 0.6 * inside(abs(length(sq) - 2.6) - 0.9, aa);
+        g *= 1.0 + 1.2 * inside(abs(length(sq) - 4.2) - 0.6, aa);
+      } else if (abs(n.x) > 0.7) {
+        // seen edge on (the sides, past the front's corners), the smoke is thicker
+        g *= 0.3 + 0.7 * smoothstep(0.08, 0.5, abs(dot(n, rd)));
+        // the side walls from inside, as on the front picture: lighter midway back, dark toward the back
+        g *= mix(mix(0.35, 2.4, smoothstep(-40.0, -10.0, p.z)), 1.35, smoothstep(45.0, 75.0, p.z));
+      } else if (n.z > 0.7) {
+        // the back wall's moulding: thin dark grooves down it
+        float aa = max(0.25, pix * h.x);
+        float gr = 0.0;
+${BACK_GROOVES.map((x) => `        gr = max(gr, inside(abs(abs(p.x) - ${f(x)}) - 0.5, aa));`).join('\n')}
+        g *= 1.0 - 0.6 * gr * (1.0 - smoothstep(520.0, 535.0, p.y));
+      } else {
+        g *= 0.3 + 0.7 * smoothstep(0.08, 0.5, abs(dot(n, rd)));
+      }
       gl_FragColor = vec4(tonemap(vec3(g, g * 1.0, g * 1.05)) * 0.9, 0.9);
       return;
     }
@@ -862,7 +963,7 @@ void main() {
   if (h.y == M_SMOKE) {
     // the spine's strip down the cover is darker than the rest
     bool strip = p.x > X0 - 0.3 && p.x < X1 + 0.3 && p.z < FRONT - 0.4 && visorAt(p) < -0.5;
-    vec4 s = shadeSmoke(p, n, rd, strip ? 0.43 : 0.66);
+    vec4 s = shadeSmoke(p, n, rd, strip ? 0.32 : 0.66);
     // its own light is faint: on ELEGOO's picture the inside shows through it barely lifted
     s.rgb *= 0.3;
     a = 1.0 - s.a;
@@ -872,10 +973,17 @@ void main() {
     c = rho * vec3(uDark > 0.5 ? 0.8 : 1.0) + (1.0 - rho) * c;
     a = rho + (1.0 - rho) * a;
     // its walls seen edge on (the sides' and the top's front edges): a long
-    // way through the smoke, nothing shows through; mid gray, as on the front picture
-    if ((abs(p.x) > ${f(BODY.hw - 10)} || p.y > ${f(BODY.h - 10)}) && sdCoverIn(p + rd * 6.0) > ${f(-COVER.wall - 0.3)}) {
-      c = vec3(uDark > 0.5 ? 0.15 : 0.36);
-      a = 1.0;
+    // way through the smoke, nothing shows through. On the front picture a
+    // gray outer edge, then black, then a bright line along the wall's inner
+    // face (e: how far in from the cover's outer side, top or chamfer)
+    float e = min(min(${f(BODY.hw)} - abs(p.x), ${f(BODY.h)} - p.y), (${f(BODY.hw - COVER.chamfer + BODY.h)} - abs(p.x) - p.y) * 0.7071);
+    if (e < 4.2 && n.z > 0.2) {
+      float ea = max(pix * h.x, 0.15);
+      vec3 edge = mix(vec3(uDark > 0.5 ? 0.2 : 0.43), vec3(uDark > 0.5 ? 0.02 : 0.05), smoothstep(1.1 - ea, 1.1 + ea, e));
+      edge = mix(edge, vec3(uDark > 0.5 ? 0.42 : 0.8), smoothstep(2.75 - ea, 2.75 + ea, e) * (1.0 - smoothstep(3.75 - ea, 3.75 + ea, e)));
+      float k = 1.0 - smoothstep(3.75 - ea, 3.75 + ea, e);
+      c = mix(c, edge, k);
+      a = mix(a, 1.0, k);
     }
     // where it stands on the base: a dark crevice, as on the front picture
     // (and nothing of the inside shows through its foot: rays there graze the deck)

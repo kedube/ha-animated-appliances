@@ -48,6 +48,12 @@ export const leftSetback = (x: number) => Math.max(0, LEFT.x - x) * Math.tan((LE
  * mm, a dark seam under it.
  */
 export const BASE = { y0: 5, y1: 182, lip: 7.5, seam: 174 };
+/**
+ * The base's sides step in near the floor: from this height (about where
+ * the chevron's top edge meets the corners) they lean in by `tilt` degrees,
+ * as the front picture's silhouette does at both bottom corners.
+ */
+export const SIDE_FOOT = { y: 25, tilt: 22 };
 
 /** The feet (x, z of their centres; radius): the front ones nearly flush with the front, as on the front picture. */
 export const FEET = { x: 120, z: 150, r: 12 };
@@ -77,8 +83,15 @@ export const CHEVRON = {
   R1: [[-7.5, 86.4], [163.7, 25.3]] as Line2,
   R2: [[-29.6, 62.6], [163.7, 22.0]] as Line2,
   R3: [[-29.6, 48.5], [163.7, 9.8]] as Line2,
-  /** How far each facet leans back from upright (degrees): the wedge, the band, the skirt. */
-  tilt: { wedge: 18, band: 45, under: 62 },
+  /** How far the wedge and the band lean back from upright (degrees). */
+  tilt: { wedge: 18, band: 45 },
+  /**
+   * The skirt runs from the band's lower edge down to the base's bottom edge,
+   * which is straight across the whole width this far behind the front (mm):
+   * on the front picture it is level at 991 px from one side to the other,
+   * under the left part too.
+   */
+  footSetback: 63,
 };
 export const GROOVE_FOOT: Line2 = [[-29.6, 63.0], [-7.5, 86.4]];
 
@@ -166,11 +179,28 @@ export const BACKPANEL = { x0: -152, x1: -56.6, y0: 228, y1: 330, z: -150, ring:
 
 /** The AI camera, low at the front right, looking in: its body, the lens, the box above it with its window. */
 export const CAMERA = {
-  body: { x0: 103, x1: 124, y0: 233, y1: 271, z0: 118, z1: 150 },
-  lens: { x: 111.9, y: 253.2, r: 7.6 },
+  /** Its dark housing, and the satin plate on the housing's front (the lens sits left of the plate's middle). */
+  body: { x0: 103, x1: 132, y0: 233, y1: 272, z0: 118, z1: 150 },
+  face: { x0: 106.5, x1: 124, y0: 236.5, y1: 269.5 },
+  /** The lens: a dark barrel (r) standing out of the plate, two bright rings in it (radii), the glass inside them. */
+  lens: { x: 113.5, y: 252.5, r: 9.4, rings: [6.5, 5.1], glass: 4.6 },
   box: { x0: 118.8, x1: 140.9, y0: 272.6, y1: 311, z0: 124, z1: 150 },
   window: { x0: 127.5, x1: 134.5, y0: 283.3, y1: 301 },
 };
+
+/**
+ * The cover's latches, inside its side walls near the front (one each
+ * side, mirrored): a black block `w` wide against the wall, a slot down its
+ * middle; on the front picture at 178–200 px and 742–765 px, 228–305 px.
+ */
+export const LATCH = { w: 12, y0: 388, y1: 432, z0: 122, z1: 150, slot: { hw: 2.6, y0: 393, y1: 427 } };
+
+/**
+ * The cover's back wall, seen through it: a moulding with vertical grooves
+ * at these distances either side of the middle (mm; on the front picture,
+ * thin dark lines at 238, 279, 309, 353 px and 586, 629, 657, 699 px).
+ */
+export const BACK_GROOVES = [71, 98, 115, 141];
 
 // ---- the card's stage -----------------------------------------------------------------------------------
 
