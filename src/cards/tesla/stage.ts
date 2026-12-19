@@ -7,10 +7,10 @@ export type Quality = 'draft' | 'final';
 const ctx2d = (c: HTMLCanvasElement) => c.getContext('2d');
 
 /**
- * Paints one card's stage: the garage wall and floor (plain, with no shadows
- * on them) into `canvas.wc-back`, and the Wall Connector, its handle and cable
- * into `canvas.wc-obj`. Each layer is redrawn only when what it shows has
- * changed.
+ * Paints one card's stage: the garage wall and floor (with the unit's and the
+ * cable's shadows) into `canvas.wc-back`, and the Wall Connector, its handle
+ * and cable into `canvas.wc-obj`. Each layer is redrawn only when what it
+ * shows has changed.
  */
 export class WallConnectorStage {
   private keys = { back: '', obj: '' };
@@ -78,8 +78,8 @@ export class WallConnectorStage {
     const pose = st.plugged ? 1 : 0;
     if (fade && this.pose !== undefined && pose !== this.pose && this.keys.obj) this.crossFade(back, obj);
     this.pose = pose;
-    // The wall is soft (plain paint): a fraction of the resolution is plenty.
-    const bk = `${W}|${st.dark}|${q}`;
+    // The wall is soft (paint, shadows): a fraction of the resolution is plenty.
+    const bk = `${W}|${st.dark}|${pose}|${q}`;
     if (bk !== this.keys.back) {
       const g = ctx2d(back);
       if (!g) return true;

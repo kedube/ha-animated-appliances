@@ -7,11 +7,17 @@ import { ADAPTER_BUTTON, ADAPTER_SOCKET, BACK, BODY, CABLE_DOCKED, CABLE_PLUGGED
  * The scene, ray-marched on the GPU: the Wall Connector on a painted garage
  * wall, the handle docked with its cable hanging or out to the car, lit by a small
  * room (a soft key light from a window up to the left, a broad fill, the
- * ceiling and the floor's bounce) with soft shadows and ambient occlusion on
- * the unit itself, and reflections of the room in the glossy faceplate. It
- * casts no shadow on the wall. At night the same garage is lit by a ceiling
- * lamp up to the right.
+ * ceiling and the floor's bounce) with soft shadows, ambient occlusion and
+ * reflections of the room in the glossy faceplate. At night the same garage
+ * is lit by a ceiling lamp up to the right.
  */
+
+/**
+ * How much of the light the unit, handle and cable's shadows take from the
+ * wall and floor (see garageBackdropGlsl): lighter than the room's light
+ * alone would make them, as if more of it bounced in behind.
+ */
+export const WALL_SHADOW = 0.65;
 
 const O = OUTLINE;
 const B = BODY;
@@ -330,7 +336,7 @@ vec2 mapObj(vec3 p) {
     res.x = bb;
   }
   // The handle and the adapter are cheap: always measured, as a bounding box's distance would read
-  // as a false soft shadow on the parts beside them.
+  // as a false soft shadow on the wall.
   if (uPlugged < 0.5) res = opU(res, mapHandle(p));
   res = opU(res, mapAdapter(p));
   if (uBare > 0.5) return res;
@@ -595,7 +601,7 @@ vec3 shadeObj(vec3 p, vec3 n, vec3 rd, float m, float pix) {
   return col;
 }
 
-${garageBackdropGlsl(FLOOR_Y, WALL_Z, false)}
+${garageBackdropGlsl(FLOOR_Y, WALL_Z, WALL_SHADOW)}
 
 void main() {
   vec3 ro;

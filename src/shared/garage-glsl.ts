@@ -88,13 +88,14 @@ vec3 keySpec(vec3 n, vec3 v, float rough, vec3 F0) {
 
 /**
  * The garage's wall (z = wallZ, painted with an orange-peel texture) and
- * concrete floor (y = floorY), lit as above, and the tone curve for the whole
- * picture. With `shadows`, the scene's objects cast their shadows and
- * occlusion on them; without, the wall and floor are plain, whatever stands in
- * front. Needs NOISE_GLSL's vnoise and fbm2, and (for the shadows) the scene's
- * own calcAO and softShadow.
+ * concrete floor (y = floorY), lit as above with the scene's objects' shadows
+ * and occlusion on them, and the tone curve for the whole picture. `shadow`
+ * is how much light those take away: 1 all of it, as the light would; less
+ * lightens them, as if the room bounced more light behind the objects; 0
+ * leaves the wall and floor plain. Needs NOISE_GLSL's vnoise and fbm2, and
+ * (for any shadow) the scene's own calcAO and softShadow.
  */
-export const garageBackdropGlsl = (floorY: number, wallZ: number, shadows = true) => `vec3 wallAlbedo(vec2 xy) {
+export const garageBackdropGlsl = (floorY: number, wallZ: number, shadow = 1) => `vec3 wallAlbedo(vec2 xy) {
   float m = fbm2(xy * 0.0025);
   float orange = vnoise(xy * 0.35) * 0.6 + vnoise(xy * 1.1) * 0.4;
   vec3 base = uDark > 0.5 ? vec3(0.2, 0.2, 0.205) : vec3(0.7, 0.69, 0.665);
@@ -126,9 +127,9 @@ vec3 shadeBackdrop(vec3 ro, vec3 rd) {
   setKey(p);
   float corner = isFloor ? p.z - ${f(wallZ)} : p.y - ${f(floorY)};
   float cao = 0.6 + 0.4 * smoothstep(0.0, 160.0, corner);
-  float ao = ${shadows ? 'calcAO(p, n) * cao' : 'cao'};
+  float ao = ${shadow >= 1 ? 'calcAO(p, n) * cao' : shadow > 0 ? `mix(1.0, calcAO(p, n), ${f(shadow)}) * cao` : 'cao'};
   vec3 l = keyDir();
-  float sh = ${shadows ? 'gKeyAtt > 0.001 ? softShadow(p + n * 0.5, l, uDark > 0.5 ? 7.0 : 4.5) : 0.0' : '1.0'};
+  float sh = ${shadow > 0 ? `gKeyAtt > 0.001 ? ${shadow >= 1 ? 'softShadow(p + n * 0.5, l, uDark > 0.5 ? 7.0 : 4.5)' : `mix(1.0, softShadow(p + n * 0.5, l, uDark > 0.5 ? 7.0 : 4.5), ${f(shadow)})`} : 0.0` : '1.0'};
   vec3 col = alb / 3.14159 * irradiance(n, ao, sh);
   if (isFloor) {
     float nv = max(-rd.y, 1e-3);

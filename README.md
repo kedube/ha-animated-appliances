@@ -2,7 +2,7 @@
 
 True-to-life, animated dashboard cards for specific devices. Each card draws the real product: its shape, materials, display and indicator lights. The drawing moves with the device's live state: mist rising from the humidifier, warm air leaving the dehumidifier, the Dyson loop turning as it oscillates, the meter's test LED pulsing at the actual load, the TV screen powering on, the heat alarm's LED flashing, the Nest Protect's light ring pulsing as it warns, the water valve's lever turning, the Wall Connector's light bar streaming as the car charges, the walking pad's belt running at the treadmill's speed, the X1-Carbon's toolhead tracing each layer as its bed drops, the resin printer's platform rising from the vat under the UV light's glow, sound rippling across the sideboard from a Sonos speaker as its status light shows, warm air rising off the Xbox's vent as its logo glows, the sprinkler controller's light bar pulsing over the zone that's watering, the washer's window filling as the wash tumbles through the suds, clothes tumbling in the dryer as its display counts down, the scale's display playing each weigh-in, a puddle spreading round the leak sensor, a standing desk's legs telescoping as it rises, a garage door rolling up as its opener's light comes on, and a lock's thumbturn turning as it locks.
 
-![All cards, dark theme](docs/screenshots/showcase-dark.png)
+![One card for each appliance, cut to its picture, dark theme](docs/screenshots/showcase-dark.png)
 
 | Card | Device | Integration | What moves |
 | --- | --- | --- | --- |
