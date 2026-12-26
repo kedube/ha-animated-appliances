@@ -40,6 +40,30 @@ export async function statistics(
   return rows ?? {};
 }
 
+/** One state of an entity and when it took it (ms), oldest first. */
+export interface Change {
+  s: string;
+  t: number;
+}
+
+/**
+ * Home Assistant's history rows as changes: the compressed form history/history_during_period sends
+ * ({ s, lu, lc? }, in seconds), or whole states ({ state, last_changed }).
+ */
+export function changes(rows: unknown): Change[] {
+  if (!Array.isArray(rows)) return [];
+  const out: Change[] = [];
+  for (const r of rows) {
+    if (!r || typeof r !== 'object') continue;
+    const o = r as Record<string, unknown>;
+    const s = typeof o.s === 'string' ? o.s : typeof o.state === 'string' ? o.state : undefined;
+    const sec = typeof o.lc === 'number' ? o.lc : typeof o.lu === 'number' ? o.lu : undefined;
+    const t = sec !== undefined ? sec * 1000 : typeof o.last_changed === 'string' ? Date.parse(o.last_changed) : NaN;
+    if (s !== undefined && Number.isFinite(t)) out.push({ s, t });
+  }
+  return out.sort((a, b) => a.t - b.t);
+}
+
 export function startOfDay(daysAgo = 0): Date {
   const d = new Date();
   d.setHours(0, 0, 0, 0);

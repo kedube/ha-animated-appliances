@@ -1,12 +1,14 @@
 import { css, html, nothing } from 'lit';
 import type { PropertyValues } from 'lit';
-import { ApplianceCard, type BaseConfig, type StatItem } from '../../shared/base-card';
+import { ApplianceCard, type AlertItem, type BaseConfig, type StatItem } from '../../shared/base-card';
 import type { Candidate, RoleSpecs } from '../../shared/discovery';
 import { deviceCandidates } from '../../shared/discovery';
 import type { HomeAssistant } from '../../ha-types';
 import { cardStyles } from '../../shared/styles';
 import { heroStyles } from '../../shared/hero';
 import { barChart, billChart, chartStyles, type Bar } from '../../shared/chart';
+import { LiveMeter, agoText } from '../../shared/live-meter';
+import { findReading, isReading, meterName } from '../../shared/radio-meter';
 import { billsFromDaily, calibratedRegister, dailyTotals, daysSince, lastSum, parseDay, startOfDay, statistics, type Bill } from '../../shared/stats';
 import {
   describeLdataPanel,
@@ -18,7 +20,7 @@ import {
   nextReadText,
   type LdataPanel,
 } from '../../shared/utility';
-import { mdiCalendarMonth, mdiCash, mdiFlash, mdiLightningBolt, mdiSineWave } from '../../shared/icons';
+import { mdiCalendarMonth, mdiCash, mdiFlash, mdiGauge, mdiIdentifier, mdiLightningBolt, mdiSineWave, mdiWifiOff } from '../../shared/icons';
 import { VB, applyMeterFrame, fitDigits, renderRevelo, type ReveloView } from './render';
 import { energyFixture } from './fixture';
 import { locale, msg, t, tn } from '../../i18n';
@@ -54,6 +56,19 @@ export interface ReveloConfig extends BaseConfig {
 
 const NEVER = () => false;
 const NG = ['national_grid_us'];
+/** kWh in one of an energy sensor's units. */
+const KWH: Record<string, number> = { Wh: 0.001, kWh: 1, MWh: 1000, GWh: 1e6, MJ: 1 / 3.6, GJ: 1000 / 3.6 };
+/** A meter that counts in bigger steps than this says little about the power now: at 1 kW a step takes 12 minutes. */
+const LARGE_STEP_KWH = 0.2;
+
+/** A day's use, and what measured it: the meter's own reading, or National Grid or the panel (`usage.source`). */
+interface UseDay {
+  day: Date;
+  value: number;
+  meter: boolean;
+  /** The meter only counted part of it: it was connected that day. */
+  partial?: boolean;
+}
 
 export class ReveloMeterCard extends ApplianceCard<Role, ReveloConfig> {
   static styles = [
@@ -124,7 +139,10 @@ export class ReveloMeterCard extends ApplianceCard<Role, ReveloConfig> {
     `,
   ];
 
-  protected readonly primaryRole = 'usage_bill' as const;
+  /** What the card stands for: National Grid's meter, or the reading where that's all there is. */
+  protected get primaryRole(): Role {
+    return this.eid('reading') && !this.eid('usage_bill') ? 'reading' : 'usage_bill';
+  }
   protected readonly viewBox = VB;
   protected readonly defaultName = msg('Electric Meter');
   protected readonly roleSpecs: RoleSpecs<Role> = {
@@ -138,6 +156,7 @@ export class ReveloMeterCard extends ApplianceCard<Role, ReveloConfig> {
     // Only set through `entities:` overrides; LDATA is discovered separately.
     power: { domains: ['sensor'], filter: NEVER },
     daily: { domains: ['sensor'], filter: NEVER },
+    // Found in afterResolve: a radio's sensor isn't known by its name.
     reading: { domains: ['sensor'], filter: NEVER },
     // Cost so far today; found in afterResolve when the Energy dashboard prices the daily sensor.
     cost_today: { domains: ['sensor'], filter: NEVER },
@@ -149,6 +168,13 @@ export class ReveloMeterCard extends ApplianceCard<Role, ReveloConfig> {
   private bills?: Bill[];
   private statsAt = 0;
   private statsKey = '';
+  /** The meter's own reading, where there is one: a radio's, or any lifetime kWh sensor set as `entities.reading`. */
+  private readonly meter = new LiveMeter(() => this.requestUpdate(), {
+    per: (unit) => KWH[String(unit ?? '').trim()] ?? 1,
+    large: LARGE_STEP_KWH,
+    longest: 60 * 60_000,
+    always: true,
+  });
   private wh = 0;
   private pulseAt = 0;
 
@@ -158,7 +184,7 @@ export class ReveloMeterCard extends ApplianceCard<Role, ReveloConfig> {
 
   static getStubConfig(hass: HomeAssistant) {
     if (hass?.entities) {
-      if (findNgMeters(hass, 'electric').length || findLdataPanels(hass).length) return {};
+      if (findNgMeters(hass, 'electric').length || findLdataPanels(hass).length || findReading(hass, 'energy')) return {};
     }
     return { demo: true };
   }
@@ -176,17 +202,37 @@ export class ReveloMeterCard extends ApplianceCard<Role, ReveloConfig> {
   }
 
   protected defaultDevice(h: HomeAssistant): string | undefined {
-    return findNgMeters(h, 'electric')[0];
+    const reading = findReading(h, 'energy');
+    return findNgMeters(h, 'electric')[0] ?? (reading ? h.entities[reading].device_id : undefined);
+  }
+
+  /** National Grid's meter: the card's device, or the home's where a radio's meter was picked for the card. */
+  private ngMeter(h: HomeAssistant): string | undefined {
+    if (!this.deviceId || ngMeterKey(h, this.deviceId)) return this.deviceId;
+    return findReading(h, 'energy', this.deviceId) ? findNgMeters(h, 'electric')[0] : undefined;
   }
 
   protected extraCandidates(h: HomeAssistant): Candidate[] {
-    const acct = this.deviceId ? ngAccountDevice(h, this.deviceId) : undefined;
-    return acct ? deviceCandidates(h, acct) : [];
+    const ng = this.ngMeter(h);
+    const acct = ng ? ngAccountDevice(h, ng) : undefined;
+    return [ng !== this.deviceId ? ng : undefined, acct].flatMap((id) => (id ? deviceCandidates(h, id) : []));
+  }
+
+  protected cardTitle(): string {
+    // National Grid's meter keeps its name; one that only a radio knows goes by the name it has there.
+    const radio = this.h && !(this.deviceId && ngMeterKey(this.h, this.deviceId)) ? meterName(this.h, this.eid('reading')) : undefined;
+    return this._config?.name || radio || super.cardTitle();
   }
 
   protected afterResolve(h: HomeAssistant): void {
     const panelId = this._config?.panel ?? findLdataPanels(h)[0];
     this.panel = panelId ? describeLdataPanel(h, panelId) : undefined;
+    // `entity:` may name the reading as well as a bill.
+    if (isReading(h, this.roles.usage_bill, 'energy')) {
+      this.roles.reading ??= this.roles.usage_bill;
+      delete this.roles.usage_bill;
+    }
+    this.roles.reading ??= findReading(h, 'energy', this.deviceId);
     // Given a price, the Energy dashboard keeps a cost sensor beside the daily kWh sensor (`<sensor>_cost`), and it
     // resets with it each day, so it is today's actual cost.
     if (!this.roles.cost_today) {
@@ -201,9 +247,10 @@ export class ReveloMeterCard extends ApplianceCard<Role, ReveloConfig> {
 
   protected extraWatched(): string[] {
     const p = this.panel;
-    if (!p) return [];
-    const ids = [p.power, p.daily, p.volts1, p.volts2, p.freq, p.watts1, p.watts2, p.gridConsumption];
+    if (!p) return this.meter.watched;
+    const ids: Array<string | undefined> = [p.power, p.daily, p.volts1, p.volts2, p.freq, p.watts1, p.watts2, p.gridConsumption];
     for (const b of p.breakers) ids.push(b.power);
+    ids.push(...this.meter.watched);
     return ids.filter((x): x is string => !!x);
   }
 
@@ -228,12 +275,40 @@ export class ReveloMeterCard extends ApplianceCard<Role, ReveloConfig> {
     return Number.isFinite(n) ? n : undefined;
   }
 
+  /** The power now in watts: as measured (a panel, a power sensor), else worked out from the meter's readings. */
   private livePower(): number | undefined {
-    return this.watts(this.powerId());
+    const w = this.watts(this.powerId());
+    if (w !== undefined) return w;
+    const r = this.meter.rate();
+    return r && r.perHour * 1000;
   }
 
-  private todayKwh(): number | undefined {
-    return this.val(this.eid('daily') ?? this.panel?.daily) ?? this.usage?.days.at(-1)?.value;
+  /** What the power now is averaged over (ms), if it's worked out from the meter's readings. */
+  private averagedOver(): number | undefined {
+    return this.watts(this.powerId()) === undefined ? this.meter.rate()?.span : undefined;
+  }
+
+  /** Today's use, from the meter's own reading before anything else (unless a sensor was picked for it). */
+  private today(): { kwh: number; meter: boolean } | undefined {
+    const picked = this.val(this.eid('daily'));
+    if (picked !== undefined) return { kwh: picked, meter: false };
+    const m = this.meter.sensor ? this.meter.days(1)[0] : undefined;
+    if (m?.value !== undefined && m.whole) return { kwh: m.value, meter: true };
+    const other = this.val(this.panel?.daily) ?? this.usage?.days.at(-1)?.value;
+    if (other !== undefined && (other > 0 || m?.value === undefined)) return { kwh: other, meter: false };
+    return m?.value !== undefined ? { kwh: m.value, meter: true } : undefined;
+  }
+
+  /** Today's cost: a cost sensor when there is one, otherwise an estimate at its price or the average rate. */
+  private todayCost(): string | undefined {
+    const today = this.today();
+    const cost = this.num('cost_today');
+    if (!today) return undefined;
+    if (cost !== undefined && (!today.meter || this._config?.entities?.cost_today)) return this.money(cost);
+    // The panel's own cost is for the panel's kWh: take its price for the meter's.
+    const daily = this.val(this.panel?.daily);
+    const price = cost !== undefined && daily ? cost / daily : this.rate();
+    return price !== undefined ? `≈ ${this.money(today.kwh * price)}` : undefined;
   }
 
   private volts(): number | undefined {
@@ -243,7 +318,7 @@ export class ReveloMeterCard extends ApplianceCard<Role, ReveloConfig> {
     return a;
   }
 
-  /** Daily kWh with today's live panel value folded in. */
+  /** National Grid's or the panel's daily kWh, with today's live panel value folded in: what a reading of yours is counted on from. */
   private liveDays(): Array<{ day: Date; value: number }> {
     const days = [...(this.usage?.days ?? [])];
     const live = this.val(this.eid('daily') ?? this.panel?.daily);
@@ -252,10 +327,33 @@ export class ReveloMeterCard extends ApplianceCard<Role, ReveloConfig> {
     return days;
   }
 
+  /** The chart's days: what the meter counted, and for days it didn't (whole), National Grid's or the panel's. */
+  private chartDays(n: number): UseDay[] {
+    const today = this.today();
+    const now = new Date().toDateString();
+    const metered = this.meter.sensor ? this.meter.days(Math.max(n, 2)) : [];
+    const days: UseDay[] = (this.usage?.days ?? []).slice(-n).map((d) => ({ ...d, meter: false }));
+    if (!days.length) {
+      // Nobody else's: the meter's, from the first it knows.
+      const from = metered.findIndex((d) => d.value !== undefined);
+      if (from >= 0) days.push(...metered.slice(from).map((d) => ({ day: d.day, value: 0, meter: true })));
+    }
+    return days.map((d) => {
+      const k = d.day.toDateString();
+      if (k === now) return today ? { ...d, value: today.kwh, meter: today.meter } : d;
+      const m = metered.find((x) => x.day.toDateString() === k);
+      if (m?.value === undefined || (m.partial && d.value > 0)) return d;
+      return { ...d, value: m.value, meter: true, partial: m.partial };
+    });
+  }
+
   private register(): number | undefined {
     const off = this._config?.reading_offset ?? 0;
-    const r = this.val(this.eid('reading'));
-    if (r !== undefined) return r + off;
+    // The meter itself: nothing to line up. While it isn't available, its last known reading.
+    if (this.meter.sensor) {
+      const r = this.meter.total();
+      return r === undefined ? undefined : r + off;
+    }
     const reading = this._config?.meter_reading;
     const date = this._config?.meter_reading_date;
     const days = this.liveDays();
@@ -283,6 +381,7 @@ export class ReveloMeterCard extends ApplianceCard<Role, ReveloConfig> {
 
   protected willUpdate(changed: PropertyValues): void {
     super.willUpdate(changed);
+    this.meter.follow(this.h, this.eid('reading'), this._config?.history_days ?? 14);
     void this.maybeFetchStats();
   }
 
@@ -291,7 +390,8 @@ export class ReveloMeterCard extends ApplianceCard<Role, ReveloConfig> {
     if (!h) return;
     const readDay = parseDay(this._config?.meter_reading_date);
     const days = Math.min(400, Math.max(this._config?.history_days ?? 14, readDay ? daysSince(readDay) + 2 : 0, 2));
-    const key = this.deviceId ? ngMeterKey(h, this.deviceId) : undefined;
+    const ng = this.ngMeter(h);
+    const key = ng ? ngMeterKey(h, ng) : undefined;
     const ids = key ? [ngStatId(key, 'electric_hourly_usage'), ngStatId(key, 'electric_interval_usage')] : [];
     const billedId = key ? ngStatId(key, 'electric_billed_usage') : undefined;
     const dailyId = this.panel?.daily;
@@ -347,11 +447,15 @@ export class ReveloMeterCard extends ApplianceCard<Role, ReveloConfig> {
 
   protected statusText(): string {
     const p = this.livePower();
-    const today = this.todayKwh();
+    const today = this.today()?.kwh;
     const parts: string[] = [];
-    if (p !== undefined) parts.push(p < 0 ? t('Exporting {kw} kW', { kw: this.fmt(-p / 1000, 2) }) : t('Using {kw} kW now', { kw: this.fmt(p / 1000, 2) }));
+    if (p !== undefined) {
+      const kw = `${this.averagedOver() !== undefined ? '≈ ' : ''}${this.fmt(Math.abs(p) / 1000, 2)}`;
+      parts.push(p < 0 ? t('Exporting {kw} kW', { kw }) : t('Using {kw} kW now', { kw }));
+    }
     if (today !== undefined) parts.push(t('{kwh} kWh today', { kwh: this.fmt(today, 1) }));
     if (!parts.length) {
+      if (this.meter.sensor) return t('Waiting for the next reading');
       if (this.standardMeter()) return nextReadText(this.st('next_read'));
       if (!this.usage) return t('Waiting for data');
       return this.usage.source === 'panel' ? t('Usage via panel') : t('Usage via {source}', { source: this.usage.source });
@@ -361,19 +465,17 @@ export class ReveloMeterCard extends ApplianceCard<Role, ReveloConfig> {
 
   protected stats(): StatItem[] {
     const items: StatItem[] = [];
-    const today = this.todayKwh();
+    const today = this.today();
     const rate = this.rate();
-    // Today's cost: a cost sensor when there is one, otherwise an estimate at the average rate.
-    const costToday = this.num('cost_today');
-    if (today !== undefined) {
+    if (today) {
       items.push({
         key: 'today',
         icon: mdiLightningBolt,
         label: t('Today'),
-        value: this.fmt(today, 1),
+        value: this.fmt(today.kwh, 1),
         unit: 'kWh',
-        sub: costToday !== undefined ? this.money(costToday) : rate !== undefined ? `≈ ${this.money(today * rate)}` : undefined,
-        entity: this.eid('daily') ?? this.panel?.daily,
+        sub: this.todayCost(),
+        entity: today.meter ? this.eid('reading') : (this.eid('daily') ?? this.panel?.daily),
       });
     } else if (this.standardMeter()) {
       // Nothing measures today: the average day of the last bill instead.
@@ -418,13 +520,31 @@ export class ReveloMeterCard extends ApplianceCard<Role, ReveloConfig> {
       });
     }
     if (rate !== undefined) {
-      items.push({ key: 'rate', icon: mdiFlash, label: t('Rate'), value: `${this.fmt(rate * 100, 1)}¢`, unit: '/kWh', entity: this.eid('rate') });
+      items.push({ key: 'rate', icon: mdiFlash, label: t('Rate'), value: `${this.fmt(rate * 100, 1)}¢`, unit: '/kWh', whole: true, entity: this.eid('rate') });
     }
     const v = this.volts();
+    const before = this.meter.sensor && !this.ent('usage_bill') && v === undefined ? this.meter.days(2)[0] : undefined;
+    if (before?.value !== undefined && before.whole) {
+      items.push({ key: 'yesterday', icon: mdiCalendarMonth, label: t('Yesterday'), value: this.fmt(before.value, 1), unit: 'kWh', entity: this.eid('reading') });
+    }
     if (v !== undefined && items.length < 4) {
       items.push({ key: 'v', icon: mdiSineWave, label: t('Service'), value: this.fmt(v, 0), unit: 'V', sub: this.panel?.freq ? `${this.fmt(this.val(this.panel.freq), 2)} Hz` : undefined });
     }
+    // The meter's own reading is worth a tile, as is the ID that tells it from the neighbours'.
+    const total = this.meter.sensor ? this.register() : undefined;
+    const at = this.meter.heard();
+    const heard = at && t('heard {when}', { when: agoText(at) });
+    const radio = this.meter.radio();
+    if (total !== undefined) {
+      items.push({ key: 'register', icon: mdiGauge, label: t('Register'), value: this.fmt(Math.floor(total)), unit: 'kWh', whole: true, sub: radio ? undefined : heard, entity: this.eid('reading') });
+    }
+    if (radio) items.push({ key: 'id', icon: mdiIdentifier, label: t('Meter ID'), value: radio.id, whole: true, sub: heard, entity: radio.entity });
     return items;
+  }
+
+  protected alerts(): AlertItem[] {
+    const text = this.meter.trouble();
+    return text ? [{ icon: mdiWifiOff, tone: 'warn', text }] : [];
   }
 
   // ---- stage --------------------------------------------------------------------------
@@ -446,13 +566,16 @@ export class ReveloMeterCard extends ApplianceCard<Role, ReveloConfig> {
   private view(): ReveloView {
     const screens = this.lcdScreens();
     const scr = screens[Math.floor(Date.now() / 5000) % screens.length];
-    const serial = this.deviceId ? this.h?.devices?.[this.deviceId]?.serial_number : undefined;
+    // The number printed on the meter, which National Grid knows; else the one its radio sends, often the same.
+    const ng = this.h && this.ngMeter(this.h);
+    const serial = ng ? this.h?.devices?.[ng]?.serial_number : undefined;
+    const number = serial?.replace(/\D/g, '').slice(-8) || this.meter.radio()?.id || '';
     return {
       lcdMain: scr.main,
       lcdId: scr.id,
       lcdUnit: scr.unit,
       reverse: (this.livePower() ?? 0) < 0,
-      meterNumber: (serial ?? '00000000').replace(/\D/g, '').slice(-8).padStart(8, '0'),
+      meterNumber: number.padStart(8, '0'),
       formLine: 'CL200 FORM 2S 240V 3W 60Hz TA=30 Kh 1.0 Kt 1',
       dark: this.dark,
     };
@@ -467,15 +590,30 @@ export class ReveloMeterCard extends ApplianceCard<Role, ReveloConfig> {
     const l1 = this.watts(this.panel?.watts1);
     const l2 = this.watts(this.panel?.watts2);
     const total = (l1 ?? 0) + (l2 ?? 0);
-    return html`<div class="hero right" style="top:24%;max-width:34%">
+    if (p === undefined && this.meter.sensor) return this.renderToday();
+    const min = Math.round((this.averagedOver() ?? 0) / 60_000);
+    return html`<div class="hero right" style="top:24%;max-width:${min > 0 ? 31 : 34}%">
       <div class="big">${p !== undefined ? this.fmt(Math.abs(p) / 1000, 2) : '—'}<span class="u">kW</span></div>
       <div class="cap">${p !== undefined && p < 0 ? t('Exporting now') : t('Live demand')}</div>
+      ${min > 0 ? html`<div class="cap2">${tn('average over {n} minute', 'average over {n} minutes', min)}</div>` : nothing}
       ${l1 !== undefined && l2 !== undefined && total > 0
         ? html`<div class="cap2">L1 ${this.fmt(l1 / 1000, 2)} · L2 ${this.fmt(l2 / 1000, 2)}</div>
             <div class="legs" style="width:120px" title=${t('Leg balance')}>
               <div class="l" style="flex-grow:${l1}"></div><div class="l l2" style="flex-grow:${l2}"></div>
             </div>`
         : nothing}
+    </div>`;
+  }
+
+  /** The readout where the meter's readings can't tell the power now: what has been used today. */
+  private renderToday() {
+    const today = this.today();
+    const step = this.meter.largeStep();
+    if (!today) return html`<div class="hero right" style="top:24%;max-width:34%"><div class="big">—</div><div class="cap">${t('Waiting for data')}</div></div>`;
+    return html`<div class="hero right" style="top:24%;max-width:31%">
+      <div class="big">${this.fmt(today.kwh, 1)}<span class="u">kWh</span></div>
+      <div class="cap">${t('Used today')}</div>
+      ${step ? html`<div class="cap2">${t('counts in steps of {step}', { step: this.meter.text(step) })}</div>` : nothing}
     </div>`;
   }
 
@@ -505,12 +643,14 @@ export class ReveloMeterCard extends ApplianceCard<Role, ReveloConfig> {
 
   connectedCallback(): void {
     super.connectedCallback();
+    this.meter.connect();
     // Keep the LCD scrolling through its display items like the real meter.
     this.lcdTimer ??= setInterval(() => this._visible && this.bump(), 5000);
   }
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
+    this.meter.disconnect();
     clearInterval(this.lcdTimer);
     this.lcdTimer = undefined;
   }
@@ -551,27 +691,37 @@ export class ReveloMeterCard extends ApplianceCard<Role, ReveloConfig> {
   }
 
   private renderHistory() {
-    const days = this._config?.history_days ?? 14;
-    if (!days) return nothing;
-    if (!this.usage?.days.length) return this.bills ? billChart(this.bills, 'kWh') : nothing;
+    const n = this._config?.history_days ?? 14;
+    if (!n) return nothing;
+    // A meter read only for the bill keeps its bills, under the days its own reading gives.
+    const bills = this.bills ? billChart(this.bills, 'kWh') : nothing;
+    const days = this.chartDays(n);
+    if (!days.length || (this.meter.sensor && days.length < 2)) return this.usage?.days.length ? nothing : bills;
     const today = new Date().toDateString();
-    const live = this.val(this.eid('daily') ?? this.panel?.daily);
-    const bars: Bar[] = this.usage.days.slice(-days).map((d) => {
+    const bars: Bar[] = days.map((d) => {
       const isToday = d.day.toDateString() === today;
-      const value = isToday && live !== undefined ? live : d.value;
       return {
         label: d.day.toLocaleDateString(locale(), { weekday: 'narrow' }),
-        value,
+        value: d.value,
         highlight: isToday,
-        partial: isToday,
-        title: t('{date}: {value} kWh', { date: d.day.toLocaleDateString(locale(), { weekday: 'short', month: 'short', day: 'numeric' }), value: value.toFixed(1) }),
+        partial: isToday || d.partial,
+        title: t('{date}: {value} kWh', { date: d.day.toLocaleDateString(locale(), { weekday: 'short', month: 'short', day: 'numeric' }), value: d.value.toFixed(1) }),
       };
     });
     return html`<div>
-      <div class="section-title">
-        <span>${tn('Last {n} day', 'Last {n} days', days)}</span><span class="aside">${this.usage.source === 'panel' ? t('kWh · panel') : `kWh · ${this.usage.source}`}</span>
+        <div class="section-title">
+          <span>${tn('Last {n} day', 'Last {n} days', n)}</span><span class="aside">${this.sourceText(days)}</span>
+        </div>
+        ${barChart(bars, 'kWh')}
       </div>
-      ${barChart(bars, 'kWh')}
-    </div>`;
+      ${this.usage?.days.length ? nothing : bills}`;
+  }
+
+  /** Where the chart's days come from. */
+  private sourceText(days: UseDay[]): string {
+    const panel = this.usage?.source === 'panel';
+    if (!days.some((d) => d.meter)) return panel ? t('kWh · panel') : `kWh · ${this.usage?.source}`;
+    if (!days.some((d) => !d.meter && d.value > 0)) return t('kWh · your meter');
+    return panel ? t('kWh · your meter and the panel') : t('kWh · your meter and National Grid');
   }
 }

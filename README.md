@@ -9,9 +9,9 @@ True-to-life, animated dashboard cards for specific devices. Each card draws the
 | `custom:levoit-classic-300s-card` | Levoit Classic 300S humidifier | Home Assistant **VeSync** (core) | Mist plume scaled to mist level, bubbles in the tank, LED display, night light glowing through the tank, empty tank and lifted tank |
 | `custom:govee-h7152-card` | GoveeLife Smart Dehumidifier Max with pump (H7152) | [Govee Cloud Integration](https://github.com/lasswellt/govee-homeassistant) (`govee`) | Warm exhaust from the top grille, humid air drawn in, condensate in the level window, drain-hose pumping, top panel lights |
 | `custom:dyson-pure-cool-card` | Dyson Pure Cool Tower **TP04** (product type 438) | [hass-dyson](https://github.com/cmgrayb/hass-dyson) | The tower turns through its oscillation arc, airflow scales with speed and direction, dust is drawn into the filter in proportion to PM2.5, round LCD cycles its readings |
-| `custom:revelo-meter-card` | Landis+Gyr Revelo E360 electric meter | [National Grid US](https://github.com/virtitnerd/ha_nationalgrid) + [Leviton LDATA](https://github.com/rwoldberg/ldata-ha) | Test LED pulses at the true Kh rate, energy-flow arrows on the LCD, display scrolls kWh / kW / V / Hz, live circuits, daily history |
-| `custom:ac250-gas-meter-card` | Honeywell / American Meter AC-250 (optional Itron ERT) | National Grid US + Viessmann **ViCare** (core) | Pointer index calibrated to your meter that turns as gas burns and replays the day's use, ½-ft³ and 2-ft³ test dials spin with live burner modulation, daily therms history |
-| `custom:neptune-water-meter-card` | Neptune E-Coder water meter register (on a T-10, with an R900 radio) | A software radio (SDR) through [rtlamr2mqtt](https://github.com/allangood/rtlamr2mqtt), [amr2mqtt](https://github.com/mdegat01/addon-amr2mqtt) or [rtl_433](https://github.com/merbanan/rtl_433), over **MQTT** (core) | The display wakes, tests its segments and alternates the reading and the flow rate as the real one does; each new reading counts up as the radio's waves pass; the flow arrow, the leak faucet, daily use |
+| `custom:revelo-meter-card` | Landis+Gyr Revelo E360 electric meter | [National Grid US](https://github.com/virtitnerd/ha_nationalgrid) + [Leviton LDATA](https://github.com/rwoldberg/ldata-ha), or the meter's own radio through an [ESP32 SDR Meter Reader](https://github.com/kedube/esp32-sdr-meter) over **MQTT** (core) | Test LED pulses at the true Kh rate, energy-flow arrows on the LCD, display scrolls kWh / kW / V / Hz, live circuits, daily history |
+| `custom:ac250-gas-meter-card` | Sensus R-275 under a clear Itron cover, or Honeywell / American Meter AC-250 (optional Itron ERT) | National Grid US + Viessmann **ViCare** (core), or the meter's own radio through an [ESP32 SDR Meter Reader](https://github.com/kedube/esp32-sdr-meter) over **MQTT** (core) | Number wheels (or pointer dials) calibrated to your meter that turn as gas burns and replay the day's use, ½-ft³ and 2-ft³ test dials spin with live burner modulation, daily therms history |
+| `custom:neptune-water-meter-card` | Neptune E-Coder water meter register (on a T-10, with an R900 radio) | A software radio (SDR) through an [ESP32 SDR Meter Reader](https://github.com/kedube/esp32-sdr-meter), [rtlamr2mqtt](https://github.com/allangood/rtlamr2mqtt), [amr2mqtt](https://github.com/mdegat01/addon-amr2mqtt) or [rtl_433](https://github.com/merbanan/rtl_433), over **MQTT** (core) | The display wakes, tests its segments and alternates the reading and the flow rate as the real one does; each new reading counts up as the radio's waves pass; the flow arrow, the leak faucet, daily use |
 | `custom:samsung-s95b-card` | Samsung S95BA / S95BD QD-OLED | `samsungtv`, `smartthings` or [`samsungtv_smart`](https://github.com/ollo69/ha-samsungtv-smart) | Power-on bloom, app splash or live-TV banner, animated QD-OLED wallpaper whose colours spill onto the wall around the TV, volume and input on-screen displays |
 | `custom:kidde-hd135f-card` | Kidde HD135F heat alarm (135 °F, 120 V with 9 V backup) | Whatever reports it: a Zooz ZEN17 input on a Kidde SM120X relay (Z-Wave JS), a Zooz ZEN55 signal sensor, a sound listener, or a [Kidde HomeSafe](https://github.com/tache/homeassistant-kidde) alarm on the same interconnect | Green AC LED, red LED at its real standby and alarm cadence, horn indicator, faint hot air drifting along the ceiling with the temperature, guided weekly test |
 | `custom:nest-protect-card` | Google Nest Protect (2nd gen) smoke and CO alarm, wired or battery | [Nest Protect](https://github.com/iMicknl/ha-nest-protect) (`nest_protect`), or a Starling Home Hub through [its own integration](https://github.com/ThomasLomas/ha-starlinghomehub) (`starling_home_hub`) or HomeKit | The light ring pulses red, yellow, blue or green as the Protect's does, smoke drifts along the ceiling, the Protect's spoken message and horn pattern, the wired power light, guided test |
@@ -174,7 +174,7 @@ entities:              # optional: outdoor air quality is found automatically
 ```yaml
 type: custom:revelo-meter-card
 # Both are auto-detected when omitted:
-device: <National Grid electric meter device>
+device: <National Grid electric meter device>   # or the meter's own MQTT device, see below
 panel: <Leviton LDATA panel device>
 meter_reading: 45231            # what your meter's kWh display showed…
 meter_reading_date: 2026-11-28  # …and on which day
@@ -183,6 +183,7 @@ circuits: 6            # circuits listed (0 hides)
 history_days: 14
 ```
 
+* **Read by radio:** with an [ESP32 SDR Meter Reader](#meters-read-by-radio), the card takes the reading, today's use, the daily chart and the power now from the meter itself. It works with nothing else, or beside National Grid (bills, rate) and LDATA (circuits, measured power).
 * **Live data (LDATA):**
   * Whole-house power comes from the LWHEM grid CT when there is one, otherwise from the panel total (smart breakers only).
   * The panel also provides energy today, leg balance, voltage, frequency, and the busiest circuits by breaker name and slot.
@@ -191,33 +192,38 @@ history_days: 14
   * Last bill (kWh and $), average rate, the current bill and its due date.
   * Daily usage comes from the integration's long-term statistics. Verified AMI data lags 1–2 days, so the most recent days use its near-real-time interval series.
   * **Meters without AMI** (the meter's *Smart Meter* sensor is off) are only read for the bill, so National Grid has no daily or live data for them. The integration imports each bill spread evenly over its days instead, and the card charts those bill by bill (the last 12) rather than as made-up days. The status line gives the next read date, and an *Average day* tile from the last bill stands in for *Today*. With an LDATA panel, the panel still supplies today, live power and the daily chart.
-* **LCD register:** enter one reading from your meter (`meter_reading` + `meter_reading_date`, see [Reading your meters](#reading-your-meters)). The card adds every kWh used since that day, so the display keeps matching the real meter. Without a reading it shows National Grid's running total, which starts wherever their data begins. You can also point `entities.reading` at any lifetime kWh sensor; `reading_offset` remains for fine adjustment.
-* **Roles:** `power`, `daily`, `reading` (override only), `cost_today`, plus the National Grid sensors `usage_bill`, `cost_bill`, `rate`, `avg_daily`, `bill_amount`.
+* **LCD register:** enter one reading from your meter (`meter_reading` + `meter_reading_date`, see [Reading your meters](#reading-your-meters)). The card adds every kWh used since that day, so the display keeps matching the real meter. Without a reading it shows National Grid's running total, which starts wherever their data begins. None of this is needed for a meter that's read by radio. You can also point `entities.reading` at any lifetime kWh sensor, which then counts as the meter's own reading; `reading_offset` remains for fine adjustment.
+* **Roles:** `power`, `daily`, `reading`, `cost_today`, plus the National Grid sensors `usage_bill`, `cost_bill`, `rate`, `avg_daily`, `bill_amount`.
 
-### American Meter AC-250 gas meter
+### Gas meter (Sensus R-275 or American Meter AC-250)
 
 ```yaml
 type: custom:ac250-gas-meter-card
-device: <National Grid gas meter device>   # auto-detected
+device: <National Grid gas meter device>   # auto-detected; or the meter's own MQTT device, see below
 boiler: <Viessmann ViCare device>          # auto-detected
 boiler_input: 120000           # BTU/h at full fire, from the boiler's rating plate
-meter_reading: 4521            # the four big dials, read left to right (CCF)…
+model: r275                    # Sensus R-275 under a clear Itron cover, or ac250: American Meter AC-250
+index: counter                 # four number wheels and a printed 00, or dials: four pointer dials
+meter_reading: 4521            # the four numbers in the windows, without the printed 00 (CCF)…
 meter_reading_date: 2026-11-28 # …and the day you read them
 therm_factor: 1.037            # therms per CCF, printed on your bill
-ert: true                      # add an Itron ERT radio module over the index (off by default)
+# ert: true                    # model: ac250 only: add an Itron ERT radio module over the index
 dial_animation: replay         # or live (real-time only)
 ```
 
-* **Live gas use comes from your boiler (Viessmann ViCare).** National Grid only publishes gas use about a day late, with no live feed, so the card uses ViCare for everything live:
+* **Read by radio:** with an [ESP32 SDR Meter Reader](#meters-read-by-radio), the card takes the reading, today's gas, the daily chart and the flow from the meter itself. The wheels then need no `meter_reading`. With ViCare as well, the boiler still says what the gas is for.
+* **Otherwise, live gas use comes from your boiler (Viessmann ViCare).** National Grid only publishes gas use about a day late, with no live feed, so the card uses ViCare for everything live:
   * The **Burner** sensor shows when gas is burning.
   * **Burner modulation** shows how hard it's firing. While the burner runs, the test dials spin at modulation × `boiler_input`, shown as an estimate (≈ ft³/h).
   * **DHW charging** labels hot-water heating.
   * The boiler's **gas consumption today** (heating + hot water) gives today's therms and cost. It also fills in the days National Grid hasn't published yet, shown as lighter bars in the history.
-* **Turning dials:** the four pointer dials creep forward in real time as gas burns. At real speed that's hard to see (the 1,000 dial turns about 17° an hour at 50 ft³/h), so once a minute they replay the day's gas: the hands fade, reset to this morning's reading and turn slowly back up to now, with a small caption. Set `dial_animation: live` to keep only the real-time motion. With reduced motion or `animations: false` they just show the reading.
-* **Dials:** the four pointer dials show your meter's register. They are calibrated from one reading (`meter_reading` + `meter_reading_date`), and every therm since that day is converted with your `therm_factor`.
-* **A boiler without gas-consumption sensors:** some Viessmann boilers report the burner and its modulation but not the gas they use. The test dials still follow the burner; today's therms aren't known until National Grid publishes them, so at rest the readout and the day tile show the meter's last full day, and the dials replay that day.
+* **The meter:** by default the card draws a Sensus R-275 with Itron's clear cover over its index, traced from straight-on photos of an installed one, with the serial number from National Grid on its nameplate. Set `model: ac250` for a Honeywell / American Meter AC-250.
+* **Number wheels:** the index shows your meter's register in hundreds of cubic feet (CCF), with the "00" printed after it, as on the meter. It's calibrated from one reading (`meter_reading` + `meter_reading_date`), and every therm since that day is converted with your `therm_factor`. The last wheel rests on each number so you can read it, then rolls over to the next, and a 9 turning to 0 carries the wheel beside it. On the R-275 the index is at its real proportions; on the AC-250 the windows are drawn larger, so you can read them on a card.
+* **Replaying the day:** at real speed the index hardly moves (the last number changes about every 2 hours at 50 ft³/h), so once a minute it replays the day's gas: the numbers fade, reset to this morning's reading and roll back up to now, with a small caption. A day with too little gas to turn a wheel isn't replayed. Set `dial_animation: live` to keep only the real-time motion. With reduced motion or `animations: false` it just shows the reading.
+* **A meter with pointer dials:** set `index: dials` for four pointer dials instead of the wheels. They're calibrated, creep and replay the day in the same way.
+* **A boiler without gas-consumption sensors:** some Viessmann boilers report the burner and its modulation but not the gas they use. The test dials still follow the burner; today's therms aren't known until National Grid publishes them, so at rest the readout and the day tile show the meter's last full day, and the index replays that day.
 * **Without ViCare:** list any entities that mean gas is burning under `burners`, e.g. a thermostat that is heating (`hvac_action: heating`) or a binary sensor that is `on`. Each running one counts as `burner_cfh` ft³/h. A real flow sensor can be given as `entities.flow` (ft³/h or m³/h). With neither, the test dials replay the last reported day's average and say so.
-* **Meters without AMI:** National Grid only reads them for the bill, so there are no daily therms. The card charts the bills (the last 12) instead of days, the status line gives the next read date, and the readout, an *Average day* tile and the dial replay use the average day of the last bill. ViCare's gas today, if you have it, still counts towards the dials between bills.
+* **Meters without AMI:** National Grid only reads them for the bill, so there are no daily therms. The card charts the bills (the last 12) instead of days, the status line gives the next read date, and the readout, an *Average day* tile and the replay use the average day of the last bill. ViCare's gas today, if you have it, still counts towards the index between bills.
 
 ### Neptune E-Coder water meter
 
@@ -232,7 +238,8 @@ history_days: 14
 # reading_offset: 500 # only if it's off by a fixed amount: added to it, in the register's unit
 ```
 
-* **What you need:** Neptune's R900 radio broadcasts the reading about every 14 seconds, unencrypted, near 915 MHz. An RTL-SDR stick can receive it, and one of these programs passes it to Home Assistant over MQTT. The card knows how each one names its sensors:
+* **What you need:** Neptune's R900 radio broadcasts the reading about every 14 seconds, unencrypted, near 915 MHz. A software radio can receive it, and one of these passes it to Home Assistant over MQTT. The card knows how each one names its sensors:
+  * **ESP32 SDR Meter Reader** (a small board with an Airspy Mini, no computer): the reading, *ID* and *Last seen*, with the leak and reverse-flow flags in the reading's attributes. See [Meters read by radio](#meters-read-by-radio).
   * **rtlamr2mqtt:** the *Reading* sensor, with the leak and reverse-flow flags in its attributes, and *Last Seen*.
   * **amr2mqtt:** the *Consumption* sensor. The flags and *Last Seen* are sensors that it disables by default. Enable *No Use*, *Back Flow*, *Leak*, *Leak Now* and *Last Seen* on the device's page to see them on the card.
   * **rtl_433** (with its Home Assistant discovery script): the *Consumption Value* sensor only, so no flags. It lists every Neptune meter in range, your neighbours' too. Pick the device whose number matches yours; the card prefers one you've renamed or given an area.
@@ -254,6 +261,8 @@ meters:
 * **Display:** it follows Neptune's reading guide. It wakes dark, lights every segment, shows the reading for 20 seconds, then turns between the flow rate (4 seconds) and the reading (8 seconds). The arrow is lit while water runs, flashes when it's running slowly and points back for reverse flow. The faucet flashes for an intermittent leak and stays lit for a continuous one.
 * **The last digit stays dark.** The meter shows nine digits, but its radio sends eight: tenths of a gallon, not hundredths. The card doesn't make up the ninth.
 * **Flow is an estimate.** The radio doesn't send the flow rate, so the card works it out from the readings: what the last one added, over the time it took. Neptune's radio takes a new reading from the register every 15 minutes, so expect a 15-minute average that lags behind the tap; the card says how long it covers. If you have a real flow sensor, set `entities.flow`.
+* **No flow from large steps.** Some meters only report whole cubic feet, or tens of gallons. One such step says little about the water running now, so above 3.75 gallons a step the card doesn't work out a flow: it shows today's use and the step the meter counts in.
+* **Meter ID:** the radio's ID, with when it was last heard, so you can check it against the number on your meter.
 * **Meter checks:** the radio also reports a leak in the last 24 hours (*on and off*: water in at least 50 of the 96 quarter hours; *continuous*: in all of them), and, over the last 35 days, how many days had a leak, how many had no use, and any reverse flow. Leaks and reverse flow show as alerts too.
 * **Not heard:** when *Last Seen* is more than 6 hours old, or the sensor is unavailable, the card says so. The radio sends day and night, so that points at the receiver, not the meter.
 * **Daily use:** today's comes from the recorder's history, earlier days from long-term statistics. Without a `state_class` there are no statistics, and the chart goes back only as far as the recorder keeps history (10 days by default).
@@ -1105,11 +1114,15 @@ Dates, times and numbers are written your language's way (a decimal comma in Ger
 
 ## Reading your meters
 
-For the electric and gas meters, you only do this once: enter the number and the date in the card editor (**Your meter reading** / **Date of that reading**). From then on, the card adds everything used since that day.
+A meter that's [read by radio](#meters-read-by-radio) needs none of this: its reading arrives by itself.
+
+Otherwise, for the electric and gas meters, you only do this once: enter the number and the date in the card editor (**Your meter reading** / **Date of that reading**). From then on, the card adds everything used since that day.
 
 **Electric (Landis+Gyr Revelo).** Every few seconds the display changes between readings. Wait for the one with **kWh** beside the number and write down the whole number. Ignore the small two- or three-digit code at the far left; it's just the screen number. That's your `meter_reading`.
 
-**Gas (American Meter AC-250).** Use the four **large** dials in a row, not the two small "½ FT" / "2 FT" test dials above them.
+**Gas.** If your meter has **number wheels**, write down the four numbers in the windows and leave out the "00" printed after them, e.g. 4‑5‑2‑1‑00 → `4521`. If a wheel is between two numbers, take the lower one.
+
+If it has **pointer dials**, set `index: dials` and use the four **large** dials in a row, not the two small "½ FT" / "2 FT" test dials.
 1. Read the dials **left to right**. Neighbouring dials turn in opposite directions, so follow the numbers, not the direction.
 2. If a pointer sits between two numbers, take the **lower** one (between 9 and 0 counts as 9).
 3. If a pointer looks exactly on a number, check the dial to its right. If that dial hasn't passed 0 yet, use the lower number.
@@ -1118,6 +1131,26 @@ For the electric and gas meters, you only do this once: enter the number and the
 **Water (Neptune E-Coder).** Nothing to enter: the radio sends the register itself. To compare the two, lift the meter's lid and shine a light on the solar panel; the display wakes and shows the reading.
 
 **Or use your bill.** Your National Grid bill (and the "Billing & usage" pages online) lists a **present reading** and its **read date** for each meter. Use those if the read type is *Actual*.
+
+### Meters read by radio
+
+Many electric, gas and water meters broadcast their reading. The [ESP32 SDR Meter Reader](https://github.com/kedube/esp32-sdr-meter) receives it and publishes each meter to Home Assistant over MQTT, and the three meter cards use it:
+
+| Card | Finds by itself | Shows from the reading |
+| --- | --- | --- |
+| Electric | the board's electric meter | register, today, yesterday (when there are no bills to show), daily chart, power now (≈), meter ID |
+| Gas | the board's gas meter | number wheels, today, yesterday, daily chart, flow now (≈), meter ID |
+| Water | the board's water meter | display, today, yesterday, average day, daily chart, flow now (≈), leak flags, meter ID |
+
+* **Setting it up:** add your meters on the board's web page, then add the card. Nothing needs to be entered. Set the right unit on that page: the cards take kWh, Wh or MWh; ft³, CCF or m³ of gas; and gallons, ft³, CCF, m³ or litres of water.
+* **Versions:** from 0.4.0 on, the board gives each meter a device of its own, named as on its page. Older versions, with every meter on the *SDR Meter Reader* device, work too.
+* **More than one meter of a kind:** the card takes the first. To choose, set `device:` to the meter's device, or `entities.reading` to its sensor.
+* **Meter ID:** the *Meter ID* tile has the ID the radio sends and when it was last heard. Without a meter number from National Grid, the nameplate drawn on the electric and gas meters carries it too.
+* **Live use is an estimate.** The radio sends only the running total, so the power or flow is what the last few readings add, over the time they took (about five minutes, or less when the pace changes). It's marked ≈ or ~, with the time it covers, and lags a few minutes behind. Power measured by an LDATA panel, or a sensor of your own (`entities.power`, `entities.flow`), is shown instead when there is one.
+* **Large steps:** a meter that counts in steps of more than 0.2 kWh, 10 ft³ of gas or 3.75 gallons of water can't tell what's being used now. The card then shows today's use and the step, and makes no guess.
+* **Days before the meter was added:** those come from National Grid, the panel or the boiler if you have them. The heading over the chart says which.
+* **Not heard:** the card says so when a meter hasn't been heard for 6 hours, or its sensor is unavailable.
+* **Other programs:** a gas or electric meter from another program over MQTT, such as rtlamr2mqtt, works when you set `device:` to it, if its sensor has the *gas* or *energy* device class and a *total* state class.
 
 ---
 
@@ -1138,7 +1171,7 @@ The demo page runs every card against a simulated Home Assistant that copies eac
 | `npm run build` | Bundle `src/` into `dist/ha-animated-appliances.js` |
 | `npm run watch` | Rebuild on change |
 | `npm run typecheck` | TypeScript, strict |
-| `npm test` | Unit tests (`test/`): the standing desk's entities, keypad, scale, units and editor; the garage door's entity discovery; the GE washer and dryer's entities, states, display and history (with the demo's day); the water meter's display, flags, flow and discovery; the translations, which must cover every English text in every language; and the release-numbering rules |
+| `npm test` | Unit tests (`test/`): the standing desk's entities, keypad, scale, units and editor; the garage door's entity discovery; the GE washer and dryer's entities, states, display and history (with the demo's day); the water meter's display, flags, flow and discovery; the gas meter's number wheels; the meters read by radio: finding them, their IDs, their steps and the use worked out from them; the translations, which must cover every English text in every language; and the release-numbering rules |
 | `npm run check` | Typecheck + tests + build + headless smoke test of every card |
 | `node scripts/i18n.mjs` | What each language's translation is missing, has left over or has wrong (`--catalog out.json` lists every English text with where it's used) |
 | `npm run shots -- --card=levoit --theme=dark --width=440 --out=x.png` | Screenshot one card |
@@ -1162,5 +1195,5 @@ Layout: `src/shared/` holds the card base (entity discovery, optimistic updates,
 ## Notes
 
 * **How the drawings were made:** they are hand-built from product photos, manuals, regulatory filings and spec sheets. No product images are included.
-* **Trademarks:** product names and marks belong to their owners. This project isn't affiliated with Levoit, Govee, Dyson, Landis+Gyr, Honeywell, Itron, Neptune Technology Group, Samsung, National Grid, Leviton, Kidde, Google (Nest), Zooz, Withings, Aqara, Tesla, VitalWalk, Bambu Lab, ELEGOO, Sonos, Microsoft (Xbox), Rachio, GE Appliances (a Haier company) or General Electric, Level Home, Allegion (Schlage), UPLIFT Desk, SmartHomeGuys (DeskUp), the Chamberlain Group (Chamberlain, LiftMaster, MyQ), ratgdo or Konnected. The standing desk uses no UPLIFT artwork or logos.
+* **Trademarks:** product names and marks belong to their owners. This project isn't affiliated with Levoit, Govee, Dyson, Landis+Gyr, Honeywell, Sensus (Xylem), Itron, Neptune Technology Group, Samsung, National Grid, Leviton, Kidde, Google (Nest), Zooz, Withings, Aqara, Tesla, VitalWalk, Bambu Lab, ELEGOO, Sonos, Microsoft (Xbox), Rachio, GE Appliances (a Haier company) or General Electric, Level Home, Allegion (Schlage), UPLIFT Desk, SmartHomeGuys (DeskUp), the Chamberlain Group (Chamberlain, LiftMaster, MyQ), ratgdo or Konnected. The standing desk uses no UPLIFT artwork or logos.
 * **License:** AGPL-3.0. The release file bundles three.js (MIT), Lit (BSD-3-Clause) and Material Design Icons (`@mdi/js`, Pictogrammers Free License); their licences are in [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md), which is attached to each release too.

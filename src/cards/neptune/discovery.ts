@@ -9,9 +9,13 @@
  *   rtl_433       a device "Neptune-R900 <id>" for every one of these meters in range, the neighbours' too,
  *                 with Consumption Value, the radio's bare count
  *   YAML          `mqtt:` or template sensors, which may have no device at all
+ *
+ * or the ESP32 SDR meter reader, which needs no computer: see shared/radio-meter.ts. It names the reading for the
+ * meter and keeps the flags in its attributes.
  */
 import type { HassEntity, HomeAssistant } from '../../ha-types';
-import { type Candidate, deviceCandidates, prefixCandidates, type RoleSpecs, resolveRoles } from '../../shared/discovery';
+import { type Candidate, deviceCandidates, prefixCandidates, type RoleMap, type RoleSpecs, resolveRoles } from '../../shared/discovery';
+import { isBoardReading } from '../../shared/radio-meter';
 import { gallonsPer, isR900 } from './model';
 
 export type Role = 'leak_now' | 'leak' | 'backflow' | 'no_use' | 'last_seen' | 'flow' | 'reading';
@@ -76,6 +80,12 @@ function info(h: HomeAssistant, id: string): Info | undefined {
     bridge: BRIDGE.test(`${d.manufacturer ?? ''} ${ids}`),
     kept: !!(d.name_by_user || d.area_id),
   };
+}
+
+/** The meter reader's "<name> leak" (before 0.4.0) is on for a leak now, which its message tells better: it isn't the count of days with one. */
+export function withoutLeakNow(h: HomeAssistant, roles: RoleMap<Role>): RoleMap<Role> {
+  const { leak, ...rest } = roles;
+  return leak?.startsWith('binary_sensor.') && isBoardReading(h, h.states[roles.reading ?? '']) ? rest : roles;
 }
 
 const says = (e: HassEntity | undefined) => String(e?.attributes.protocol ?? e?.attributes.Protocol ?? '');

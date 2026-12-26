@@ -9,6 +9,7 @@ import { goveeFixture } from '../src/cards/govee/fixture';
 import { dysonFixture } from '../src/cards/dyson/fixture';
 import { energyFixture } from '../src/cards/revelo/fixture';
 import { neptuneFixture, neptuneIds, neptuneReading } from '../src/cards/neptune/fixture';
+import { meterReaderFixture, meterReaderIds } from '../src/shared/meter-reader-fixture';
 import { tvCoreFixture, tvFixture } from '../src/cards/samsung/fixture';
 import { kiddeFixture, kiddeHomeSafeFixture } from '../src/cards/kidde/fixture';
 import { BATTERY_ID, WEATHER_ENTITY, WEIGHT_ID, WITHINGS_ACCOUNT, simulateWeighIn, withingsFixture } from '../src/cards/withings/fixture';
@@ -65,6 +66,13 @@ interface Device {
 const neptuneAt = (h: DemoHass, more: number) => {
   h.set(neptuneIds().reading, neptuneReading(more));
   h.set(neptuneIds().lastSeen, new Date().toISOString());
+};
+
+/** A message from a meter on the ESP32 SDR reader, heard now: its radio's count, and what one of them is worth. */
+const readerAt = (h: DemoHass, kind: 'energy' | 'gas' | 'water', raw: number, scale: number) => {
+  const ids = meterReaderIds({ kind });
+  h.set(ids.reading, String(Math.round(raw * scale * 1e6) / 1e6), { raw, last_seen: new Date().toISOString() });
+  h.set(ids.lastSeen, new Date().toISOString());
 };
 
 const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
@@ -470,7 +478,7 @@ const DEVICES: Device[] = [
     id: 'revelo',
     type: 'revelo-meter-card',
     title: 'Landis+Gyr Revelo E360',
-    integration: 'National Grid US + Leviton LDATA',
+    integration: 'National Grid US + Leviton LDATA · or the meter’s own radio (MQTT, from an SDR)',
     blurb: 'Clear cover over the grey face: Landis+Gyr nameplate, LCD (item code, six-digit register, kWh / kW / V / Hz), chrome optical port, test LED, type line and barcodes with the meter number from National Grid.',
     wide: true,
     fixture: () => energyFixture('electric'),
@@ -520,21 +528,45 @@ const DEVICES: Device[] = [
         fixture: () => energyFixture('electric', { ami: false, ldata: false }),
         config: { show_stats: true, show_controls: true, meter_reading: 45210, meter_reading_date: daysAgo(10) },
       },
+      {
+        name: 'Read by radio (SDR)',
+        note: 'The meter’s own reading from the ESP32 SDR reader, and nothing else: the LCD needs no reading typed in, and today, yesterday and the chart come from it. The power is an average between readings, marked ≈. The Meter ID tile and the nameplate have the radio’s ID.',
+        facts: ['sensor.electric_meter in 0.01 kWh', 'a message a minute', '≈ 1.4 kW'],
+        config: { show_stats: true, show_controls: true },
+        fixture: () => meterReaderFixture({ meters: [{ kind: 'energy' }], primary: 'energy' }),
+        pulse: [60_000, (h, n) => readerAt(h, 'energy', 4_523_100 + Math.floor(2.4 * n), 0.01)],
+      },
+      {
+        name: 'Read by radio, with National Grid',
+        note: 'The board’s meter found beside National Grid’s: bills and rate from one, the reading, today and the days from the other. The nameplate keeps National Grid’s number; the tile has the radio’s.',
+        facts: ['National Grid + ESP32 SDR reader', 'no LDATA'],
+        config: { show_stats: true, show_controls: true },
+        fixture: () => energyFixture('electric', { ldata: false }),
+        setup: (h) => h.add(meterReaderFixture()),
+        pulse: [60_000, (h, n) => readerAt(h, 'energy', 4_523_100 + Math.floor(2.4 * n), 0.01)],
+      },
+      {
+        name: 'Radio in whole kWh',
+        note: 'Too coarse to tell the power now: the readout shows today’s use and the step it counts in, and the test LED rests.',
+        facts: ['steps of 1 kWh'],
+        config: { show_stats: true, show_controls: true },
+        fixture: () => meterReaderFixture({ meters: [{ kind: 'energy', protocol: 'IDM', scale: 1 }], primary: 'energy' }),
+      },
     ],
   },
   {
     id: 'gas',
     type: 'ac250-gas-meter-card',
-    title: 'American Meter AC-250',
-    integration: 'National Grid US + Viessmann ViCare',
-    blurb: 'Slate-grey die-cast case: fluted top cover with the two service hubs, bolted flange, chrome-framed index (four pointer dials reading CCF, two test dials) with red seals, and the wide rounded front cover with its nameplate. The pointer dials creep forward as gas burns, and every minute they replay the day’s gas, turning slowly from this morning’s reading up to now.',
+    title: 'Sensus R-275 · American Meter AC-250',
+    integration: 'National Grid US + Viessmann ViCare · or the meter’s own radio (MQTT, from an SDR)',
+    blurb: 'Traced from straight-on photos of an installed National Grid meter: the swivels and union nuts, the pale upper casting flaring to its bolted flange, the lower casting tapering to its foot, the red-and-aluminium nameplate, and Itron’s clear cover with its red seals over the index. The index is at its real proportions: four number wheels reading CCF under a hood, the printed 00, and the ½ and 2 ft³ test dials, which turn counterclockwise. The wheels turn as gas burns, a 9 carrying the next one over, and every minute they replay the day’s gas from this morning’s reading up to now.',
     wide: true,
     fixture: () => energyFixture('gas'),
     fullConfig: { meter_reading: 4521, meter_reading_date: daysAgo(5) },
     states: [
       {
         name: 'Heating · burner 43 %',
-        note: 'Test dials spin at the estimated flow; the pointer dials replay today’s gas, then show 4-5-2-x after calibration.',
+        note: 'Test dials spin at the estimated flow; the number wheels replay today’s gas, then show the calibrated reading, the same as the Register tile.',
         facts: ['burner: on', 'modulation 43 %', 'reading 4521 CCF five days ago'],
         config: { meter_reading: 4521, meter_reading_date: daysAgo(5) },
         setup: (h) => {
@@ -566,7 +598,7 @@ const DEVICES: Device[] = [
       },
       {
         name: 'Boiler idle',
-        note: 'No flow, so the test dials rest; the pointer dials still replay today’s gas, and the readout shows today’s therms from the boiler.',
+        note: 'No flow, so the test dials rest; the number wheels still replay today’s gas, and the readout shows today’s therms from the boiler.',
         facts: ['burner: off'],
         config: { meter_reading: 4521, meter_reading_date: daysAgo(5) },
         setup: (h) => {
@@ -575,10 +607,30 @@ const DEVICES: Device[] = [
         },
       },
       {
-        name: 'With an ERT radio module',
-        note: 'Optional housing for meters fitted with an Itron ERT (ert: true).',
-        facts: ['ert: true', 'modulation 40 %'],
-        config: { ert: true, meter_reading: 4521, meter_reading_date: daysAgo(5) },
+        name: 'Four pointer dials',
+        note: 'For a meter with the older index (index: dials): neighbouring hands turn in opposite directions, and the test dials turn clockwise.',
+        facts: ['index: dials', 'modulation 43 %'],
+        config: { index: 'dials', meter_reading: 4521, meter_reading_date: daysAgo(5) },
+        setup: (h) => {
+          h.set('binary_sensor.vitodens_100_burner', 'on');
+          h.set('sensor.vitodens_100_burner_modulation', '43');
+        },
+      },
+      {
+        name: 'American Meter AC-250',
+        note: 'The other body (model: ac250), with the number wheels drawn larger than on the real index.',
+        facts: ['model: ac250', 'modulation 40 %'],
+        config: { model: 'ac250', meter_reading: 4521, meter_reading_date: daysAgo(5) },
+        setup: (h) => {
+          h.set('binary_sensor.vitodens_100_burner', 'on');
+          h.set('sensor.vitodens_100_burner_modulation', '40');
+        },
+      },
+      {
+        name: 'AC-250 · dials and ERT radio module',
+        note: 'The AC-250 with the older index and the optional housing for an Itron ERT (ert: true).',
+        facts: ['model: ac250', 'index: dials', 'ert: true'],
+        config: { model: 'ac250', index: 'dials', ert: true, meter_reading: 4521, meter_reading_date: daysAgo(5) },
         setup: (h) => {
           h.set('binary_sensor.vitodens_100_burner', 'on');
           h.set('sensor.vitodens_100_burner_modulation', '40');
@@ -586,7 +638,7 @@ const DEVICES: Device[] = [
       },
       {
         name: 'Boiler without gas sensors · idle',
-        note: 'ViCare reports the burner but not the gas it uses: while idle, the readout and tile show the meter’s last full day from National Grid (not a dash), and the dials replay that day.',
+        note: 'ViCare reports the burner but not the gas it uses: while idle, the readout and tile show the meter’s last full day from National Grid (not a dash), and the number wheels replay that day.',
         facts: ['burner: off', 'no ViCare gas-consumption sensors', 'AMI meter, ~1 day behind'],
         fixture: () => energyFixture('gas', { vicare: 'burner' }),
         config: { show_stats: true, meter_reading: 4521, meter_reading_date: daysAgo(5) },
@@ -597,10 +649,37 @@ const DEVICES: Device[] = [
       },
       {
         name: 'Standard meter · no ViCare',
-        note: 'A meter National Grid reads only for the bill, and no boiler data: the status gives the next read date, the readout and Average day tile come from the last bill, the dials replay an average day, and the chart shows the last 12 bills instead of days.',
+        note: 'A meter National Grid reads only for the bill, and no boiler data: the status gives the next read date, the readout and Average day tile come from the last bill, the number wheels replay an average day, and the chart shows the last 12 bills instead of days.',
         facts: ['Smart Meter: off', 'billed usage only', 'no ViCare'],
         fixture: () => energyFixture('gas', { ami: false, vicare: 'none' }),
         config: { show_stats: true, show_controls: true, meter_reading: 4521, meter_reading_date: daysAgo(5) },
+      },
+      {
+        name: 'Read by radio (SDR)',
+        note: 'The meter’s own reading from the ESP32 SDR reader, and nothing else: the wheels show it with no reading typed in (and no hint to), the flow is an average between readings, and today, yesterday and the chart come from it. The Meter ID tile and the nameplate have the radio’s ID.',
+        facts: ['sensor.gas_meter in 1 ft³', 'a message a minute', '~60 ft³/h'],
+        config: { show_stats: true, show_controls: true },
+        fixture: () => meterReaderFixture({ meters: [{ kind: 'gas' }], primary: 'gas' }),
+        pulse: [60_000, (h, n) => readerAt(h, 'gas', 452_130 + n, 1)],
+      },
+      {
+        name: 'Read by radio, with National Grid and ViCare',
+        note: 'The boiler still says what the gas is for; the flow and the day’s gas are the meter’s.',
+        facts: ['burner: on', 'National Grid + ViCare + ESP32 SDR reader'],
+        config: { show_stats: true, show_controls: true },
+        setup: (h) => {
+          h.add(meterReaderFixture());
+          h.set('binary_sensor.vitodens_100_burner', 'on');
+          h.set('sensor.vitodens_100_burner_modulation', '46');
+        },
+        pulse: [60_000, (h, n) => readerAt(h, 'gas', 452_130 + n, 1)],
+      },
+      {
+        name: 'Radio in whole CCF',
+        note: 'Too coarse to tell the flow: the readout shows today’s gas and the step it counts in.',
+        facts: ['steps of 1 CCF'],
+        config: { show_stats: true, show_controls: true },
+        fixture: () => meterReaderFixture({ meters: [{ kind: 'gas', unit: 'CCF', scale: 1 }], primary: 'gas' }),
       },
     ],
   },
@@ -608,7 +687,7 @@ const DEVICES: Device[] = [
     id: 'neptune',
     type: 'neptune-water-meter-card',
     title: 'Neptune E-Coder on a T-10',
-    integration: 'rtlamr2mqtt · also amr2mqtt, rtl_433, YAML (all MQTT, from an SDR)',
+    integration: 'ESP32 SDR Meter Reader · rtlamr2mqtt · also amr2mqtt, rtl_433, YAML (all MQTT, from an SDR)',
     blurb: 'Traced from a straight-on studio photo with the lid off: the speckled black housing with its hinge tab and lit side wall, the antenna housing over the face, the glass’s bevel, the solar panel, ARB and Neptune marks, and the display with its real segments and icons. The display wakes, tests every segment, shows the reading for 20 s, then the rate 4 s and the reading 8 s in turn; a new reading counts up as the radio’s waves pass.',
     wide: true,
     fixture: () => neptuneFixture({ simulate: true }),
@@ -682,6 +761,21 @@ const DEVICES: Device[] = [
         config: { show_stats: true, show_controls: true },
         fixture: () => neptuneFixture({ via: 'rtl_433' }),
         pulse: [15_000, (h, n) => h.set(neptuneIds('rtl_433').reading, neptuneReading(0.5 * n, 'gallons', true))],
+      },
+      {
+        name: 'ESP32 SDR Meter Reader',
+        note: 'The board gives each meter a device of its own: the reading, ID, Last seen and the leak flags, by their names there.',
+        facts: ['sensor.water_meter in 0.1 gal', 'leak_now 0, leak 1, no_use 1'],
+        config: { show_stats: true, show_controls: true },
+        fixture: () => meterReaderFixture({ meters: [{ kind: 'water' }], primary: 'water' }),
+        pulse: [15_000, (h, n) => readerAt(h, 'water', 842_130 + 5 * n, 0.1)],
+      },
+      {
+        name: 'Large steps',
+        note: 'A meter that sends tens of gallons: no flow is worked out from it. The readout shows today’s use and the step, and the display stays on the reading.',
+        facts: ['steps of 10 gal'],
+        config: { show_stats: true, show_controls: true },
+        fixture: () => meterReaderFixture({ meters: [{ kind: 'water', scale: 10 }], primary: 'water' }),
       },
       {
         name: 'Not heard for 9 hours',

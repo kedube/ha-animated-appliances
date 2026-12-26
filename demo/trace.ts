@@ -4,7 +4,7 @@
 import { render } from 'lit';
 import { renderLevoit, LEVOIT_REF } from '../src/cards/levoit/render';
 import { renderGovee, GOVEE_REF } from '../src/cards/govee/render';
-import { renderGasMeter, GAS_REF } from '../src/cards/ac250/render';
+import { renderGasMeter, GAS_REFS, type GasModel } from '../src/cards/ac250/render';
 import { renderMeter as renderNeptune, NEPTUNE_REF } from '../src/cards/neptune/render';
 import { renderLcd as renderNeptuneLcd } from '../src/cards/neptune/lcd';
 import { LCD_OFF as NEPTUNE_LCD_OFF } from '../src/cards/neptune/model';
@@ -101,7 +101,7 @@ const table: Record<string, () => [ReturnType<typeof renderLevoit>, { w: number;
     ),
     DYSON_REF,
   ],
-  gas: () => [renderGasMeter({ cubicFeet: 452100, ert: false, serial: '10NQ46476', dark: false, trace: true, ...state }, 'tr'), GAS_REF],
+  gas: () => [renderGasMeter({ model: 'r275', cubicFeet: 452100, index: 'counter', ert: false, serial: '01234567', dark: false, trace: true, ...state }, 'tr'), GAS_REFS[(state.model as GasModel) ?? 'r275']],
   // The E-Coder's straight-on studio photo (1000 × 1000): lid off, display asleep. state.lcd lights the display.
   neptune: () => [
     html`<div style="position:relative">
@@ -374,6 +374,8 @@ const [tpl, ref] = table[device]();
 host.style.width = `${ref.w}px`;
 host.style.height = `${ref.h}px`;
 render(tpl, host);
+// The gas meter is drawn in layers, one over the other.
+if (device === 'gas') host.querySelectorAll('svg + svg').forEach((el) => ((el as SVGElement).style.cssText = 'position:absolute;inset:0'));
 if (device === 'dyson' && state.pose !== undefined) applyPose(host, Number(state.pose));
 if (device === 'withings') {
   const f = new Frame();

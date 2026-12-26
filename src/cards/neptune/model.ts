@@ -5,7 +5,9 @@
  * The display's behaviour is from Neptune's "How to Read the Neptune E-Coder Register" and the E-Coder
  * FAQ; the radio's fields from rtlamr's r900 package and rtl_433's neptune_r900.c.
  */
-import { rowDate } from '../../shared/stats';
+import { readingsFrom as rowsToReadings, steps, type Reading, type Row, type Step } from '../../shared/readings';
+
+export { distinct, stepSize, usedByDay, usedSince, type Reading, type Row } from '../../shared/readings';
 
 // ---- units ----------------------------------------------------------------------------------------
 
@@ -266,84 +268,9 @@ export function isR900(attributes: Record<string, unknown> | undefined): boolean
 
 // ---- the readings --------------------------------------------------------------------------------------
 
-/** A reading in gallons and when it changed to that (ms), oldest first. */
-export interface Reading {
-  v: number;
-  t: number;
-  /** Nothing was heard just before it (an outage), so when its water ran isn't known. */
-  lost?: boolean;
-}
-
-/** One state of the reading's entity and when it took it (ms). */
-export interface Row {
-  s: string;
-  t: number;
-  lost?: boolean;
-}
-
-/** The entity's states as readings: the outages among them mark the reading that follows. */
+/** The entity's states as readings in gallons. */
 export function readingsFrom(rows: Row[], scale: Scale): Reading[] {
-  const out: Reading[] = [];
-  let lost = false;
-  for (const r of [...rows].sort((a, b) => a.t - b.t)) {
-    const n = parseFloat(r.s);
-    if (!Number.isFinite(n)) {
-      lost = true;
-      continue;
-    }
-    out.push({ v: n * scale.gal, t: r.t, ...(lost || r.lost ? { lost: true } : {}) });
-    lost = false;
-  }
-  return distinct(out);
-}
-
-/** A fall bigger than this (gallons) is a new or restarted register, not water running back. */
-const RESET_GAL = 100;
-/** Two readings closer than this are the same gallon (a float's last digits). */
-const SAME = 1e-6;
-
-/** Keep only the readings that changed. */
-export function distinct(readings: Reading[]): Reading[] {
-  const out: Reading[] = [];
-  for (const r of [...readings].sort((a, b) => a.t - b.t)) {
-    const last = out[out.length - 1];
-    if (!last || Math.abs(r.v - last.v) > SAME) out.push(r);
-  }
-  return out;
-}
-
-interface Step {
-  /** Gallons since the reading before, and the time between them (ms). */
-  d: number;
-  gap: number;
-  t: number;
-  lost?: boolean;
-}
-
-function steps(readings: Reading[]): Step[] {
-  const out: Step[] = [];
-  for (let i = 1; i < readings.length; i++) {
-    const d = readings[i].v - readings[i - 1].v;
-    if (d < -RESET_GAL) continue;
-    out.push({ d, gap: readings[i].t - readings[i - 1].t, t: readings[i].t, lost: readings[i].lost });
-  }
-  return out;
-}
-
-/** Gallons used after a time: what the readings since then add up to. */
-export function usedSince(readings: Reading[], from: number): number {
-  return Math.max(0, steps(readings).reduce((s, x) => (x.t > from ? s + x.d : s), 0));
-}
-
-/** Gallons used each day, by Home Assistant's days, keyed by the day's toDateString(). */
-export function usedByDay(readings: Reading[], timeZone?: string): Map<string, number> {
-  const out = new Map<string, number>();
-  for (const x of steps(readings)) {
-    const k = rowDate(x.t, timeZone).toDateString();
-    out.set(k, (out.get(k) ?? 0) + x.d);
-  }
-  for (const [k, v] of out) if (v < 0) out.set(k, 0);
-  return out;
+  return rowsToReadings(rows, scale.gal);
 }
 
 /** Neptune's radio takes a new reading from the register every 15 minutes. */
@@ -380,6 +307,13 @@ export interface Flow {
 /** Below this (gal/min) the register's arrow flashes: "water is running slowly". */
 export const SLOW_GPM = 0.25;
 
+/**
+ * A meter that counts in bigger steps than this (gallons) says nothing about the flow: one count at the radio's
+ * quarter-hour refresh would already read as more than water running slowly, though a glass of it may have
+ * tipped the count. It's about half a cubic foot, or 14 litres.
+ */
+export const LARGE_STEP_GAL = SLOW_GPM * 15;
+
 /** Whether water is only dripping: the last few rises are each a single count of the reading, evenly spaced. */
 function dripping(s: Step[], count: number): boolean {
   const last = s.slice(-3);
@@ -391,11 +325,12 @@ function dripping(s: Step[], count: number): boolean {
 /**
  * The flow from the readings, since the radio doesn't send the rate the display shows: the last rise over
  * the time it took. After an idle spell the water ran within the last refresh, not over the whole spell,
- * but a drip too slow to count at every refresh (`count`: the reading's finest step, in gallons) took all
- * the time between its counts. Undefined until a change has been seen; 0 once the next readings should
- * have come and didn't rise.
+ * but a drip too slow to count at every refresh (`count`: the smallest step the reading moves in, in gallons)
+ * took all the time between its counts. Undefined until a change has been seen, and on a meter that only
+ * reports in large steps; 0 once the next readings should have come and didn't rise.
  */
 export function flowFrom(readings: Reading[], now: number, count = 0): Flow | undefined {
+  if (count > LARGE_STEP_GAL) return undefined;
   const s = steps(readings).filter((y) => !y.lost);
   const x = s[s.length - 1];
   if (!x) return undefined;

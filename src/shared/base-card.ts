@@ -41,6 +41,13 @@ export interface BaseConfig extends LovelaceCardConfig {
   layout?: 'auto' | 'stacked';
 }
 
+/** How many ems a text is wide in the tiles' semibold: a little over what it measures. */
+const ems = (text: string) => [...text].reduce((w, c) => w + (/[\s.,:'’]/.test(c) ? 0.3 : 0.645), 0);
+
+/** The size at which a value and its unit (0.78rem, 2 px apart) fit across their tile. */
+const fitted = (value: string, unit = '') =>
+  `font-size:min(1.25rem, calc((100cqi - ${unit ? `${(ems(unit) * 0.78).toFixed(2)}rem - 2px` : '0px'}) / ${Math.max(0.6, ems(value)).toFixed(2)}))`;
+
 export interface StatItem {
   key: string;
   icon?: string;
@@ -49,6 +56,8 @@ export interface StatItem {
   unit?: string;
   sub?: string;
   tone?: 'warn' | 'error' | 'good';
+  /** Every character counts (a serial number, a meter's reading): drawn smaller where the tile is too narrow, never cut short. */
+  whole?: boolean;
   /** Tapping the tile opens this entity's more-info dialog. */
   entity?: string;
 }
@@ -622,14 +631,15 @@ export abstract class ApplianceCard<R extends string, C extends BaseConfig = Bas
     const stacked = n <= 4 ? n : 3;
     const narrow = n === 4 ? 2 : Math.min(n, 3);
     const split = n <= 3 ? n : n === 4 ? 2 : 3;
-    return html`<div class="stats" style="--cols-stacked:${stacked};--cols-narrow:${narrow};--cols-split:${split}">
+    return html`<div class="stats ${n > 4 && items.some((s) => s.whole) ? 'roomy' : ''}" style="--cols-stacked:${stacked};--cols-narrow:${narrow};--cols-split:${split}">
       ${items.map((s) => {
         const body = html`<div class="label">${s.icon ? icon(s.icon) : nothing}<span>${s.label}</span></div>
-          <div class="value">${s.value}${s.unit ? html`<span class="unit">${s.unit}</span>` : nothing}</div>
+          <div class="value" style=${s.whole ? fitted(s.value, s.unit) : nothing}>${s.value}${s.unit ? html`<span class="unit">${s.unit}</span>` : nothing}</div>
           ${s.sub ? html`<div class="sub">${s.sub}</div>` : nothing}`;
+        const cls = `stat ${s.tone ?? ''}${s.whole ? ' whole' : ''}`;
         return s.entity && !this._config?.demo
-          ? html`<button class="stat ${s.tone ?? ''}" @click=${() => this.moreInfo(s.entity)}>${body}</button>`
-          : html`<div class="stat ${s.tone ?? ''}">${body}</div>`;
+          ? html`<button class=${cls} @click=${() => this.moreInfo(s.entity)}>${body}</button>`
+          : html`<div class=${cls}>${body}</div>`;
       })}
     </div>`;
   }

@@ -214,6 +214,10 @@ export const cardStyles = css`
     font: inherit;
     color: inherit;
   }
+  /* A container of its own, so that its value can be sized to the tile's width. */
+  .stat.whole {
+    container-type: inline-size;
+  }
   button.stat {
     cursor: pointer;
   }
@@ -390,6 +394,23 @@ export const cardStyles = css`
   @container (max-width: 340px) {
     .stats {
       grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  /* Tiles with a reading or a serial number go two across for longer: three would cut their names short. */
+  @container (max-width: 420px) {
+    .stats.roomy {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .stats.roomy > :last-child:nth-child(odd) {
+      grid-column: 1 / -1;
+    }
+  }
+  @container (min-width: 620px) and (max-width: 840px) {
+    .shell.split .stats.roomy {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .shell.split .stats.roomy > :last-child:nth-child(odd) {
+      grid-column: 1 / -1;
     }
   }
 

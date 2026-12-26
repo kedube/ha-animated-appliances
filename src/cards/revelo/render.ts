@@ -212,7 +212,7 @@ export function renderRevelo(v: ReveloView, uid: string): TemplateResult {
       <rect x="2.5" y="2.4" width="34" height="7.4" rx="0.8" fill="#1b1c1e" />
       <text x="19.5" y="8.4" text-anchor="middle" font-family=${sans} font-weight="700" font-size="5.6" fill="#f4f4f2">Landis+Gyr</text>
       <text x="40" y="6.6" font-family=${sans} font-weight="700" font-size="4" fill="#1b1c1e">REVELO® LTE-M</text>
-      <text x="44" y="11.2" font-family=${sans} font-size="3.6" fill="#1b1c1e">${v.meterNumber.slice(-8)}</text>
+      <text x="44" y="11.2" font-family=${sans} font-size="3.6" fill="#1b1c1e">${v.meterNumber}</text>
       ${barcode(40, 12.4, 34, 3, v.meterNumber)}
       <rect x="77" y="3" width="10" height="8" rx="1.6" fill="none" stroke="#1b1c1e" stroke-width="0.5" />
       <text x="82" y="8.6" text-anchor="middle" font-family=${sans} font-weight="700" font-size="3.4" fill="#1b1c1e">Wi‑Fi</text>

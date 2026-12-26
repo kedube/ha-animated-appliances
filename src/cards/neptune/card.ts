@@ -2,24 +2,27 @@ import { css, html, nothing, render, svg } from 'lit';
 import type { PropertyValues } from 'lit';
 import { keyed } from 'lit/directives/keyed.js';
 import { ApplianceCard, ICON_WATER_ALERT, type AlertItem, type BaseConfig, type StatItem } from '../../shared/base-card';
-import type { Candidate, RoleSpecs } from '../../shared/discovery';
+import { deviceCandidates, type Candidate, type RoleSpecs } from '../../shared/discovery';
 import type { HomeAssistant } from '../../ha-types';
 import { isAvailable } from '../../ha-types';
 import { cardStyles } from '../../shared/styles';
 import { heroStyles } from '../../shared/hero';
 import { barChart, chartStyles, type Bar } from '../../shared/chart';
-import { rowDate, startOfDay, statistics } from '../../shared/stats';
+import { agoText } from '../../shared/live-meter';
+import { ReadingLog, stepSize, type DayUse } from '../../shared/readings';
+import { heardAt, isBoard, meterId, meterIdEntity, meterName } from '../../shared/radio-meter';
+import { rowDate } from '../../shared/stats';
 import { clockText } from '../../shared/printer';
 import { icon } from '../../shared/controls';
-import { mdiCalendarMonth, mdiChartBar, mdiGauge, mdiPipeLeak, mdiSwapHorizontal, mdiWater, mdiWaterOffOutline, mdiWifiOff } from '../../shared/icons';
-import { changes } from '../ge-laundry/history';
+import { mdiCalendarMonth, mdiChartBar, mdiGauge, mdiIdentifier, mdiPipeLeak, mdiSwapHorizontal, mdiWater, mdiWaterOffOutline, mdiWifiOff } from '../../shared/icons';
 import { STAGE, VB, renderMeter } from './render';
 import { renderLcd } from './lcd';
-import { ROLE_SPECS, findMeterDevice, findMeterEntity, siblings, type Role } from './discovery';
+import { ROLE_SPECS, findMeterDevice, findMeterEntity, siblings, withoutLeakNow, type Role } from './discovery';
 import {
   DAY_BINS,
   GAL_PER_FT3,
   GAL_PER_M3,
+  LARGE_STEP_GAL,
   READING_AT,
   REGISTERS,
   SLOW_GPM,
@@ -40,7 +43,6 @@ import {
   type Reading,
   type Register,
   type RegisterSpec,
-  type Row,
   type Scale,
 } from './model';
 import { neptuneFixture } from './fixture';
@@ -58,21 +60,9 @@ export interface NeptuneConfig extends BaseConfig {
 
 /** The recorder keeps ten days of states unless told otherwise. */
 const HISTORY_DAYS = 10;
-/** The readings and statistics are asked for again this often (ms). */
-const REFRESH_MS = 10 * 60_000;
-/** No tick for this long: the page was asleep, and readings may have been missed. */
-const ASLEEP_MS = 90_000;
 /** The radio sends every 14 seconds: not heard for this long, something's wrong. */
 const SILENT_MS = 6 * 3_600_000;
 const TICK_MS = 250;
-
-interface Day {
-  day: Date;
-  /** Gallons, or undefined when nothing is known of it. */
-  gal?: number;
-  /** Today, or a day the readings only partly cover. */
-  partial: boolean;
-}
 
 export class NeptuneWaterMeterCard extends ApplianceCard<Role, NeptuneConfig> {
   static styles = [
@@ -201,14 +191,12 @@ export class NeptuneWaterMeterCard extends ApplianceCard<Role, NeptuneConfig> {
   protected readonly defaultName = msg('Water Meter');
   protected readonly roleSpecs: RoleSpecs<Role> = ROLE_SPECS;
 
-  /** The reading's states: the recorder's, and those seen since. */
-  private past: Row[] = [];
-  private seen: Row[] = [];
-  /** Daily use from long-term statistics (the sensor's own unit), by day. */
-  private stats30?: Map<string, number>;
-  private fetchKey = '';
-  private fetchAt = 0;
-  private memo?: { key: string; reg: RegisterSpec; scale: Scale; known: number; readings: Reading[]; days: Map<string, number> };
+  /** The reading's states and daily statistics. */
+  private readonly log = new ReadingLog(() => {
+    this.memo = undefined;
+    this.requestUpdate();
+  });
+  private memo?: { key: string; reg: RegisterSpec; scale: Scale; known: number; step: number; readings: Reading[]; days: Map<string, number> };
 
   /** The display: when it woke, and what it shows (gallons), on its way from one reading to the next. */
   private wokeAt?: number;
@@ -219,8 +207,7 @@ export class NeptuneWaterMeterCard extends ApplianceCard<Role, NeptuneConfig> {
   private heard = 0;
   private heardKey?: string;
   private timer?: ReturnType<typeof setInterval>;
-  private tickAt = 0;
-  private flowKey = '';
+  private tickKey = '';
 
   static getConfigElement() {
     return document.createElement('neptune-water-meter-card-editor');
@@ -246,20 +233,30 @@ export class NeptuneWaterMeterCard extends ApplianceCard<Role, NeptuneConfig> {
     return false;
   }
 
+  protected cardTitle(): string {
+    return this._config?.name || (this.h && isBoard(this.h, this.deviceId) && meterName(this.h, this.eid('reading'))) || super.cardTitle();
+  }
+
   protected defaultDevice(h: HomeAssistant): string | undefined {
     return findMeterDevice(h);
   }
 
   /** A meter without a device: its total (the configured entity, or the one found) and the sensors named like it. */
   protected extraCandidates(h: HomeAssistant): Candidate[] {
+    // Set to the meter reader, as it was before its meters had devices of their own: its Neptune.
+    const own = isBoard(h, this.deviceId) ? findMeterDevice(h) : undefined;
+    if (own && own !== this.deviceId) return deviceCandidates(h, own);
     if (this.deviceId) return [];
     const id = this._config?.entity ?? this._config?.entities?.reading ?? findMeterEntity(h);
     return id ? siblings(h, id) : [];
   }
 
+  protected afterResolve(h: HomeAssistant): void {
+    if (!this._config?.entities?.leak) this.roles = withoutLeakNow(h, this.roles);
+  }
+
   connectedCallback(): void {
     super.connectedCallback();
-    this.tickAt = Date.now();
     this.timer = setInterval(() => this.tick(), TICK_MS);
   }
 
@@ -276,16 +273,19 @@ export class NeptuneWaterMeterCard extends ApplianceCard<Role, NeptuneConfig> {
     const unit = e?.attributes.unit_of_measurement;
     const set = this._config?.register;
     const register: Register = set && set !== 'auto' ? set : registerFor(unit);
-    const rows = [...this.past, ...this.seen];
+    const rows = this.log.rows;
     const last = rows[rows.length - 1];
     const tz = this.h?.config?.time_zone;
-    const key = [register, unit, this._config?.multiplier, this._config?.reading_offset, tz, this.past.length, rows.length, last?.t, last?.s].join('|');
+    const key = [register, unit, this._config?.multiplier, this._config?.reading_offset, tz, this.log.past.length, rows.length, last?.t, last?.s].join('|');
     if (this.memo?.key === key) return this.memo;
     const reg = REGISTERS[register];
     const states = rows.map((r) => r.s).filter((s) => Number.isFinite(parseFloat(s)));
     const scale = scaleFor(unit, reg, states, this._config?.multiplier);
     const readings = readingsFrom(rows, scale);
-    this.memo = { key, reg, scale, known: knownDecimals(states, scale, reg), readings, days: usedByDay(readings, tz) };
+    const known = knownDecimals(states, scale, reg);
+    // In gallons, and no finer than the register's last place the radio sends.
+    const step = Math.max(reg.gal / 10 ** known, stepSize(states, e && { state: e.state, raw: e.attributes.raw }) * scale.gal);
+    this.memo = { key, reg, scale, known, step, readings, days: usedByDay(readings, tz) };
     return this.memo;
   }
 
@@ -302,15 +302,24 @@ export class NeptuneWaterMeterCard extends ApplianceCard<Role, NeptuneConfig> {
     return n * scale.gal + (this._config?.reading_offset ?? 0) * reg.gal;
   }
 
-  /** The flow: a flow sensor's own figure if there is one, else the average the last readings give. */
+  /**
+   * The flow: a flow sensor's own figure if there is one, else the average the last readings give. A meter that
+   * only reports in large steps gives none.
+   */
   private flow(): Flow | undefined {
     const f = this.num('flow');
     if (f !== undefined) {
       const per = gpmPer(this.attr<string>('flow', 'unit_of_measurement')) ?? 1;
       return { gpm: f * per, span: 0 };
     }
-    const { readings, reg, known } = this.data();
-    return isAvailable(this.ent('reading')) ? flowFrom(readings, Date.now(), reg.gal / 10 ** known) : undefined;
+    const { readings, step } = this.data();
+    return isAvailable(this.ent('reading')) ? flowFrom(readings, Date.now(), step) : undefined;
+  }
+
+  /** The step the meter reports in (gallons), if that's too large to tell the flow from. */
+  private largeStep(): number | undefined {
+    const { step } = this.data();
+    return this.num('flow') === undefined && step > LARGE_STEP_GAL ? step : undefined;
   }
 
   private flags(): Flags {
@@ -328,47 +337,21 @@ export class NeptuneWaterMeterCard extends ApplianceCard<Role, NeptuneConfig> {
 
   /** When the radio was last heard, if it's reported. */
   private lastHeard(): Date | undefined {
-    const s = this.st('last_seen');
-    const ms = s ? Date.parse(s) : NaN;
-    return Number.isFinite(ms) ? new Date(ms) : undefined;
+    return this.h && heardAt(this.h, this.ent('reading'), this.st('last_seen'));
   }
 
   private today(): string {
     return rowDate(Date.now(), this.h?.config?.time_zone).toDateString();
   }
 
-  /** The last `n` days' use: today's from the readings, the others from statistics where there are any. */
-  private days(n: number): Day[] {
+  /** The last `n` days' use, in gallons: today's from the readings, the others from statistics where there are any. */
+  private days(n: number): DayUse[] {
     const { days, readings, scale } = this.data();
-    const tz = this.h?.config?.time_zone;
-    const today = rowDate(Date.now(), tz);
-    const first = readings[0]?.t;
-    const firstDay = first === undefined ? undefined : rowDate(first, tz);
-    // Only a day that began before the first reading is known in part (Home Assistant's rows begin with the state at the start asked for).
-    const fromStart = first !== undefined && this.past.length > 0 && first <= this.historyStart().getTime() + 60_000;
-    const out: Day[] = [];
-    for (let i = n - 1; i >= 0; i--) {
-      const day = new Date(today);
-      day.setDate(day.getDate() - i);
-      const k = day.toDateString();
-      const stat = this.stats30?.get(k);
-      const covered = firstDay !== undefined && day >= firstDay;
-      const whole = covered && (day > firstDay || fromStart);
-      const read = covered ? (days.get(k) ?? 0) : undefined;
-      const byStats = stat === undefined ? undefined : Math.max(0, stat * scale.gal);
-      if (i === 0) out.push({ day, gal: whole ? read : (byStats ?? (this.past.length ? read : undefined)), partial: true });
-      else if (byStats !== undefined) out.push({ day, gal: byStats, partial: false });
-      else out.push({ day, gal: read, partial: covered && !whole });
-    }
-    return out;
+    return this.log.days(n, readings, days, scale.gal, this.h?.config?.time_zone);
   }
 
   private historyDays(): number {
     return this._config?.history_days ?? 14;
-  }
-
-  private historyStart(): Date {
-    return startOfDay(Math.min(HISTORY_DAYS, Math.max(2, this.historyDays())) - 1);
   }
 
   // ---- units ---------------------------------------------------------------------------------------------
@@ -401,17 +384,14 @@ export class NeptuneWaterMeterCard extends ApplianceCard<Role, NeptuneConfig> {
     return { value, unit: metric ? 'L/min' : 'gal/min' };
   }
 
-  // ---- words -----------------------------------------------------------------------------------------------
-
-  private ago(d: Date): string {
-    const m = Math.floor((Date.now() - d.getTime()) / 60_000);
-    if (m < 1) return t('just now');
-    if (m < 60) return t('{n} min ago', { n: m });
-    const h = Math.floor(m / 60);
-    if (h < 24) return t('{n} h ago', { n: h });
-    const days = Math.floor(h / 24);
-    return tn('{n} day ago', '{n} days ago', days);
+  /** A large step in the register's unit, kept together: "10 gal". */
+  private stepText(gal: number): string {
+    const reg = REGISTERS[this.register()];
+    const n = gal / reg.gal;
+    return `${this.fmt(n, Math.abs(n - Math.round(n)) < 0.005 ? 0 : n < 1 ? 2 : 1)}\u00a0${reg.unit}`;
   }
+
+  // ---- words -----------------------------------------------------------------------------------------------
 
   protected isOn(): boolean {
     return Math.abs(this.flow()?.gpm ?? 0) > 0;
@@ -426,7 +406,11 @@ export class NeptuneWaterMeterCard extends ApplianceCard<Role, NeptuneConfig> {
       const r = this.rate(f.gpm);
       return t('Water running · ≈ {flow}', { flow: `${r.value} ${r.unit}` });
     }
-    return f ? t('No water running') : t('Waiting for the next reading');
+    if (f) return t('No water running');
+    const today = this.largeStep() ? this.days(1)[0].value : undefined;
+    if (today === undefined) return t('Waiting for the next reading');
+    const v = this.volume(today);
+    return t('{amount} used today', { amount: `${v.value} ${v.unit}` });
   }
 
   protected stats(): StatItem[] {
@@ -439,22 +423,35 @@ export class NeptuneWaterMeterCard extends ApplianceCard<Role, NeptuneConfig> {
       const v = this.volume(gal);
       items.push({ key, icon, label, value: v.value, unit: v.unit, sub: this.alsoGallons(gal), entity: reading });
     };
-    if (now.gal !== undefined) tile('today', mdiWater, t('Today'), now.gal);
-    if (before.gal !== undefined && !before.partial) tile('yesterday', mdiCalendarMonth, t('Yesterday'), before.gal);
-    const whole = days.filter((d) => !d.partial && d.gal !== undefined);
-    if (whole.length > 1) tile('average', mdiChartBar, t('Average day'), whole.reduce((s, d) => s + d.gal!, 0) / whole.length);
+    if (now.value !== undefined) tile('today', mdiWater, t('Today'), now.value);
+    if (before.value !== undefined && !before.partial) tile('yesterday', mdiCalendarMonth, t('Yesterday'), before.value);
+    const whole = days.filter((d) => !d.partial && d.value !== undefined);
+    if (whole.length > 1) tile('average', mdiChartBar, t('Average day'), whole.reduce((s, d) => s + d.value!, 0) / whole.length);
     const total = this.total();
     const { reg, known } = this.data();
     const at = this.lastHeard();
+    const id = this.h && meterId(this.h, reading);
     items.push({
       key: 'register',
       icon: mdiGauge,
       label: t('Register'),
       value: this.fmt(total === undefined ? undefined : Math.floor((total / reg.gal) * 10 ** known + 1e-4) / 10 ** known, known),
       unit: total === undefined ? undefined : reg.unit,
-      sub: at ? t('heard {when}', { when: this.ago(at) }) : undefined,
+      whole: true,
+      sub: at && !id ? t('heard {when}', { when: agoText(at) }) : undefined,
       entity: reading,
     });
+    if (id) {
+      items.push({
+        key: 'id',
+        icon: mdiIdentifier,
+        label: t('Meter ID'),
+        value: id,
+        whole: true,
+        sub: at ? t('heard {when}', { when: agoText(at) }) : undefined,
+        entity: meterIdEntity(this.h!, reading) ?? reading,
+      });
+    }
     return items;
   }
 
@@ -470,7 +467,7 @@ export class NeptuneWaterMeterCard extends ApplianceCard<Role, NeptuneConfig> {
     else if (f.backflow === 1) out.push({ icon: mdiSwapHorizontal, tone: 'info', text: t('A little water has flowed backward through the meter in the last 35 days.') });
     const at = this.lastHeard();
     if (at && Date.now() - at.getTime() > SILENT_MS) {
-      out.push({ icon: mdiWifiOff, tone: 'warn', text: t('The meter was last heard {when}. Its radio sends every 14 seconds, so check the SDR receiver.', { when: this.ago(at) }) });
+      out.push({ icon: mdiWifiOff, tone: 'warn', text: t('The meter was last heard {when}. Its radio sends every 14 seconds, so check the SDR receiver.', { when: agoText(at) }) });
     }
     return out;
   }
@@ -508,12 +505,14 @@ export class NeptuneWaterMeterCard extends ApplianceCard<Role, NeptuneConfig> {
         ${f.span > 0 && min > 1 ? html`<div class="cap2">${tn('average over {n} minute', 'average over {n} minutes', min)}</div>` : nothing}
       </div>`;
     }
-    const today = this.days(1)[0].gal;
+    const today = this.days(1)[0].value;
     if (today === undefined) return html`<div class="hero right" style="top:30%;max-width:31%"><div class="big">—</div><div class="cap">${t('Waiting for data')}</div></div>`;
     const v = this.volume(today);
+    const step = this.largeStep();
     return html`<div class="hero right" style="top:30%;max-width:31%">
       <div class="big">${v.value}<span class="u">${v.unit}</span></div>
       <div class="cap">${t('Used today')}</div>
+      ${step ? html`<div class="cap2">${t('counts in steps of {step}', { step: this.stepText(step) })}</div>` : nothing}
       ${f?.last !== undefined ? html`<div class="cap2">${t('last use {when}', { when: (clockText(this.h, new Date(f.last), true) ?? '').replace(/ /g, '\u00a0') })}</div>` : nothing}
     </div>`;
   }
@@ -588,21 +587,15 @@ export class NeptuneWaterMeterCard extends ApplianceCard<Role, NeptuneConfig> {
     this.drawLcd(now);
   }
 
-  /** Four times a second: the display's cycle and flashing icons, and a flow that has run out. */
+  /** Four times a second: the display's cycle and flashing icons, a flow that has run out, and how long ago the meter was heard. */
   private tick(): void {
-    const at = Date.now();
-    const slept = at - this.tickAt > ASLEEP_MS;
-    this.tickAt = at;
-    if (slept) {
-      // Readings that came while the page was asleep are in the history; the next one's gap isn't known until then.
-      this.fetchAt = 0;
-      void this.maybeFetch();
-    }
+    // Readings that came while the page was asleep are in the history; the next one's gap isn't known until then.
+    if (this.log.tick()) void this.fetchLog();
     if (!this._visible || !this._config || !this.h) return;
-    const f = this.flow();
-    const key = f ? f.gpm.toFixed(3) : '';
-    if (key !== this.flowKey) {
-      this.flowKey = key;
+    const at = this.lastHeard();
+    const key = `${this.flow()?.gpm.toFixed(3)}|${at && agoText(at)}`;
+    if (key !== this.tickKey) {
+      this.tickKey = key;
       this.bump();
     }
     if (this.animationsEnabled && !this.glide) this.drawLcd(performance.now());
@@ -618,64 +611,20 @@ export class NeptuneWaterMeterCard extends ApplianceCard<Role, NeptuneConfig> {
   /** Keep each new state of the reading, and notice each message. */
   private track(): void {
     const e = this.ent('reading');
-    const key = [e?.entity_id, this._config?.demo].join('|');
-    if (key !== this.fetchKey) {
-      this.fetchKey = key;
-      this.fetchAt = 0;
-      this.past = [];
-      this.seen = [];
-      this.stats30 = undefined;
+    if (this.log.follow(e, [e?.entity_id, this._config?.demo].join('|'))) {
       this.shown = undefined;
       this.glide = undefined;
       this.heardKey = undefined;
     }
     if (!e) return;
-    const at = Date.parse(e.last_changed);
-    const last = this.seen[this.seen.length - 1];
-    if (Number.isFinite(at) && (!last || at > last.t || e.state !== last.s)) {
-      const lost = !!last && Date.now() - this.tickAt > ASLEEP_MS;
-      this.seen = [...this.seen, { s: e.state, t: at, ...(lost ? { lost: true } : {}) }];
-    }
     // A message heard: Last Seen moves on, or without that sensor the reading does.
     const heard = this.st('last_seen') ?? `${e.state}|${e.last_updated}`;
     if (isAvailable(e) && this.heardKey !== undefined && heard !== this.heardKey) this.heard++;
     this.heardKey = heard;
   }
 
-  /** The readings the recorder has, and the daily totals of its long-term statistics (kept for good, but only made with a state class). */
-  private async maybeFetch(): Promise<void> {
-    const h = this.h;
-    const id = this.eid('reading');
-    if (!h || !id || Date.now() - this.fetchAt < REFRESH_MS) return;
-    this.fetchAt = Date.now();
-    const key = this.fetchKey;
-    const tz = h.config?.time_zone;
-    const history = h
-      .callWS<Record<string, unknown>>({
-        type: 'history/history_during_period',
-        start_time: this.historyStart().toISOString(),
-        entity_ids: [id],
-        minimal_response: true,
-        no_attributes: true,
-      })
-      .then((r) => changes(r?.[id]))
-      .catch(() => []);
-    const stats = statistics(h, [id], startOfDay(Math.max(2, this.historyDays()) - 1), 'day', ['change'])
-      .then((r) => r?.[id] ?? [])
-      .catch(() => []);
-    const [rows, daily] = await Promise.all([history, stats]);
-    if (key !== this.fetchKey) return;
-    if (rows.length) {
-      // The recorder's rows, then what was seen after them (it writes a change a few seconds late).
-      const end = rows[rows.length - 1].t;
-      this.past = rows;
-      this.seen = this.seen.filter((r, i, a) => r.t > end + 500 || i === a.length - 1);
-    }
-    const byDay = new Map<string, number>();
-    for (const r of daily) if (typeof r.change === 'number') byDay.set(rowDate(r.start, tz).toDateString(), r.change);
-    this.stats30 = byDay.size ? byDay : undefined;
-    this.memo = undefined;
-    this.requestUpdate();
+  private fetchLog(): Promise<void> {
+    return this.log.fetch(this.h, this.eid('reading'), Math.min(HISTORY_DAYS, Math.max(2, this.historyDays())), this.historyDays());
   }
 
   protected updated(changed: PropertyValues): void {
@@ -684,7 +633,7 @@ export class NeptuneWaterMeterCard extends ApplianceCard<Role, NeptuneConfig> {
     this.follow(now);
     super.updated(changed);
     this.drawLcd(now);
-    void this.maybeFetch();
+    void this.fetchLog();
   }
 
   // ---- details ------------------------------------------------------------------------------------------------------
@@ -724,19 +673,19 @@ export class NeptuneWaterMeterCard extends ApplianceCard<Role, NeptuneConfig> {
     const n = this.historyDays();
     if (!n) return nothing;
     const days = this.days(n);
-    const known = days.filter((d) => d.gal !== undefined);
+    const known = days.filter((d) => d.value !== undefined);
     if (known.length < 2) return nothing;
     // One unit and as many decimals for all of them, by the largest.
-    const top = this.volume(Math.max(...known.map((d) => d.gal!)));
+    const top = this.volume(Math.max(...known.map((d) => d.value!)));
     const bars: Bar[] = days.map((d) => {
-      const v = this.volume(d.gal ?? 0);
+      const v = this.volume(d.value ?? 0);
       const date = d.day.toLocaleDateString(locale(), { weekday: 'short', month: 'short', day: 'numeric' });
       return {
         label: d.day.toLocaleDateString(locale(), { weekday: 'narrow' }),
         value: v.n,
         partial: d.partial,
         highlight: d.day.toDateString() === this.today(),
-        title: d.gal === undefined ? t('{date}: no readings', { date }) : `${date}: ${v.value} ${v.unit}`,
+        title: d.value === undefined ? t('{date}: no readings', { date }) : `${date}: ${v.value} ${v.unit}`,
       };
     });
     return html`<div>

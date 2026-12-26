@@ -41,6 +41,7 @@ export {
   mdiHomeLightningBoltOutline,
   mdiHomeOutline,
   mdiHvac,
+  mdiIdentifier,
   mdiInformationOutline,
   mdiKeyboardOutline,
   mdiLedOn,

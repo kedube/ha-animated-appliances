@@ -1,6 +1,6 @@
 import { css, html, nothing } from 'lit';
 import type { PropertyValues } from 'lit';
-import { ApplianceCard, type BaseConfig, type StatItem } from '../../shared/base-card';
+import { ApplianceCard, type AlertItem, type BaseConfig, type StatItem } from '../../shared/base-card';
 import type { Candidate, RoleSpecs } from '../../shared/discovery';
 import { deviceCandidates } from '../../shared/discovery';
 import type { HassEntity, HomeAssistant } from '../../ha-types';
@@ -20,9 +20,13 @@ import {
   type Bill,
   type StatRow,
 } from '../../shared/stats';
+import { LiveMeter, agoText } from '../../shared/live-meter';
+import { findReading, isReading, meterName } from '../../shared/radio-meter';
 import { findNgMeters, nextReadText, ngAccountDevice, ngMeterKey, ngStatId } from '../../shared/utility';
-import { mdiCalendarMonth, mdiCash, mdiFire, mdiGauge } from '../../shared/icons';
-import { VB, applyDials, applyTestDials, renderGasMeter, type GasView } from './render';
+import { mdiCalendarMonth, mdiCash, mdiFire, mdiGauge, mdiIdentifier, mdiWifiOff } from '../../shared/icons';
+import { wheelsMove } from './counter';
+import { applyIndex, applyTestDials, type GasIndex } from './faces';
+import { GAS_VB, renderGasMeter, type GasModel, type GasView } from './render';
 import { energyFixture } from '../revelo/fixture';
 import { locale, msg, t, tn } from '../../i18n';
 
@@ -46,7 +50,11 @@ type Role =
 export interface GasConfig extends BaseConfig {
   /** Therms per CCF (BTU factor on your bill). Default 1.037. */
   therm_factor?: number;
-  /** What the meter's four dials read (CCF) and when — the card lines itself up. */
+  /** The meter drawn: 'r275' (default), a Sensus R-275 under a clear Itron cover, or 'ac250', a Honeywell / American Meter AC-250. */
+  model?: GasModel;
+  /** What the meter reads with: 'counter' (default), four number wheels and a printed 00, or 'dials', four pointer dials. */
+  index?: GasIndex;
+  /** What the meter's wheels or dials read (CCF) and when — the card lines itself up. */
   meter_reading?: number;
   meter_reading_date?: string | Date;
   /** Fine adjustment in CCF added to the register. */
@@ -59,26 +67,50 @@ export interface GasConfig extends BaseConfig {
   burners?: string[];
   /** Estimated flow while one of `burners` runs, cubic feet per hour. */
   burner_cfh?: number;
-  /** Show the Itron ERT module around the index (National Grid AMR/AMI). */
+  /** Show the Itron ERT module around the AC-250's index (National Grid AMR/AMI). */
   ert?: boolean;
   history_days?: number;
   /**
-   * 'replay' (default): every minute the dials replay today's gas, gliding from
-   * this morning's reading up to now. 'live': the dials only creep in real time.
+   * 'replay' (default): every minute the index replays today's gas, gliding from
+   * this morning's reading up to now. 'live': it only creeps in real time.
    */
   dial_animation?: 'replay' | 'live';
 }
 
-/** How often the dials replay today's gas (ms), and how long the hands take to fade. */
+/** How often the index replays today's gas (ms), and how long its digits or hands take to fade. */
 const REPLAY_EVERY = 60_000;
 const FADE_MS = 280;
 
 interface Day {
   day: Date;
   value: number; // therms
-  /** ng: the meter's interval data; bill: a bill spread evenly over its days (an estimate); vicare: the boiler's own count. */
-  source: 'ng' | 'bill' | 'vicare' | 'none';
+  /**
+   * meter: the meter's own reading, live; ng: its interval data from National Grid; bill: a bill spread evenly
+   * over its days (an estimate); vicare: the boiler's own count.
+   */
+  source: 'meter' | 'ng' | 'bill' | 'vicare' | 'none';
+  /** The meter's own reading only covers part of it: it was connected that day. */
+  partial?: boolean;
 }
+
+/** Today's gas so far, and what measured it. */
+interface Today {
+  therms: number;
+  /** As its source counts it: "182 ft³", "5.4 m³". */
+  text: string;
+  meter: boolean;
+}
+
+/** The flow in ft³/h, where it comes from, and what it's averaged over (ms) if it's worked out from the meter's readings. */
+interface GasFlow {
+  cfh: number;
+  source: 'sensor' | 'meter' | 'boiler' | 'burner' | 'average' | 'none';
+  modulation?: number;
+  span?: number;
+}
+
+/** A meter that counts in bigger steps than this (ft³) says little about the flow now: a boiler takes some ten minutes for one. */
+const LARGE_STEP_FT3 = 10;
 
 const NG = ['national_grid_us'];
 const VICARE = ['vicare'];
@@ -94,6 +126,12 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
     css`
       :host {
         --aa-accent: #3d8bfd;
+      }
+      /* The wheels and hands move on a layer of their own, so the shaded body under them isn't painted again each frame. */
+      .stage > svg.moving,
+      .stage > svg.glass {
+        pointer-events: none;
+        will-change: transform;
       }
       .flame {
         display: inline-block;
@@ -135,8 +173,13 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
     `,
   ];
 
-  protected readonly primaryRole = 'usage_bill' as const;
-  protected readonly viewBox = VB;
+  /** What the card stands for: National Grid's meter, or the reading where that's all there is. */
+  protected get primaryRole(): Role {
+    return this.eid('reading') && !this.eid('usage_bill') ? 'reading' : 'usage_bill';
+  }
+  protected get viewBox(): [number, number] {
+    return GAS_VB[this.model()];
+  }
   protected readonly defaultName = msg('Gas Meter');
   protected readonly roleSpecs: RoleSpecs<Role> = {
     usage_bill: { domains: ['sensor'], keys: ['energy_usage'], platforms: NG },
@@ -146,6 +189,7 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
     smart: { domains: ['binary_sensor'], keys: ['has_smart_meter'], platforms: NG },
     bill_amount: { domains: ['sensor'], keys: ['current_bill_amount'], platforms: NG },
     next_read: { domains: ['sensor'], keys: ['next_reading_date'], platforms: NG },
+    // Found in afterResolve: a radio's sensor isn't known by its name.
     reading: { domains: ['sensor'], filter: NEVER },
     flow: { domains: ['sensor'], filter: NEVER },
     // Viessmann ViCare (core `vicare`)
@@ -165,6 +209,12 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
     },
   };
 
+  /** The meter's own reading, where there is one: a radio's, or any gas total set as `entities.reading`. */
+  private readonly meter = new LiveMeter(() => this.requestUpdate(), {
+    per: (unit) => (this.toTherms(1, unit) / this.factor()) * 100,
+    large: LARGE_STEP_FT3,
+    longest: 15 * 60_000,
+  });
   private days?: Day[];
   /** A meter without interval data: its bills, from the billed statistics National Grid imports instead. */
   private bills?: Bill[];
@@ -174,7 +224,7 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
   private statsAt = 0;
   private halfDeg = 0;
   private twoDeg = 0;
-  // Register dials: what they show (ft³), the last data value and when it arrived,
+  // The index: what it shows (ft³), the last data value and when it arrived,
   // and the current replay of the day's gas, if one is running.
   private shown?: number;
   private base?: number;
@@ -191,7 +241,7 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
   }
 
   static getStubConfig(hass: HomeAssistant) {
-    return hass?.entities && (findNgMeters(hass, 'gas').length || findBoilers(hass).length) ? {} : { demo: true };
+    return hass?.entities && (findNgMeters(hass, 'gas').length || findBoilers(hass).length || findReading(hass, 'gas')) ? {} : { demo: true };
   }
 
   getCardSize(): number {
@@ -207,16 +257,40 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
   }
 
   protected defaultDevice(h: HomeAssistant): string | undefined {
-    return findNgMeters(h, 'gas')[0];
+    const reading = findReading(h, 'gas');
+    return findNgMeters(h, 'gas')[0] ?? (reading ? h.entities[reading].device_id : undefined);
+  }
+
+  /** National Grid's meter: the card's device, or the home's where a radio's meter was picked for the card. */
+  private ngMeter(h: HomeAssistant): string | undefined {
+    if (!this.deviceId || ngMeterKey(h, this.deviceId)) return this.deviceId;
+    return findReading(h, 'gas', this.deviceId) ? findNgMeters(h, 'gas')[0] : undefined;
   }
 
   protected extraCandidates(h: HomeAssistant): Candidate[] {
     const out: Candidate[] = [];
-    const acct = this.deviceId ? ngAccountDevice(h, this.deviceId) : undefined;
+    const ng = this.ngMeter(h);
+    if (ng && ng !== this.deviceId) out.push(...deviceCandidates(h, ng));
+    const acct = ng ? ngAccountDevice(h, ng) : undefined;
     if (acct) out.push(...deviceCandidates(h, acct));
     const boiler = this._config?.boiler ?? findBoilers(h)[0];
     if (boiler && boiler !== this.deviceId) out.push(...deviceCandidates(h, boiler));
     return out;
+  }
+
+  protected afterResolve(h: HomeAssistant): void {
+    // `entity:` may name the reading as well as a bill.
+    if (isReading(h, this.roles.usage_bill, 'gas')) {
+      this.roles.reading ??= this.roles.usage_bill;
+      delete this.roles.usage_bill;
+    }
+    this.roles.reading ??= findReading(h, 'gas', this.deviceId);
+  }
+
+  protected cardTitle(): string {
+    // National Grid's meter keeps its name; one that only a radio knows goes by the name it has there.
+    const radio = this.h && !(this.deviceId && ngMeterKey(this.h, this.deviceId)) ? meterName(this.h, this.eid('reading')) : undefined;
+    return this._config?.name || radio || super.cardTitle();
   }
 
   protected isFound(): boolean {
@@ -224,7 +298,7 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
   }
 
   protected extraWatched(): string[] {
-    return this._config?.burners ?? [];
+    return [...(this._config?.burners ?? []), ...this.meter.watched];
   }
 
   // ---- units ----------------------------------------------------------------------
@@ -258,14 +332,25 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
     return { therms: ents.reduce((s, e) => s + this.toTherms(parseFloat(e.state), e.attributes.unit_of_measurement), 0), native, unit };
   }
 
+  /** Gas burned today: by the meter's own reading, else by the boiler. */
+  private today(): Today | undefined {
+    const m = this.meter.sensor ? this.meter.days(1)[0] : undefined;
+    const metered = (): Today | undefined => {
+      if (m?.value === undefined) return undefined;
+      return { therms: (m.value / 100) * this.factor(), text: this.meter.text(m.value), meter: true };
+    };
+    if (m?.whole) return metered();
+    const boiler = this.boilerToday();
+    return boiler ? { therms: boiler.therms, text: `${this.fmt(boiler.native, 1)} ${/kwh/i.test(boiler.unit) ? 'kWh' : 'm³'}`, meter: false } : metered();
+  }
+
   /** Register in cubic feet. */
   private cubicFeet(): number | undefined {
-    const r = this.ent('reading');
     const extra = this._config?.reading_offset ?? 0;
-    if (r) {
-      const n = parseFloat(r.state);
-      if (!Number.isFinite(n)) return undefined;
-      return (this.toTherms(n, r.attributes.unit_of_measurement) / this.factor() + extra) * 100;
+    // The meter itself: nothing to line up. While it isn't available, its last known reading.
+    if (this.meter.sensor) {
+      const cf = this.meter.total();
+      return cf === undefined ? undefined : cf + extra * 100;
     }
     const days = this.liveDays();
     const ccfDays = days.map((d) => ({ day: d.day, value: d.value / this.factor() }));
@@ -294,7 +379,7 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
   }
 
   /** Live (or estimated) flow in ft³/h and where it came from. */
-  private flow(): { cfh: number; source: 'sensor' | 'boiler' | 'burner' | 'average' | 'none'; modulation?: number } {
+  private flow(): GasFlow {
     const f = this.ent('flow');
     if (f) {
       const n = parseFloat(f.state);
@@ -303,17 +388,23 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
         return { cfh: unit.includes('m³') || unit.includes('m3') ? n * FT3_PER_M3 : n, source: 'sensor' };
       }
     }
+    // What the meter's readings give counts all the gas used, but only once its counter has moved twice.
+    const rate = this.meter.rate();
+    const metered: GasFlow | undefined = rate && { cfh: Math.max(0, rate.perHour), source: 'meter', span: rate.span };
     if (this.ent('burner')) {
       const firing = this.isTrue('burner');
       const mod = this.num('modulation');
       // Natural gas ≈ therm factor × 1,000 BTU per ft³.
       const fullFire = (this._config?.boiler_input ?? 120000) / (this.factor() * 1000);
+      if (metered && metered.cfh > 0) return firing ? { ...metered, source: 'boiler', modulation: mod } : metered;
       const cfh = firing ? fullFire * (mod !== undefined ? Math.max(mod, 8) / 100 : 0.6) : 0;
       return { cfh, source: 'boiler', modulation: firing ? mod : 0 };
     }
+    if (metered && metered.cfh > 0) return metered;
     if (this._config?.burners?.length) {
       return { cfh: this.burning().length * (this._config.burner_cfh ?? 60), source: 'burner' };
     }
+    if (metered || this.meter.sensor) return metered ?? { cfh: 0, source: 'none' };
     const typical = this.lastCompleteDay()?.value ?? this.averageDay();
     if (typical) return { cfh: ((typical / this.factor()) * 100) / 24, source: 'average' };
     return { cfh: 0, source: 'none' };
@@ -322,7 +413,9 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
   /** The last whole day that was measured (by the meter or the boiler; a bill's even spread doesn't count). */
   private lastCompleteDay(): Day | undefined {
     const today = new Date().toDateString();
-    return (this.days ?? []).filter((d) => (d.source === 'ng' || d.source === 'vicare') && d.day.toDateString() !== today).at(-1);
+    return this.liveDays()
+      .filter((d) => (d.source === 'meter' || d.source === 'ng' || d.source === 'vicare') && !d.partial && d.day.toDateString() !== today)
+      .at(-1);
   }
 
   /** A meter National Grid only reads for the bill (its Smart Meter sensor is off, or only bills came back). */
@@ -351,13 +444,15 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
 
   protected willUpdate(changed: PropertyValues): void {
     super.willUpdate(changed);
+    this.meter.follow(this.h, this.eid('reading'), this._config?.history_days ?? 14);
     void this.maybeFetch();
   }
 
   private async maybeFetch(): Promise<void> {
     const h = this.h;
     if (!h) return;
-    const key = this.deviceId ? ngMeterKey(h, this.deviceId) : undefined;
+    const ng = this.ngMeter(h);
+    const key = ng ? ngMeterKey(h, ng) : undefined;
     const ngIds = key ? [ngStatId(key, 'gas_hourly_usage'), ngStatId(key, 'gas_billed_usage')] : [];
     const boilerIds = this.todayEntities().map((e) => e.entity_id);
     if (!ngIds.length && !boilerIds.length) return;
@@ -379,7 +474,7 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
       const tz = h.config.time_zone;
       // Interval data from an AMI meter, else the bills spread over their days (for the register only: they're estimates).
       const interval = ngIds.length ? rows[ngIds[0]] ?? [] : [];
-      const ng: StatRow[] = interval.length ? interval : ngIds.length ? rows[ngIds[1]] ?? [] : [];
+      const rowsNg: StatRow[] = interval.length ? interval : ngIds.length ? rows[ngIds[1]] ?? [] : [];
       const ngSource = interval.length ? ('ng' as const) : ('bill' as const);
       if (!interval.length && ngIds.length) {
         const long = await statistics(h, [ngIds[1]], startOfDay(399), 'day', ['change']);
@@ -387,8 +482,8 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
         const bills = billsFromDaily(long[ngIds[1]] ?? [], tz);
         this.bills = bills.length ? bills : undefined;
       } else this.bills = undefined;
-      const ngDays = dailyTotals([ng], span, tz);
-      const ngHas = new Set(ng.map((r) => rowDate(r.start, tz).toDateString()));
+      const ngDays = dailyTotals([rowsNg], span, tz);
+      const ngHas = new Set(rowsNg.map((r) => rowDate(r.start, tz).toDateString()));
       const boilerDays = boilerIds.map((id) => {
         const unit = h.states[id]?.attributes.unit_of_measurement;
         return dailyTotals([rows[id] ?? []], span, tz).map((d) => ({ day: d.day, value: this.toTherms(d.value, unit) }));
@@ -400,8 +495,8 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
         if (boilerHas.has(k)) return { day: d.day, value: boilerDays.reduce((s, b) => s + b[i].value, 0), source: 'vicare' as const };
         return { day: d.day, value: 0, source: 'none' as const };
       });
-      this.ngTherms = lastSum(ng);
-      const lastNg = ng.at(-1);
+      this.ngTherms = lastSum(rowsNg);
+      const lastNg = rowsNg.at(-1);
       this.ngLastDay = lastNg ? rowDate(lastNg.start, tz) : undefined;
       this.requestUpdate();
     } catch (err) {
@@ -409,14 +504,19 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
     }
   }
 
-  /** Daily series with today's live boiler value folded in. */
+  /** Daily series: what the meter counted itself, else National Grid's and the boiler's, with today's gas up to now folded in. */
   private liveDays(): Day[] {
-    const days = [...(this.days ?? [])];
-    const today = this.boilerToday();
+    const metered = this.meter.sensor ? this.meter.days(Math.max(this.days?.length ?? 0, this._config?.history_days ?? 14, 2)) : [];
+    const today = this.today();
     const k = new Date().toDateString();
-    const i = days.findIndex((d) => d.day.toDateString() === k);
-    if (today && i >= 0 && days[i].source !== 'ng') days[i] = { ...days[i], value: today.therms, source: 'vicare' };
-    return days;
+    const days = this.days ?? metered.map((d) => ({ day: d.day, value: 0, source: 'none' as const }));
+    return days.map((d) => {
+      const day = d.day.toDateString();
+      if (day === k) return today && (today.meter || d.source !== 'ng') ? { ...d, value: today.therms, source: today.meter ? 'meter' : 'vicare' } : d;
+      const m = metered.find((x) => x.day.toDateString() === day);
+      if (m?.value === undefined || (m.partial && (d.source === 'ng' || d.source === 'vicare'))) return d;
+      return { day: d.day, value: (m.value / 100) * this.factor(), source: 'meter', partial: m.partial };
+    });
   }
 
   // ---- header / stats --------------------------------------------------------------------
@@ -433,7 +533,12 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
       const what = this.isTrue('dhw_charging') ? t('Heating water') : t('Heating');
       return `${what} · ${f.modulation !== undefined ? t('burner {pct}%', { pct: this.fmt(f.modulation) }) : t('burner on')}`;
     }
-    if (f.source === 'burner' || f.source === 'sensor') return f.cfh > 0 ? t('Gas flowing · ~{flow} ft³/h', { flow: this.fmt(f.cfh) }) : t('No burners running');
+    if (f.source === 'meter' && !f.cfh) return t('No gas flowing');
+    if (f.source === 'none' && this.meter.sensor) {
+      const today = this.today();
+      return today ? t('{value} thm today', { value: this.fmt(today.therms, 2) }) : t('Waiting for the next reading');
+    }
+    if (f.source === 'burner' || f.source === 'sensor' || f.source === 'meter') return f.cfh > 0 ? t('Gas flowing · ~{flow} ft³/h', { flow: this.fmt(f.cfh) }) : t('No burners running');
     const last = this.lastCompleteDay();
     if (last) return t('{value} thm on {day}', { value: this.fmt(last.value, 1), day: last.day.toLocaleDateString(locale(), { weekday: 'long' }) });
     if (this.standardMeter()) return nextReadText(this.st('next_read'));
@@ -443,18 +548,21 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
   protected stats(): StatItem[] {
     const items: StatItem[] = [];
     const rate = this.num('rate');
-    const today = this.boilerToday();
+    const today = this.today();
     if (today) {
-      const unitLabel = /kwh/i.test(today.unit) ? 'kWh' : 'm³';
       items.push({
         key: 'today',
         icon: mdiFire,
         label: t('Today'),
         value: this.fmt(today.therms, 2),
         unit: 'thm',
-        sub: `${this.fmt(today.native, 1)} ${unitLabel}${rate !== undefined ? ` · ≈ ${this.money(today.therms * rate)}` : ''}`,
-        entity: this.todayEntities()[0]?.entity_id,
+        sub: `${today.text}${rate !== undefined ? ` · ≈ ${this.money(today.therms * rate)}` : ''}`,
+        entity: today.meter ? this.eid('reading') : this.todayEntities()[0]?.entity_id,
       });
+      const before = today.meter ? this.meter.days(2)[0] : undefined;
+      if (before?.value !== undefined && before.whole) {
+        items.push({ key: 'yesterday', icon: mdiCalendarMonth, label: t('Yesterday'), value: this.fmt((before.value / 100) * this.factor(), 2), unit: 'thm', sub: this.meter.text(before.value), entity: this.eid('reading') });
+      }
     } else {
       const last = this.lastCompleteDay();
       const avg = last ? undefined : this.averageDay();
@@ -490,8 +598,12 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
         entity: this.eid('usage_bill'),
       });
     }
-    if (rate !== undefined) items.push({ key: 'rate', icon: mdiCash, label: t('Rate'), value: this.money(rate), unit: '/thm', entity: this.eid('rate') });
+    if (rate !== undefined) items.push({ key: 'rate', icon: mdiCash, label: t('Rate'), value: this.money(rate), unit: '/thm', whole: true, entity: this.eid('rate') });
     const cf = this.cubicFeet();
+    const live = !!this.meter.sensor;
+    const at = this.meter.heard();
+    const heard = at && t('heard {when}', { when: agoText(at) });
+    const radio = this.meter.radio();
     if (cf !== undefined) {
       items.push({
         key: 'reg',
@@ -499,22 +611,48 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
         label: t('Register'),
         value: String(Math.floor(cf / 100)).padStart(4, '0'),
         unit: 'CCF',
-        sub: this._config?.meter_reading ? t('Calibrated to your meter') : t('Set your reading to match'),
+        whole: true,
+        // A reading that comes from the meter needs no lining up.
+        sub: live ? (radio ? this.finerReading(cf) : heard) : this._config?.meter_reading ? t('Calibrated to your meter') : t('Set your reading to match'),
+        entity: live ? this.eid('reading') : undefined,
       });
     }
+    if (radio) items.push({ key: 'id', icon: mdiIdentifier, label: t('Meter ID'), value: radio.id, whole: true, sub: heard, entity: radio.entity });
     return items;
+  }
+
+  /** The reading as the meter sends it, where that says more than whole CCF. */
+  private finerReading(cf: number): string | undefined {
+    return this.meter.step() < 100 ? this.meter.text(cf) : undefined;
+  }
+
+  protected alerts(): AlertItem[] {
+    const text = this.meter.trouble();
+    return text ? [{ icon: mdiWifiOff, tone: 'warn', text }] : [];
   }
 
   // ---- stage ---------------------------------------------------------------------------------
 
   private view(): GasView {
-    const serial = this.deviceId ? this.h?.devices?.[this.deviceId]?.serial_number : undefined;
+    // The number printed on the meter, which National Grid knows; else the one its radio sends, often the same.
+    const ng = this.h && this.ngMeter(this.h);
+    const serial = ng ? this.h?.devices?.[ng]?.serial_number : undefined;
     return {
+      model: this.model(),
       cubicFeet: this.cubicFeet(),
+      index: this.index(),
       ert: this._config?.ert ?? false,
-      serial: (serial ?? '00000000').replace(/\s/g, '').slice(-8),
+      serial: serial?.replace(/\s/g, '').slice(-8) || this.meter.radio()?.id.padStart(8, '0') || '00000000',
       dark: this.dark,
     };
+  }
+
+  private model(): GasModel {
+    return this._config?.model === 'ac250' ? 'ac250' : 'r275';
+  }
+
+  private index(): GasIndex {
+    return this._config?.index === 'dials' ? 'dials' : 'counter';
   }
 
   protected renderStage() {
@@ -527,7 +665,7 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
       <div class="replay-note ${r ? 'on' : ''}" aria-hidden="true">${this.replayOf ? this.replayText(this.replayOf) : nothing}</div>`;
   }
 
-  /** "Dials replaying today’s 1.9 CCF", with "today’s 1.9 CCF" kept together so a narrow card wraps after "replaying". */
+  /** "Counter replaying today’s 1.9 CCF", with "today’s 1.9 CCF" kept together so a narrow card wraps after "replaying". */
   private replayText(r: { when: 'today' | 'average' | Date; ccf: number }): string {
     const amount = this.fmt(r.ccf, 1);
     const what =
@@ -536,23 +674,27 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
         : r.when === 'average'
           ? t('an average day’s {amount} CCF', { amount })
           : t('{day}’s {amount} CCF', { day: r.when.toLocaleDateString(locale(), { weekday: 'long' }), amount });
-    return t('Dials replaying {what}', { what: what.replace(/ /g, '\u00a0') });
+    const kept = { what: what.replace(/ /g, '\u00a0') };
+    return this.index() === 'counter' ? t('Counter replaying {what}', kept) : t('Dials replaying {what}', kept);
   }
 
   private renderHero() {
     const f = this.flow();
-    const live = f.source !== 'average' && f.source !== 'none';
-    const today = this.boilerToday();
+    const live = f.source !== 'average' && f.source !== 'none' && !(f.source === 'meter' && !f.cfh);
+    const today = this.today();
+    const min = Math.round((f.span ?? 0) / 60_000);
+    const over = min > 0 ? html`<div class="cap2">${tn('average over {n} minute', 'average over {n} minutes', min)}</div>` : nothing;
     if (f.source === 'boiler') {
       return html`<div class="hero right" style="top:24%;max-width:36%">
         ${f.cfh > 0
           ? html`<div class="big"><span class="flame"></span>${f.modulation !== undefined ? html`${this.fmt(f.modulation)}<span class="u">%</span>` : t('On')}</div>
               <div class="cap">${this.isTrue('dhw_charging') ? t('Burner · hot water') : t('Burner firing')}</div>
-              <div class="cap2">≈ ${this.fmt(f.cfh)} ft³/h</div>`
+              <div class="cap2">≈ ${this.fmt(f.cfh)} ft³/h</div>
+              ${over}`
           : today
             ? html`<div class="big">${this.fmt(today.therms, 2)}<span class="u">thm</span></div>
                 <div class="cap">${t('Today · burner idle')}</div>
-                <div class="cap2">${t('{amount} {unit} measured by the boiler', { amount: this.fmt(today.native, 1), unit: /kwh/i.test(today.unit) ? 'kWh' : 'm³' })}</div>`
+                <div class="cap2">${today.meter ? today.text : t('{amount} {unit} measured by the boiler', { amount: today.text.split(' ')[0], unit: today.text.split(' ')[1] })}</div>`
             : // A boiler without ViCare's gas-consumption sensors: the meter's last full day, or an average day from the bill.
               this.restingReadout(t('burner idle'))}
       </div>`;
@@ -561,9 +703,21 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
       ${live
         ? html`<div class="big">${f.cfh > 0 ? html`<span class="flame"></span>` : nothing}${this.fmt(f.cfh)}<span class="u">ft³/h</span></div>
             <div class="cap">${f.cfh > 0 ? t('Gas flowing') : t('Burners idle')}</div>
+            ${over}
             ${this.burning().length ? html`<div class="cap2">${this.burning().map((e) => e.attributes.friendly_name ?? e.entity_id).join(', ')}</div>` : nothing}`
-        : this.restingReadout()}
+        : this.meter.sensor
+          ? this.todayReadout(today)
+          : this.restingReadout()}
     </div>`;
+  }
+
+  /** The readout of a meter read live while no gas flows, or none can be told: what has been used today. */
+  private todayReadout(today: Today | undefined) {
+    if (!today) return html`<div class="big">—</div><div class="cap">${t('Waiting for data')}</div>`;
+    const step = this.meter.largeStep();
+    return html`<div class="big">${this.fmt(today.therms, 2)}<span class="u">thm</span></div>
+      <div class="cap">${t('Used today')}</div>
+      <div class="cap2">${step ? t('counts in steps of {step}', { step: this.meter.text(step) }) : today.text}</div>`;
   }
 
   /** The readout with no live flow: the last full day measured, else an average day of the last bill. */
@@ -581,6 +735,7 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
 
   connectedCallback(): void {
     super.connectedCallback();
+    this.meter.connect();
     this.replayTimer = setInterval(() => {
       if (this._visible && this.animationsEnabled && this.dialMode() === 'replay' && !this.replay) {
         this.replayDue = true;
@@ -591,6 +746,7 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
+    this.meter.disconnect();
     clearInterval(this.replayTimer);
   }
 
@@ -598,10 +754,10 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
     return this._config?.dial_animation === 'live' ? 'live' : 'replay';
   }
 
-  /** Gas to replay on the dials (ft³): today's so far, else the last full day. */
+  /** Gas to replay on the index (ft³): today's so far, else the last full day. */
   private replayAmount(): { cf: number; when: 'today' | 'average' | Date } | undefined {
     const today = new Date().toDateString();
-    const sofar = this.boilerToday()?.therms ?? this.liveDays().find((d) => d.day.toDateString() === today)?.value;
+    const sofar = this.today()?.therms ?? this.liveDays().find((d) => d.day.toDateString() === today)?.value;
     const toCf = (therms: number) => (therms / this.factor()) * 100;
     if (sofar !== undefined && toCf(sofar) >= 3) return { cf: toCf(sofar), when: 'today' };
     const last = this.lastCompleteDay();
@@ -620,14 +776,16 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
       this.baseAt = now;
     }
     const f = this.flow();
-    const live = f.source === 'boiler' || f.source === 'sensor' || f.source === 'burner';
-    return cf + (live ? (f.cfh * Math.max(0, now - this.baseAt)) / 3_600_000 : 0);
+    const live = f.source === 'boiler' || f.source === 'sensor' || f.source === 'burner' || f.source === 'meter';
+    const since = live ? (f.cfh * Math.max(0, now - this.baseAt)) / 3_600_000 : 0;
+    // A meter read live is less than a count past its reading, or it would have said so.
+    return cf + (this.meter.sensor ? Math.min(since, this.meter.step()) : since);
   }
 
   /**
-   * Move the dials toward the register. Gas burned since the last report glides in; a
+   * Move the index toward the register. Gas burned since the last report glides in; a
    * correction (new history, a changed calibration) jumps, carrying any replay with it so
-   * the replay still shows only the day's gas. The dials never run backward otherwise.
+   * the replay still shows only the day's gas. The index never runs backward otherwise.
    */
   private advance(now: number, dt: number): void {
     const t = this.target(now);
@@ -646,15 +804,16 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
   private startReplay(now: number, fade: boolean): void {
     const amt = this.replayAmount();
     if (this.shown === undefined || !amt) return;
-    // Slow enough to follow: the right-hand dial turns a few degrees a second.
+    if (this.index() === 'counter' && !wheelsMove(this.shown - amt.cf, this.shown)) return;
+    // Slow enough to follow: the right-hand dial turns a few degrees a second, its wheel a digit or so.
     const dur = Math.min(9000, Math.max(4500, 3500 + (amt.cf / 1000) * 7000));
     this.replay = { t0: now, from: this.shown - amt.cf, dur, fade };
     this.replayOf = { when: amt.when, ccf: amt.cf / 100 };
     this.bump();
   }
 
-  /** What the dials show this frame (replay-aware) and how opaque the hands are. */
-  private dialFrame(now: number): { cf: number; alpha: number } | undefined {
+  /** What the index shows this frame (replay-aware) and how opaque its digits or hands are. */
+  private indexFrame(now: number): { cf: number; alpha: number } | undefined {
     const live = this.shown;
     if (live === undefined) return undefined;
     const r = this.replay;
@@ -685,14 +844,14 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
     const cfs = this.flow().cfh / 3600;
     this.halfDeg = (this.halfDeg + (cfs / 0.5) * 360 * dt) % 360;
     this.twoDeg = (this.twoDeg + (cfs / 2) * 360 * dt) % 360;
-    applyTestDials(this.renderRoot, this.halfDeg, this.twoDeg);
+    applyTestDials(this.renderRoot, this.index(), this.halfDeg, this.twoDeg);
     this.advance(now, dt);
     if (this.replayDue) {
       this.replayDue = false;
       this.startReplay(now, true);
     }
-    const d = this.dialFrame(now);
-    if (d) applyDials(this.renderRoot, d.cf, d.alpha);
+    const d = this.indexFrame(now);
+    if (d) applyIndex(this.renderRoot, this.index(), d.cf, d.alpha);
   }
 
   protected updated(changed: PropertyValues): void {
@@ -704,9 +863,9 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
       this.startReplay(now, false);
     }
     super.updated(changed);
-    applyTestDials(this.renderRoot, this.halfDeg, this.twoDeg);
-    const d = this.animationsEnabled ? this.dialFrame(now) : undefined;
-    if (d) applyDials(this.renderRoot, d.cf, d.alpha);
+    applyTestDials(this.renderRoot, this.index(), this.halfDeg, this.twoDeg);
+    const d = this.animationsEnabled ? this.indexFrame(now) : undefined;
+    if (d) applyIndex(this.renderRoot, this.index(), d.cf, d.alpha);
   }
 
   // ---- details -------------------------------------------------------------------------------------
@@ -714,25 +873,37 @@ export class Ac250GasMeterCard extends ApplianceCard<Role, GasConfig> {
   protected renderControls() {
     const n = this._config?.history_days ?? 14;
     if (!n) return nothing;
-    // Without interval data the days are only a bill's even spread, so the bills themselves are shown.
-    if (this.bills && this.standardMeter()) return billChart(this.bills, 'thm');
-    const days = this.liveDays().slice(-n);
+    // Without interval data the days are only a bill's even spread, so the bills themselves are shown, under the
+    // days a meter read live has counted.
+    const bills = this.bills && this.standardMeter() ? billChart(this.bills, 'thm') : undefined;
+    let days = this.liveDays().slice(-n);
+    if (bills && days.filter((d) => d.source === 'meter').length < 2) return bills;
+    if (bills) days = days.map((d) => (d.source === 'bill' ? { ...d, value: 0, source: 'none' } : d));
     if (!days.some((d) => d.source !== 'none')) return nothing;
+    // Before a meter without anyone else's days was connected there is nothing to show.
+    if (!this.days) days = days.slice(days.findIndex((d) => d.source !== 'none'));
     const today = new Date().toDateString();
     const anyBoiler = days.some((d) => d.source === 'vicare');
     const anyNg = days.some((d) => d.source === 'ng');
+    const anyMeter = days.some((d) => d.source === 'meter');
     const bars: Bar[] = days.map((d) => ({
       label: d.day.toLocaleDateString(locale(), { weekday: 'narrow' }),
       value: d.value,
-      partial: d.source !== 'ng',
+      partial: (d.source !== 'ng' && d.source !== 'meter') || d.partial || (d.source === 'meter' && d.day.toDateString() === today),
       highlight: d.day.toDateString() === today,
       title: this.barTitle(d),
     }));
-    const src = anyNg && anyBoiler ? t('therms · lighter = boiler') : anyNg ? t('therms · ~1 day behind') : t('therms · boiler');
+    const src = anyMeter
+      ? anyNg
+        ? t('therms · your meter and National Grid')
+        : anyBoiler
+          ? t('therms · your meter, lighter = boiler')
+          : t('therms · your meter')
+      : anyNg && anyBoiler ? t('therms · lighter = boiler') : anyNg ? t('therms · ~1 day behind') : t('therms · boiler');
     return html`<div>
       <div class="section-title"><span>${tn('Last {n} day', 'Last {n} days', n)}</span><span class="aside">${src}</span></div>
       ${barChart(bars, 'thm', 2)}
-    </div>`;
+    </div>${bills ?? nothing}`;
   }
 
   /** A day's bar tooltip: its date and gas, and where the number came from. */

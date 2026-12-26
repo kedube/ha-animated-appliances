@@ -152,9 +152,9 @@ export const CARDS: CardDef[] = [
     type: 'revelo-meter-card',
     ctor: ReveloMeterCard,
     name: msg('Landis+Gyr Revelo Electric Meter'),
-    description: msg('Animated Revelo smart meter: National Grid usage and billing, live demand and circuits from a Leviton LDATA panel.'),
+    description: msg('Animated Revelo smart meter: its live reading from an SDR meter reader, National Grid usage and billing, live demand and circuits from a Leviton LDATA panel.'),
     editor: {
-      integrations: ['national_grid_us'],
+      integrations: ['national_grid_us', 'mqtt'],
       roles: [
         { name: 'power', label: msg('Live power sensor (default: LDATA grid CT or panel total)'), domain: ['sensor'] },
         { name: 'daily', label: msg('Energy today sensor (default: LDATA daily consumption)'), domain: ['sensor'] },
@@ -174,7 +174,7 @@ export const CARDS: CardDef[] = [
         { name: 'history_days', selector: { number: { min: 0, max: 31, mode: 'box' } } },
       ],
       labels: {
-        device: msg('National Grid electric meter'),
+        device: msg('Electric meter (National Grid or MQTT)'),
         panel: msg('Leviton LDATA panel'),
         meter_reading: msg('Your meter reading (kWh)'),
         meter_reading_date: msg('Date of that reading'),
@@ -183,6 +183,7 @@ export const CARDS: CardDef[] = [
         history_days: msg('Days of history'),
       },
       helpers: {
+        device: msg('National Grid’s meter, or the one your SDR meter reader publishes. The card finds both and uses them together, so pick one only if it chose the wrong one.'),
         meter_reading: msg('The number next to "kWh" on the meter display (or "Present reading" on your bill). The card keeps counting from there.'),
         reading_offset: msg('Optional kWh added on top, if the display drifts from your meter.'),
       },
@@ -191,10 +192,10 @@ export const CARDS: CardDef[] = [
   {
     type: 'ac250-gas-meter-card',
     ctor: Ac250GasMeterCard,
-    name: msg('American Meter AC-250 Gas Meter'),
-    description: msg('Animated Honeywell / American Meter AC-250: turning pointer index, spinning test dials, National Grid usage and cost, live burner data from ViCare.'),
+    name: msg('Sensus R-275 / American Meter AC-250 Gas Meter'),
+    description: msg('Animated Sensus R-275 or Honeywell / American Meter AC-250: number wheels that turn as gas burns, spinning test dials, its live reading from an SDR meter reader, National Grid usage and cost, live burner data from ViCare.'),
     editor: {
-      integrations: ['national_grid_us'],
+      integrations: ['national_grid_us', 'mqtt'],
       roles: [
         { name: 'burner', label: msg('Boiler burner sensor (ViCare)'), domain: ['binary_sensor'] },
         { name: 'modulation', label: msg('Burner modulation (ViCare)'), domain: ['sensor'] },
@@ -210,6 +211,24 @@ export const CARDS: CardDef[] = [
       extra: [
         { name: 'boiler', selector: { device: { filter: [{ integration: 'vicare' }] } } },
         { name: 'boiler_input', selector: { number: { min: 20000, max: 400000, step: 1000, mode: 'box', unit_of_measurement: 'BTU/h' } } },
+        {
+          name: 'model',
+          selector: {
+            select: { mode: 'dropdown', options: [{ value: 'r275', label: 'Sensus R-275' }, { value: 'ac250', label: 'American Meter AC-250' }] },
+          },
+        },
+        {
+          name: 'index',
+          selector: {
+            select: {
+              mode: 'dropdown',
+              options: [
+                { value: 'counter', label: msg('Number wheels') },
+                { value: 'dials', label: msg('Four pointer dials') },
+              ],
+            },
+          },
+        },
         { name: 'meter_reading', selector: { number: { mode: 'box', step: 1, min: 0, unit_of_measurement: 'CCF' } } },
         { name: 'meter_reading_date', selector: { date: {} } },
         { name: 'therm_factor', selector: { number: { min: 0.9, max: 1.2, step: 0.001, mode: 'box' } } },
@@ -232,24 +251,27 @@ export const CARDS: CardDef[] = [
         { name: 'history_days', selector: { number: { min: 0, max: 31, mode: 'box' } } },
       ],
       labels: {
-        device: msg('National Grid gas meter'),
+        device: msg('Gas meter (National Grid or MQTT)'),
         boiler: msg('Viessmann boiler (ViCare)'),
         boiler_input: msg('Boiler input rating'),
-        meter_reading: msg('Your meter reading (the four dials, CCF)'),
+        model: msg('Model'),
+        index: msg('How the meter reads'),
+        meter_reading: msg('Your meter reading (CCF)'),
         meter_reading_date: msg('Date of that reading'),
         burners: msg('Other gas appliances (without ViCare)'),
         burner_cfh: msg('Flow per running appliance'),
         therm_factor: msg('Therm factor (therms per CCF, from your bill)'),
         reading_offset: msg('Fine adjustment'),
-        ert: msg('Show ERT radio module'),
-        dial_animation: msg('Dial animation'),
+        ert: msg('Show the ERT radio module (AC-250)'),
+        dial_animation: msg('Counter or dial animation'),
         history_days: msg('Days of history'),
       },
       helpers: {
+        device: msg('National Grid’s meter, or the one your SDR meter reader publishes. The card finds both and uses them together, so pick one only if it chose the wrong one.'),
         boiler_input: msg('Full-fire input from the boiler rating plate (e.g. 120,000 for a Vitodens 100-W B1HA 120). Used to estimate flow from burner modulation.'),
-        meter_reading: msg('Read the four large dials left to right (or "Present reading" on your bill). The card keeps counting from there.'),
+        meter_reading: msg('The four numbers in the windows, without the printed 00 (on a dial meter, the four large dials left to right), or "Present reading" on your bill. The card keeps counting from there.'),
         burners: msg('Only needed without ViCare: entities that mean gas is burning, e.g. a thermostat that is heating.'),
-        dial_animation: msg('At real speed the dials barely move (the 1,000 dial turns about 17° an hour at 50 ft³/h), so by default they replay the day’s gas once a minute.'),
+        dial_animation: msg('At real speed the counter or dials barely move (the last number changes about every 2 hours at 50 ft³/h), so by default they replay the day’s gas once a minute.'),
       },
     },
   },
@@ -296,7 +318,7 @@ export const CARDS: CardDef[] = [
         history_days: msg('Days of history'),
       },
       helpers: {
-        device: msg('The meter as rtlamr2mqtt, amr2mqtt or rtl_433 publishes it. rtl_433 lists every Neptune meter in range, so check that the ID is the one on yours.'),
+        device: msg('The meter as the ESP32 SDR Meter Reader, rtlamr2mqtt, amr2mqtt or rtl_433 publishes it. rtl_433 lists every Neptune meter in range, so check that the ID is the one on yours.'),
         register: msg('It’s printed under the meter’s display.'),
         multiplier: msg('Only if the reading is off by a factor. A sensor without a unit is taken as the radio’s bare count, in tenths of a gallon.'),
         reading_offset: msg('Added to the reading, in the register’s unit, so that it matches the meter’s display.'),
