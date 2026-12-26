@@ -5,6 +5,9 @@ import { render } from 'lit';
 import { renderLevoit, LEVOIT_REF } from '../src/cards/levoit/render';
 import { renderGovee, GOVEE_REF } from '../src/cards/govee/render';
 import { renderGasMeter, GAS_REF } from '../src/cards/ac250/render';
+import { renderMeter as renderNeptune, NEPTUNE_REF } from '../src/cards/neptune/render';
+import { renderLcd as renderNeptuneLcd } from '../src/cards/neptune/lcd';
+import { LCD_OFF as NEPTUNE_LCD_OFF } from '../src/cards/neptune/model';
 import { renderDyson, DYSON_REF, applyPose } from '../src/cards/dyson/render';
 import { renderTv, TV_REF } from '../src/cards/samsung/render';
 import { renderKidde, KIDDE_REF } from '../src/cards/kidde/render';
@@ -99,6 +102,14 @@ const table: Record<string, () => [ReturnType<typeof renderLevoit>, { w: number;
     DYSON_REF,
   ],
   gas: () => [renderGasMeter({ cubicFeet: 452100, ert: false, serial: '10NQ46476', dark: false, trace: true, ...state }, 'tr'), GAS_REF],
+  // The E-Coder's straight-on studio photo (1000 × 1000): lid off, display asleep. state.lcd lights the display.
+  neptune: () => [
+    html`<div style="position:relative">
+      ${renderNeptune({ register: 'gallons', serial: '1553208074', dark: false, trace: true, ...state }, 'tr')}
+      <svg viewBox="0 0 ${NEPTUNE_REF.w} ${NEPTUNE_REF.h}" style="position:absolute;inset:0;width:100%;height:100%">${renderNeptuneLcd({ ...NEPTUNE_LCD_OFF, ...state.lcd })}</svg>
+    </div>`,
+    NEPTUNE_REF,
+  ],
   // Samsung's product photo is the 55" S95BA (no camera), screen lit.
   tv: () => [
     renderTv(

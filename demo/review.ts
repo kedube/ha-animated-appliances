@@ -8,6 +8,7 @@ import { levoitFixture } from '../src/cards/levoit/fixture';
 import { goveeFixture } from '../src/cards/govee/fixture';
 import { dysonFixture } from '../src/cards/dyson/fixture';
 import { energyFixture } from '../src/cards/revelo/fixture';
+import { neptuneFixture, neptuneIds, neptuneReading } from '../src/cards/neptune/fixture';
 import { tvCoreFixture, tvFixture } from '../src/cards/samsung/fixture';
 import { kiddeFixture, kiddeHomeSafeFixture } from '../src/cards/kidde/fixture';
 import { BATTERY_ID, WEATHER_ENTITY, WEIGHT_ID, WITHINGS_ACCOUNT, simulateWeighIn, withingsFixture } from '../src/cards/withings/fixture';
@@ -59,6 +60,12 @@ interface Device {
   fullConfig?: Record<string, unknown>;
   states: Scenario[];
 }
+
+/** A message from the Neptune meter: its reading so many gallons past the start's, heard now. */
+const neptuneAt = (h: DemoHass, more: number) => {
+  h.set(neptuneIds().reading, neptuneReading(more));
+  h.set(neptuneIds().lastSeen, new Date().toISOString());
+};
 
 const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
 
@@ -594,6 +601,105 @@ const DEVICES: Device[] = [
         facts: ['Smart Meter: off', 'billed usage only', 'no ViCare'],
         fixture: () => energyFixture('gas', { ami: false, vicare: 'none' }),
         config: { show_stats: true, show_controls: true, meter_reading: 4521, meter_reading_date: daysAgo(5) },
+      },
+    ],
+  },
+  {
+    id: 'neptune',
+    type: 'neptune-water-meter-card',
+    title: 'Neptune E-Coder on a T-10',
+    integration: 'rtlamr2mqtt · also amr2mqtt, rtl_433, YAML (all MQTT, from an SDR)',
+    blurb: 'Traced from a straight-on studio photo with the lid off: the speckled black housing with its hinge tab and lit side wall, the antenna housing over the face, the glass’s bevel, the solar panel, ARB and Neptune marks, and the display with its real segments and icons. The display wakes, tests every segment, shows the reading for 20 s, then the rate 4 s and the reading 8 s in turn; a new reading counts up as the radio’s waves pass.',
+    wide: true,
+    fixture: () => neptuneFixture({ simulate: true }),
+    fullConfig: {},
+    states: [
+      {
+        name: 'Water running',
+        note: 'The arrow is lit, the digits count up at each message (every 15 s here), and RATE flashes on the rate screen. The ninth digit stays unlit: the radio doesn’t send it.',
+        facts: ['reading +0.5 gal every 15 s', 'LeakNow 0'],
+        pulse: [15_000, (h, n) => neptuneAt(h, 0.5 * n)],
+      },
+      {
+        name: 'Readings every quarter hour',
+        note: 'As most of these meters report: the flow is the average over the 15 minutes between the last two readings, and says so on a wider card.',
+        facts: ['last reading 4 min ago'],
+        fixture: () => neptuneFixture({ idle: 4, quarterly: true }),
+        setup: (h) => h.set(neptuneIds().lastSeen, new Date().toISOString()),
+      },
+      {
+        name: 'Idle',
+        note: 'No arrow; the readout shows today’s use and when water last ran.',
+        facts: ['last rise 40 min ago'],
+        fixture: () => neptuneFixture({ idle: 40 }),
+        setup: (h) => h.set(neptuneIds().lastSeen, new Date().toISOString()),
+      },
+      {
+        name: 'Intermittent leak · a drip',
+        note: 'The faucet and the arrow flash; the flow is averaged over the time between counts.',
+        facts: ['LeakNow 1', 'Leak 3 (8–14 days)', '+0.1 gal a minute'],
+        config: { show_stats: true, show_controls: true },
+        fixture: () => neptuneFixture({ idle: 12 }),
+        setup: (h) => h.set(neptuneIds().reading, undefined, { LeakNow: 1, Leak: 3 }),
+        pulse: [60_000, (h, n) => neptuneAt(h, 0.1 * n)],
+      },
+      {
+        name: 'Continuous leak',
+        note: 'The faucet stays lit, with an alert in red.',
+        facts: ['LeakNow 2', 'Leak 6 (35 days)', '+0.2 gal every 15 s'],
+        config: { show_stats: true, show_controls: true },
+        setup: (h) => h.set(neptuneIds().reading, undefined, { LeakNow: 2, Leak: 6 }),
+        pulse: [15_000, (h, n) => neptuneAt(h, 0.2 * n)],
+      },
+      {
+        name: 'Reverse flow',
+        note: 'The arrow points back (−) and the reading falls.',
+        facts: ['BackFlow 2', '−0.3 gal every 15 s'],
+        config: { show_stats: true, show_controls: true },
+        setup: (h) => h.set(neptuneIds().reading, undefined, { BackFlow: 2 }),
+        pulse: [15_000, (h, n) => neptuneAt(h, -0.3 * n)],
+      },
+      {
+        name: 'Cubic feet · amr2mqtt',
+        note: 'The face says CUBIC FEET with three decimals on the display (the last unlit); tiles in ft³ with gallons under them; the flags are sensors of their own.',
+        facts: ['Consumption in ft³', 'No Use, Back Flow, Leak, Leak Now sensors'],
+        config: { show_stats: true, show_controls: true },
+        fixture: () => neptuneFixture({ via: 'amr2mqtt', register: 'cubic_feet' }),
+        pulse: [15_000, (h, n) => h.set(neptuneIds('amr2mqtt').reading, neptuneReading(0.6 * n, 'cubic_feet'))],
+      },
+      {
+        name: 'Cubic meters',
+        note: 'Litres and L/min; the face says CUBIC METERS and (LPM).',
+        facts: ['Reading in m³'],
+        config: { show_stats: true, show_controls: true },
+        fixture: () => neptuneFixture({ register: 'cubic_meters', idle: 95 }),
+        setup: (h) => h.set(neptuneIds().lastSeen, new Date().toISOString()),
+      },
+      {
+        name: 'rtl_433 · the bare count',
+        note: 'One sensor without a unit, in tenths of a gallon: the same reading, no meter checks and no “heard”.',
+        facts: ['Consumption Value 842137', 'no unit, no flags'],
+        config: { show_stats: true, show_controls: true },
+        fixture: () => neptuneFixture({ via: 'rtl_433' }),
+        pulse: [15_000, (h, n) => h.set(neptuneIds('rtl_433').reading, neptuneReading(0.5 * n, 'gallons', true))],
+      },
+      {
+        name: 'Not heard for 9 hours',
+        note: 'The last reading stays, with a warning to check the receiver.',
+        facts: ['Last Seen 9 h ago'],
+        config: { show_stats: true },
+        fixture: () => neptuneFixture({ idle: 545 }),
+        setup: (h) => h.set(neptuneIds().lastSeen, new Date(Date.now() - 9 * 3_600_000).toISOString()),
+      },
+      {
+        name: 'Not available',
+        note: 'The display is dark: nothing is known of the meter.',
+        facts: ['reading: unavailable'],
+        config: { show_stats: true },
+        setup: (h) => {
+          h.set(neptuneIds().reading, 'unavailable');
+          h.set(neptuneIds().lastSeen, 'unavailable');
+        },
       },
     ],
   },

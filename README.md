@@ -1,6 +1,6 @@
 # Animated Appliances for Home Assistant
 
-True-to-life, animated dashboard cards for specific devices. Each card draws the real product: its shape, materials, display and indicator lights. The drawing moves with the device's live state: mist rising from the humidifier, warm air leaving the dehumidifier, the Dyson loop turning as it oscillates, the meter's test LED pulsing at the actual load, the TV screen powering on, the heat alarm's LED flashing, the Nest Protect's light ring pulsing as it warns, the water valve's lever turning, the Wall Connector's light bar streaming as the car charges, the walking pad's belt running at the treadmill's speed, the X1-Carbon's toolhead tracing each layer as its bed drops, the resin printer's platform rising from the vat under the UV light's glow, sound rippling across the sideboard from a Sonos speaker as its status light shows, warm air rising off the Xbox's vent as its logo glows, the sprinkler controller's light bar pulsing over the zone that's watering, the washer's window filling as the wash tumbles through the suds, clothes tumbling in the dryer as its display counts down, the scale's display playing each weigh-in, a puddle spreading round the leak sensor, a standing desk's legs telescoping as it rises, a garage door rolling up as its opener's light comes on, and a lock's thumbturn turning as it locks.
+True-to-life, animated dashboard cards for specific devices. Each card draws the real product: its shape, materials, display and indicator lights. The drawing moves with the device's live state: mist rising from the humidifier, warm air leaving the dehumidifier, the Dyson loop turning as it oscillates, the meter's test LED pulsing at the actual load, the water meter's display counting up with each radio message, the TV screen powering on, the heat alarm's LED flashing, the Nest Protect's light ring pulsing as it warns, the water valve's lever turning, the Wall Connector's light bar streaming as the car charges, the walking pad's belt running at the treadmill's speed, the X1-Carbon's toolhead tracing each layer as its bed drops, the resin printer's platform rising from the vat under the UV light's glow, sound rippling across the sideboard from a Sonos speaker as its status light shows, warm air rising off the Xbox's vent as its logo glows, the sprinkler controller's light bar pulsing over the zone that's watering, the washer's window filling as the wash tumbles through the suds, clothes tumbling in the dryer as its display counts down, the scale's display playing each weigh-in, a puddle spreading round the leak sensor, a standing desk's legs telescoping as it rises, a garage door rolling up as its opener's light comes on, and a lock's thumbturn turning as it locks.
 
 ![One card for each appliance, cut to its picture, dark theme](docs/screenshots/showcase-dark.png)
 
@@ -11,6 +11,7 @@ True-to-life, animated dashboard cards for specific devices. Each card draws the
 | `custom:dyson-pure-cool-card` | Dyson Pure Cool Tower **TP04** (product type 438) | [hass-dyson](https://github.com/cmgrayb/hass-dyson) | The tower turns through its oscillation arc, airflow scales with speed and direction, dust is drawn into the filter in proportion to PM2.5, round LCD cycles its readings |
 | `custom:revelo-meter-card` | Landis+Gyr Revelo E360 electric meter | [National Grid US](https://github.com/virtitnerd/ha_nationalgrid) + [Leviton LDATA](https://github.com/rwoldberg/ldata-ha) | Test LED pulses at the true Kh rate, energy-flow arrows on the LCD, display scrolls kWh / kW / V / Hz, live circuits, daily history |
 | `custom:ac250-gas-meter-card` | Honeywell / American Meter AC-250 (optional Itron ERT) | National Grid US + Viessmann **ViCare** (core) | Pointer index calibrated to your meter that turns as gas burns and replays the day's use, ½-ft³ and 2-ft³ test dials spin with live burner modulation, daily therms history |
+| `custom:neptune-water-meter-card` | Neptune E-Coder water meter register (on a T-10, with an R900 radio) | A software radio (SDR) through [rtlamr2mqtt](https://github.com/allangood/rtlamr2mqtt), [amr2mqtt](https://github.com/mdegat01/addon-amr2mqtt) or [rtl_433](https://github.com/merbanan/rtl_433), over **MQTT** (core) | The display wakes, tests its segments and alternates the reading and the flow rate as the real one does; each new reading counts up as the radio's waves pass; the flow arrow, the leak faucet, daily use |
 | `custom:samsung-s95b-card` | Samsung S95BA / S95BD QD-OLED | `samsungtv`, `smartthings` or [`samsungtv_smart`](https://github.com/ollo69/ha-samsungtv-smart) | Power-on bloom, app splash or live-TV banner, animated QD-OLED wallpaper whose colours spill onto the wall around the TV, volume and input on-screen displays |
 | `custom:kidde-hd135f-card` | Kidde HD135F heat alarm (135 °F, 120 V with 9 V backup) | Whatever reports it: a Zooz ZEN17 input on a Kidde SM120X relay (Z-Wave JS), a Zooz ZEN55 signal sensor, a sound listener, or a [Kidde HomeSafe](https://github.com/tache/homeassistant-kidde) alarm on the same interconnect | Green AC LED, red LED at its real standby and alarm cadence, horn indicator, faint hot air drifting along the ceiling with the temperature, guided weekly test |
 | `custom:nest-protect-card` | Google Nest Protect (2nd gen) smoke and CO alarm, wired or battery | [Nest Protect](https://github.com/iMicknl/ha-nest-protect) (`nest_protect`), or a Starling Home Hub through [its own integration](https://github.com/ThomasLomas/ha-starlinghomehub) (`starling_home_hub`) or HomeKit | The light ring pulses red, yellow, blue or green as the Protect's does, smoke drifts along the ceiling, the Protect's spoken message and horn pattern, the wired power light, guided test |
@@ -217,6 +218,48 @@ dial_animation: replay         # or live (real-time only)
 * **A boiler without gas-consumption sensors:** some Viessmann boilers report the burner and its modulation but not the gas they use. The test dials still follow the burner; today's therms aren't known until National Grid publishes them, so at rest the readout and the day tile show the meter's last full day, and the dials replay that day.
 * **Without ViCare:** list any entities that mean gas is burning under `burners`, e.g. a thermostat that is heating (`hvac_action: heating`) or a binary sensor that is `on`. Each running one counts as `burner_cfh` ft³/h. A real flow sensor can be given as `entities.flow` (ft³/h or m³/h). With neither, the test dials replay the last reported day's average and say so.
 * **Meters without AMI:** National Grid only reads them for the bill, so there are no daily therms. The card charts the bills (the last 12) instead of days, the status line gives the next read date, and the readout, an *Average day* tile and the dial replay use the average day of the last bill. ViCare's gas today, if you have it, still counts towards the dials between bills.
+
+### Neptune E-Coder water meter
+
+![Neptune E-Coder card with water running, dark theme](docs/screenshots/neptune-water-meter.png)
+
+```yaml
+type: custom:neptune-water-meter-card
+device: <your water meter's MQTT device>   # auto-detected
+register: auto        # or gallons, cubic_feet, cubic_meters: what's printed under the display
+history_days: 14
+# multiplier: 0.1     # only if the reading is off by a factor (here, ten times too high)
+# reading_offset: 500 # only if it's off by a fixed amount: added to it, in the register's unit
+```
+
+* **What you need:** Neptune's R900 radio broadcasts the reading about every 14 seconds, unencrypted, near 915 MHz. An RTL-SDR stick can receive it, and one of these programs passes it to Home Assistant over MQTT. The card knows how each one names its sensors:
+  * **rtlamr2mqtt:** the *Reading* sensor, with the leak and reverse-flow flags in its attributes, and *Last Seen*.
+  * **amr2mqtt:** the *Consumption* sensor. The flags and *Last Seen* are sensors that it disables by default. Enable *No Use*, *Back Flow*, *Leak*, *Leak Now* and *Last Seen* on the device's page to see them on the card.
+  * **rtl_433** (with its Home Assistant discovery script): the *Consumption Value* sensor only, so no flags. It lists every Neptune meter in range, your neighbours' too. Pick the device whose number matches yours; the card prefers one you've renamed or given an area.
+  * **Your own YAML sensors:** set `entity:` to the reading. Sensors named like it are found on their own (`sensor.water_meter_reading` → `sensor.water_meter_leak_now`).
+
+An rtlamr2mqtt setup that gives the card everything:
+
+```yaml
+meters:
+  - id: 1234567890              # the ID on your meter's radio
+    protocol: r900
+    name: Water Meter
+    format: "#######.#"         # tenths of a gallon
+    unit_of_measurement: gal
+    device_class: water
+    state_class: total_increasing   # daily history that's kept for good, and the Energy dashboard
+```
+
+* **Display:** it follows Neptune's reading guide. It wakes dark, lights every segment, shows the reading for 20 seconds, then turns between the flow rate (4 seconds) and the reading (8 seconds). The arrow is lit while water runs, flashes when it's running slowly and points back for reverse flow. The faucet flashes for an intermittent leak and stays lit for a continuous one.
+* **The last digit stays dark.** The meter shows nine digits, but its radio sends eight: tenths of a gallon, not hundredths. The card doesn't make up the ninth.
+* **Flow is an estimate.** The radio doesn't send the flow rate, so the card works it out from the readings: what the last one added, over the time it took. Neptune's radio takes a new reading from the register every 15 minutes, so expect a 15-minute average that lags behind the tap; the card says how long it covers. If you have a real flow sensor, set `entities.flow`.
+* **Meter checks:** the radio also reports a leak in the last 24 hours (*on and off*: water in at least 50 of the 96 quarter hours; *continuous*: in all of them), and, over the last 35 days, how many days had a leak, how many had no use, and any reverse flow. Leaks and reverse flow show as alerts too.
+* **Not heard:** when *Last Seen* is more than 6 hours old, or the sensor is unavailable, the card says so. The radio sends day and night, so that points at the receiver, not the meter.
+* **Daily use:** today's comes from the recorder's history, earlier days from long-term statistics. Without a `state_class` there are no statistics, and the chart goes back only as far as the recorder keeps history (10 days by default).
+* **Units:** a sensor without a unit is taken as the radio's bare count, in tenths of a gallon. For a cubic-foot or cubic-meter register, set `register` (hundredths of a cubic foot, thousandths of a cubic meter). Larger meters count in bigger steps: use `multiplier`. Cubic-foot meters show gallons as well; cubic-meter ones show litres.
+* **A reading that's nowhere near your meter's:** some of these radios encode their digits differently. Try `r900bcd` as the protocol in rtlamr2mqtt or amr2mqtt. The two also drop the count's top bits, so a gallon meter past 1,677,721 gallons starts over from zero; set `reading_offset: 1677721.6` to match the display.
+* **Roles:** `reading`, `last_seen`, `flow`, `leak_now`, `leak`, `backflow`, `no_use`.
 
 ### Samsung S95B (S95BA / S95BD)
 
@@ -1062,7 +1105,7 @@ Dates, times and numbers are written your language's way (a decimal comma in Ger
 
 ## Reading your meters
 
-You only do this once: enter the number and the date in the card editor (**Your meter reading** / **Date of that reading**). From then on, the card adds everything used since that day.
+For the electric and gas meters, you only do this once: enter the number and the date in the card editor (**Your meter reading** / **Date of that reading**). From then on, the card adds everything used since that day.
 
 **Electric (Landis+Gyr Revelo).** Every few seconds the display changes between readings. Wait for the one with **kWh** beside the number and write down the whole number. Ignore the small two- or three-digit code at the far left; it's just the screen number. That's your `meter_reading`.
 
@@ -1071,6 +1114,8 @@ You only do this once: enter the number and the date in the card editor (**Your 
 2. If a pointer sits between two numbers, take the **lower** one (between 9 and 0 counts as 9).
 3. If a pointer looks exactly on a number, check the dial to its right. If that dial hasn't passed 0 yet, use the lower number.
 4. The four digits are your reading in **CCF** (hundreds of cubic feet), e.g. 4‑5‑2‑1 → `4521`.
+
+**Water (Neptune E-Coder).** Nothing to enter: the radio sends the register itself. To compare the two, lift the meter's lid and shine a light on the solar panel; the display wakes and shows the reading.
 
 **Or use your bill.** Your National Grid bill (and the "Billing & usage" pages online) lists a **present reading** and its **read date** for each meter. Use those if the read type is *Actual*.
 
@@ -1093,7 +1138,7 @@ The demo page runs every card against a simulated Home Assistant that copies eac
 | `npm run build` | Bundle `src/` into `dist/ha-animated-appliances.js` |
 | `npm run watch` | Rebuild on change |
 | `npm run typecheck` | TypeScript, strict |
-| `npm test` | Unit tests (`test/`): the standing desk's entities, keypad, scale, units and editor; the garage door's entity discovery; the GE washer and dryer's entities, states, display and history (with the demo's day); the translations, which must cover every English text in every language; and the release-numbering rules |
+| `npm test` | Unit tests (`test/`): the standing desk's entities, keypad, scale, units and editor; the garage door's entity discovery; the GE washer and dryer's entities, states, display and history (with the demo's day); the water meter's display, flags, flow and discovery; the translations, which must cover every English text in every language; and the release-numbering rules |
 | `npm run check` | Typecheck + tests + build + headless smoke test of every card |
 | `node scripts/i18n.mjs` | What each language's translation is missing, has left over or has wrong (`--catalog out.json` lists every English text with where it's used) |
 | `npm run shots -- --card=levoit --theme=dark --width=440 --out=x.png` | Screenshot one card |
@@ -1117,5 +1162,5 @@ Layout: `src/shared/` holds the card base (entity discovery, optimistic updates,
 ## Notes
 
 * **How the drawings were made:** they are hand-built from product photos, manuals, regulatory filings and spec sheets. No product images are included.
-* **Trademarks:** product names and marks belong to their owners. This project isn't affiliated with Levoit, Govee, Dyson, Landis+Gyr, Honeywell, Itron, Samsung, National Grid, Leviton, Kidde, Google (Nest), Zooz, Withings, Aqara, Tesla, VitalWalk, Bambu Lab, ELEGOO, Sonos, Microsoft (Xbox), Rachio, GE Appliances (a Haier company) or General Electric, Level Home, Allegion (Schlage), UPLIFT Desk, SmartHomeGuys (DeskUp), the Chamberlain Group (Chamberlain, LiftMaster, MyQ), ratgdo or Konnected. The standing desk uses no UPLIFT artwork or logos.
+* **Trademarks:** product names and marks belong to their owners. This project isn't affiliated with Levoit, Govee, Dyson, Landis+Gyr, Honeywell, Itron, Neptune Technology Group, Samsung, National Grid, Leviton, Kidde, Google (Nest), Zooz, Withings, Aqara, Tesla, VitalWalk, Bambu Lab, ELEGOO, Sonos, Microsoft (Xbox), Rachio, GE Appliances (a Haier company) or General Electric, Level Home, Allegion (Schlage), UPLIFT Desk, SmartHomeGuys (DeskUp), the Chamberlain Group (Chamberlain, LiftMaster, MyQ), ratgdo or Konnected. The standing desk uses no UPLIFT artwork or logos.
 * **License:** AGPL-3.0. The release file bundles three.js (MIT), Lit (BSD-3-Clause) and Material Design Icons (`@mdi/js`, Pictogrammers Free License); their licences are in [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md), which is attached to each release too.

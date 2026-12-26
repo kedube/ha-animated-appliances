@@ -3,6 +3,7 @@ import { levoitFixture } from '../src/cards/levoit/fixture';
 import { goveeFixture } from '../src/cards/govee/fixture';
 import { dysonFixture } from '../src/cards/dyson/fixture';
 import { energyFixture } from '../src/cards/revelo/fixture';
+import { neptuneFixture } from '../src/cards/neptune/fixture';
 import { tvCoreFixture, tvFixture } from '../src/cards/samsung/fixture';
 import { kiddeFixture, kiddeHomeSafeFixture } from '../src/cards/kidde/fixture';
 import { WEATHER_ENTITY, withingsFixture } from '../src/cards/withings/fixture';
@@ -55,6 +56,7 @@ export const DEMO_FIXTURES: DemoEntry[] = [
     wide: true,
     config: { device: 'demo_ng_gas', meter_reading: 4521, meter_reading_date: isoDaysAgo(5) },
   },
+  { type: 'neptune-water-meter-card', fixture: neptuneFixture({ simulate: true }), wide: true },
   { type: 'samsung-s95b-card', fixture: tvCoreFixture(), wide: true },
   { type: 'samsung-s95b-card', fixture: tvFixture(), wide: true },
   { type: 'kidde-hd135f-card', fixture: kiddeFixture() },

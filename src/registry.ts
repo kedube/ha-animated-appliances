@@ -5,6 +5,7 @@ import { GoveeH7152Card } from './cards/govee/card';
 import { DysonPureCoolCard } from './cards/dyson/card';
 import { ReveloMeterCard } from './cards/revelo/card';
 import { Ac250GasMeterCard } from './cards/ac250/card';
+import { NeptuneWaterMeterCard } from './cards/neptune/card';
 import { SamsungS95bCard } from './cards/samsung/card';
 import { KiddeHd135fCard } from './cards/kidde/card';
 import { WithingsBodyPlusCard } from './cards/withings/card';
@@ -249,6 +250,56 @@ export const CARDS: CardDef[] = [
         meter_reading: msg('Read the four large dials left to right (or "Present reading" on your bill). The card keeps counting from there.'),
         burners: msg('Only needed without ViCare: entities that mean gas is burning, e.g. a thermostat that is heating.'),
         dial_animation: msg('At real speed the dials barely move (the 1,000 dial turns about 17° an hour at 50 ft³/h), so by default they replay the day’s gas once a minute.'),
+      },
+    },
+  },
+  {
+    type: 'neptune-water-meter-card',
+    ctor: NeptuneWaterMeterCard,
+    name: msg('Neptune E-Coder Water Meter'),
+    description: msg('Animated Neptune E-Coder register, read by a software radio (SDR): the display wakes, tests itself and counts up with each reading, with the flow, daily use, and leak and reverse-flow warnings.'),
+    editor: {
+      integrations: ['mqtt'],
+      roles: [
+        { name: 'reading', label: msg('Meter reading sensor'), domain: ['sensor'] },
+        { name: 'last_seen', label: msg('Last seen (when the radio was last heard)'), domain: ['sensor'] },
+        { name: 'flow', label: msg('Flow rate sensor (gal/min or L/min), if you have one'), domain: ['sensor'] },
+        { name: 'leak_now', label: msg('Leak in the last 24 hours (LeakNow)'), domain: ['sensor', 'binary_sensor'] },
+        { name: 'leak', label: msg('Days with a leak (Leak)'), domain: ['sensor', 'binary_sensor'] },
+        { name: 'backflow', label: msg('Reverse flow (BackFlow)'), domain: ['sensor', 'binary_sensor'] },
+        { name: 'no_use', label: msg('Days without use (NoUse)'), domain: ['sensor'] },
+      ],
+      extra: [
+        {
+          name: 'register',
+          selector: {
+            select: {
+              mode: 'dropdown',
+              options: [
+                { value: 'auto', label: msg('From the reading’s unit') },
+                { value: 'gallons', label: msg('Gallons') },
+                { value: 'cubic_feet', label: msg('Cubic feet') },
+                { value: 'cubic_meters', label: msg('Cubic meters') },
+              ],
+            },
+          },
+        },
+        { name: 'multiplier', selector: { number: { mode: 'box', min: 0, step: 'any' } } },
+        { name: 'reading_offset', selector: { number: { mode: 'box', step: 'any' } } },
+        { name: 'history_days', selector: { number: { min: 0, max: 31, mode: 'box' } } },
+      ],
+      labels: {
+        device: msg('Water meter (MQTT device)'),
+        register: msg('What the register counts in'),
+        multiplier: msg('Reading multiplier'),
+        reading_offset: msg('Fine adjustment'),
+        history_days: msg('Days of history'),
+      },
+      helpers: {
+        device: msg('The meter as rtlamr2mqtt, amr2mqtt or rtl_433 publishes it. rtl_433 lists every Neptune meter in range, so check that the ID is the one on yours.'),
+        register: msg('It’s printed under the meter’s display.'),
+        multiplier: msg('Only if the reading is off by a factor. A sensor without a unit is taken as the radio’s bare count, in tenths of a gallon.'),
+        reading_offset: msg('Added to the reading, in the register’s unit, so that it matches the meter’s display.'),
       },
     },
   },
